@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { HazardObject, DocumentItem, Expertise, HazardClass, ExpertiseType, LEGAL_FORM_OPTIONS } from '../../types';
+import { HazardObject, DocumentItem, Expertise, HazardClass, ExpertiseType, LEGAL_FORM_OPTIONS, OrgContact, OrgContactType, ORG_CONTACT_TYPE_LABELS, ORG_TYPE_LABELS, getOrgType } from '../../types';
 import { exportOrganizationPassportPDF } from '../../lib/export-pdf';
 import { SmartImportModal } from '../expertises/SmartImportModal';
 import { ZepbRegistrySection } from '../expertises/ZepbRegistrySection';
@@ -32,6 +32,10 @@ import {
   Download,
   Eye,
   AlertCircle,
+  Archive,
+  ArchiveRestore,
+  Landmark,
+  User,
 } from 'lucide-react';
 
 const DOC_TYPE_SUGGESTIONS = [
@@ -116,6 +120,10 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
     tasks,
     currentUser,
     createOrUpdateOrg,
+    orgContacts,
+    createOrUpdateOrgContact,
+    deleteOrgContact,
+    setOrgArchived,
     createOrUpdateOpo,
     deleteOpo,
     createOrUpdateDoc,
@@ -176,6 +184,16 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
   const [isDraggingExp, setIsDraggingExp] = useState(false);
   const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
 
+  // Контактные лица: встроенная форма добавления/редактирования
+  const [isContactFormOpen, setIsContactFormOpen] = useState(false);
+  const [editingContactId, setEditingContactId] = useState<string | null>(null);
+  const [contactFullName, setContactFullName] = useState('');
+  const [contactPosition, setContactPosition] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactType, setContactType] = useState<OrgContactType>('other');
+  const [contactPrimary, setContactPrimary] = useState(false);
+
   if (!isOpen || !orgId) return null;
 
   const org = organizations.find((o) => o.id === orgId);
@@ -193,6 +211,51 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
   const orgTasks = tasks.filter((t) => t.organizationId === orgId);
 
   const isReadOnly = currentUser.role === 'viewer';
+  const orgType = getOrgType(org);
+  const parentOrg = org.parentOrganizationId
+    ? organizations.find((o) => o.id === org.parentOrganizationId)
+    : undefined;
+  const orgContactsList = orgContacts.filter((c) => c.organizationId === orgId);
+  const canEditContacts = !isReadOnly && !org.archived;
+
+  // Контактные лица: сброс и сохранение встроенной формы
+  const resetContactFields = () => {
+    setContactFullName('');
+    setContactPosition('');
+    setContactPhone('');
+    setContactEmail('');
+    setContactType('other');
+    setContactPrimary(false);
+  };
+
+  const handleSaveContact = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contactFullName.trim()) return;
+    createOrUpdateOrgContact({
+      id: editingContactId || undefined,
+      organizationId: orgId,
+      fullName: contactFullName.trim(),
+      position: contactPosition.trim(),
+      phone: contactPhone.trim(),
+      email: contactEmail.trim(),
+      contactType,
+      isPrimary: contactPrimary,
+    });
+    setIsContactFormOpen(false);
+    setEditingContactId(null);
+    resetContactFields();
+  };
+
+  const handleEditContact = (contact: OrgContact) => {
+    setEditingContactId(contact.id);
+    setContactFullName(contact.fullName);
+    setContactPosition(contact.position || '');
+    setContactPhone(contact.phone || '');
+    setContactEmail(contact.email || '');
+    setContactType(contact.contactType);
+    setContactPrimary(contact.isPrimary);
+    setIsContactFormOpen(true);
+  };
 
   const handleSaveOpo = (e: React.FormEvent) => {
     e.preventDefault();
@@ -403,6 +466,14 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                 <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
                   ИНН: {org.inn}
                 </span>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold">
+                  {ORG_TYPE_LABELS[orgType]}
+                </span>
+                {org.archived && (
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-bold">
+                    В архиве
+                  </span>
+                )}
                 {org.allowNotifications && (
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-medium">
                     Уведомления активны
@@ -428,7 +499,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
               <Printer className="w-3.5 h-3.5" />
               <span>Паспорт ПБ</span>
             </button>
-            {!isReadOnly && (
+            {!isReadOnly && !org.archived && (
               <button
                 onClick={onEditOrg}
                 className="flex items-center gap-1 px-3 py-1.5 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-xl text-xs font-semibold transition-colors"
@@ -445,6 +516,27 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
             </button>
           </div>
         </div>
+
+        {/* Archived notice */}
+        {org.archived && (
+          <div className="px-6 py-3 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
+              <Archive className="w-4 h-4 shrink-0" />
+              <span>
+                Организация в архиве — реквизиты, контакты и связанные данные недоступны для редактирования. Сначала восстановите её.
+              </span>
+            </div>
+            {!isReadOnly && (
+              <button
+                onClick={() => setOrgArchived(org.id, false)}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold transition-colors shrink-0"
+              >
+                <ArchiveRestore className="w-3.5 h-3.5" />
+                <span>Восстановить</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Sub-tab Navigation */}
         <div className="flex items-center gap-2 px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
@@ -560,6 +652,78 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   </div>
                   <div className="flex items-start gap-3">
                     <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-400">Тип организации</div>
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {ORG_TYPE_LABELS[orgType]}
+                        {orgType === 'branch' && parentOrg && (
+                          <span className="ml-2 text-xs font-normal text-slate-500">
+                            • Головная организация: {parentOrg.name}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-400">ИНН</div>
+                      <div className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100">
+                        {org.inn || '—'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {orgType !== 'individual_entrepreneur' && (
+                    <div className="flex items-start gap-3">
+                      <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs text-slate-400">КПП</div>
+                        <div className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100">
+                          {org.kpp || '—'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {orgType !== 'branch' && (
+                    <div className="flex items-start gap-3">
+                      <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs text-slate-400">{orgType === 'individual_entrepreneur' ? 'ОГРНИП' : 'ОГРН'}</div>
+                        <div className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100">
+                          {orgType === 'individual_entrepreneur' ? (org.ogrnip || '—') : (org.ogrn || '—')}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      <User className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-400">{orgType === 'individual_entrepreneur' ? 'Руководитель (сам ИП)' : 'Руководитель'}</div>
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {orgType === 'individual_entrepreneur'
+                            ? org.name
+                            : [org.director, org.directorPosition].filter(Boolean).join(' — ') || 'Не указан'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                       <UserCheck className="w-4 h-4" />
                     </div>
                     <div>
@@ -615,15 +779,237 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       <MapPin className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs text-slate-400">Адрес объекта / юр. адрес</div>
+                      <div className="text-xs text-slate-400">{orgType === 'individual_entrepreneur' ? 'Адрес места жительства' : 'Юридический адрес'}</div>
                       <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                        {org.address || 'Не указан'}
+                        {(orgType === 'individual_entrepreneur' ? org.homeAddress : (org.legalAddress || org.address)) || 'Не указан'}
                       </div>
                     </div>
+                  </div>
+
+                  {orgType !== 'individual_entrepreneur' && (
+                    <div className="flex items-start gap-3">
+                      <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        <MapPin className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs text-slate-400">Фактический адрес</div>
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {org.actualAddress || 'Не указан'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Bank Details Card */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-4">
+                  Банковские реквизиты
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <div className="text-xs text-slate-400">Банк</div>
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{org.bankDetails?.bank || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-400">БИК</div>
+                    <div className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100">{org.bankDetails?.bik || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-400">Расчётный счёт</div>
+                    <div className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100">{org.bankDetails?.settlementAccount || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-slate-400">Корреспондентский счёт</div>
+                    <div className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100">{org.bankDetails?.correspondentAccount || '—'}</div>
                   </div>
                 </div>
               </div>
 
+              {/* Contact Persons Card */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
+                <div className="flex items-center justify-between gap-3 mb-4">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Контактные лица
+                  </h4>
+                  {canEditContacts && !isContactFormOpen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsContactFormOpen(true);
+                        setEditingContactId(null);
+                        resetContactFields();
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Добавить контактное лицо</span>
+                    </button>
+                  )}
+                </div>
+
+                {isContactFormOpen && (
+                  <form onSubmit={handleSaveContact} className="mb-4 p-4 bg-slate-50 dark:bg-slate-900/60 border border-blue-200 dark:border-blue-800 rounded-2xl space-y-3">
+                    <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                      {editingContactId ? 'Редактирование контакта' : 'Новый контакт'}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">ФИО *</label>
+                        <input
+                          type="text"
+                          required
+                          value={contactFullName}
+                          onChange={(e) => setContactFullName(e.target.value)}
+                          placeholder="Смирнов А.В."
+                          className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Должность</label>
+                        <input
+                          type="text"
+                          value={contactPosition}
+                          onChange={(e) => setContactPosition(e.target.value)}
+                          placeholder="Специалист по ПБ"
+                          className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Телефон</label>
+                        <input
+                          type="text"
+                          value={contactPhone}
+                          onChange={(e) => setContactPhone(e.target.value)}
+                          placeholder="+7 (900) 000-00-00"
+                          className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Email</label>
+                        <input
+                          type="email"
+                          value={contactEmail}
+                          onChange={(e) => setContactEmail(e.target.value)}
+                          placeholder="contact@company.ru"
+                          className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">Тип контакта</label>
+                        <select
+                          value={contactType}
+                          onChange={(e) => setContactType(e.target.value as OrgContactType)}
+                          className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        >
+                          {Object.entries(ORG_CONTACT_TYPE_LABELS).map(([k, label]) => (
+                            <option key={k} value={k}>{label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="flex items-end pb-1">
+                        <label className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={contactPrimary}
+                            onChange={(e) => setContactPrimary(e.target.checked)}
+                            className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
+                          />
+                          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Основной контакт (может быть только один)</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsContactFormOpen(false);
+                          setEditingContactId(null);
+                          resetContactFields();
+                        }}
+                        className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
+                      >
+                        Отмена
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+                      >
+                        Сохранить контакт
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {orgContactsList.length === 0 && !isContactFormOpen ? (
+                  <div className="p-6 text-center bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-2xl text-slate-400 text-xs">
+                    Контактные лица не добавлены
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {orgContactsList.map((contact) => (
+                      <div key={contact.id} className="p-3.5 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-sm text-slate-900 dark:text-slate-100">{contact.fullName}</span>
+                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
+                              {ORG_CONTACT_TYPE_LABELS[contact.contactType]}
+                            </span>
+                            {contact.isPrimary && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-bold">
+                                ★ Основной
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-500 flex items-center gap-3 flex-wrap">
+                            {contact.position && <span>{contact.position}</span>}
+                            {contact.phone && (
+                              <span className="flex items-center gap-1">
+                                <Phone className="w-3 h-3 text-slate-400" />
+                                <a href={`tel:${contact.phone}`} className="hover:text-blue-600">{contact.phone}</a>
+                              </span>
+                            )}
+                            {contact.email && (
+                              <span className="flex items-center gap-1">
+                                <Mail className="w-3 h-3 text-slate-400" />
+                                <a href={`mailto:${contact.email}`} className="hover:text-blue-600">{contact.email}</a>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {canEditContacts && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleEditContact(contact)}
+                              className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                              title="Редактировать контакт"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteOrgContact(contact.id)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                              title="Удалить контакт (данные останутся в архиве)"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               {/* Status Summary & OPO Grid */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">

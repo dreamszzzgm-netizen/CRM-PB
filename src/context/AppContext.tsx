@@ -11,6 +11,8 @@ import {
   ZepbRegistryRecord,
   ImportReport,
   UiConfigState,
+  OrgContact,
+  ORG_CONTACT_TYPE_LABELS,
 } from '../types';
 import {
   initStorage,
@@ -19,6 +21,7 @@ import {
   setCurrentUser as setStorageCurrentUser,
   getUsers,
   getOrganizations,
+  getOrgContacts,
   getTasks,
   getHazardObjects,
   getDocuments,
@@ -30,6 +33,9 @@ import {
   getUiConfig,
   saveOrganization,
   deleteOrganization as deleteStorageOrganization,
+  saveOrgContact,
+  deleteOrgContact as deleteStorageOrgContact,
+  setOrganizationArchived as archiveStorageOrganization,
   saveTask,
   deleteTask as deleteStorageTask,
   toggleTaskChecklistItem as toggleStorageChecklistItem,
@@ -103,6 +109,10 @@ interface AppContextType {
   // Actions
   createOrUpdateOrg: (org: Partial<Organization> & { name: string; inn: string }) => Organization;
   deleteOrg: (id: string) => void;
+  orgContacts: OrgContact[];
+  createOrUpdateOrgContact: (contact: Partial<OrgContact> & { organizationId: string; fullName: string }) => OrgContact;
+  deleteOrgContact: (id: string) => void;
+  setOrgArchived: (id: string, archived: boolean) => void;
   createOrUpdateTask: (task: Partial<Task> & { title: string; organizationId: string }) => Task;
   deleteTask: (id: string) => void;
   toggleChecklist: (taskId: string, itemId: string) => void;
@@ -132,6 +142,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUser, setCurUser] = useState<User>(getCurrentUser());
   const [users, setUsers] = useState<User[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [orgContacts, setOrgContacts] = useState<OrgContact[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [hazardObjects, setHazardObjects] = useState<HazardObject[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -166,6 +177,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshData = useCallback(() => {
     setUsers(getUsers());
     setOrganizations(getOrganizations());
+    setOrgContacts(getOrgContacts());
     setTasks(getTasks());
     setHazardObjects(getHazardObjects());
     setDocuments(getDocuments());
@@ -225,6 +237,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'info',
       title: 'Организация удалена',
       message: 'Все связанные объекты и документы перемещены в архив',
+    });
+  };
+
+  const createOrUpdateOrgContact = (contact: Partial<OrgContact> & { organizationId: string; fullName: string }) => {
+    const isNew = !contact.id;
+    const res = saveOrgContact(contact);
+    addToast({
+      type: 'success',
+      title: isNew ? 'Контактное лицо добавлено' : 'Контакт обновлён',
+      message: res.fullName,
+    });
+    return res;
+  };
+
+  const deleteOrgContact = (id: string) => {
+    deleteStorageOrgContact(id);
+    addToast({
+      type: 'info',
+      title: 'Контактное лицо удалено',
+      message: 'Данные контакта сохранены в архиве данных',
+    });
+  };
+
+  const setOrgArchived = (id: string, archived: boolean) => {
+    archiveStorageOrganization(id, archived);
+    const org = organizations.find((o) => o.id === id);
+    addToast({
+      type: archived ? 'info' : 'success',
+      title: archived ? 'Организация помещена в архив' : 'Организация восстановлена из архива',
+      message: org?.name,
     });
   };
 
@@ -413,6 +455,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         removeToast,
         createOrUpdateOrg,
         deleteOrg,
+        orgContacts,
+        createOrUpdateOrgContact,
+        deleteOrgContact,
+        setOrgArchived,
         createOrUpdateTask,
         deleteTask,
         toggleChecklist,

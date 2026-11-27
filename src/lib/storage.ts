@@ -16,6 +16,7 @@ import {
   TaskHistoryItem,
   ZepbRegistryRecord,
   UiConfigState,
+  OrgContact,
 } from '../types';
 import {
   INITIAL_USERS,
@@ -35,6 +36,7 @@ import { getDefaultUiConfig, mergeUiConfig } from './ui-config';
 export const STORAGE_KEYS = {
   USERS: 'pb_users_v1',
   ORGANIZATIONS: 'pb_organizations_v1',
+  ORG_CONTACTS: 'pb_org_contacts_v1',
   HAZARD_OBJECTS: 'pb_hazard_objects_v1',
   DOCUMENTS: 'pb_documents_v1',
   EXPERTISES: 'pb_expertises_v1',
@@ -184,6 +186,18 @@ export const saveOrganization = (org: Partial<Organization> & { name: string; in
     email: org.email !== undefined ? org.email : (existing?.email || ''),
     address: org.address !== undefined ? org.address : (existing?.address || ''),
     contactPerson: org.contactPerson !== undefined ? org.contactPerson : (existing?.contactPerson || ''),
+    orgType: org.orgType !== undefined ? org.orgType : (existing?.orgType || 'legal_entity'),
+    kpp: org.kpp !== undefined ? org.kpp : (existing?.kpp || ''),
+    ogrn: org.ogrn !== undefined ? org.ogrn : (existing?.ogrn || ''),
+    ogrnip: org.ogrnip !== undefined ? org.ogrnip : (existing?.ogrnip || ''),
+    legalAddress: org.legalAddress !== undefined ? org.legalAddress : (existing?.legalAddress || ''),
+    actualAddress: org.actualAddress !== undefined ? org.actualAddress : (existing?.actualAddress || ''),
+    homeAddress: org.homeAddress !== undefined ? org.homeAddress : (existing?.homeAddress || ''),
+    director: org.director !== undefined ? org.director : (existing?.director || ''),
+    directorPosition: org.directorPosition !== undefined ? org.directorPosition : (existing?.directorPosition || ''),
+    bankDetails: org.bankDetails !== undefined ? org.bankDetails : existing?.bankDetails,
+    parentOrganizationId: org.parentOrganizationId !== undefined ? org.parentOrganizationId : existing?.parentOrganizationId,
+    archived: org.archived !== undefined ? org.archived : (existing?.archived || false),
     addedDate: org.addedDate || existing?.addedDate || new Date().toISOString().split('T')[0],
     allowNotifications: org.allowNotifications !== undefined ? org.allowNotifications : (existing?.allowNotifications ?? true),
     createdAt: org.createdAt || existing?.createdAt || new Date().toISOString(),
@@ -236,6 +250,102 @@ export const deleteOrganization = (id: string) => {
       details: `Удалена организация «${org.name}» и связанные ОПО/документы`,
     });
   }
+};
+
+// ==================== ORGANIZATION ARCHIVE / ORG CONTACTS ====================
+export const setOrganizationArchived = (id: string, archived: boolean) => {
+  const list = getOrganizations();
+  const org = list.find((o) => o.id === id);
+  if (!org) return;
+  const currentUser = getCurrentUser();
+  const updated = { ...org, archived, updatedAt: new Date().toISOString() };
+  const updatedList = list.map((item) => (item.id === id ? updated : item));
+  setStored(STORAGE_KEYS.ORGANIZATIONS, updatedList);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: archived ? 'archived' : 'restored',
+    entityType: 'organization',
+    entityId: id,
+    details: archived
+      ? `Организация «${org.name}» помещена в архив`
+      : `Организация «${org.name}» восстановлена из архива`,
+  });
+};
+
+export const getOrgContacts = (orgId?: string, includeDeleted = false): OrgContact[] => {
+  let all = getStored<OrgContact[]>(STORAGE_KEYS.ORG_CONTACTS, []);
+  if (orgId) all = all.filter((c) => c.organizationId === orgId);
+  if (!includeDeleted) all = all.filter((c) => !c.deletedAt);
+  return all;
+};
+
+export const saveOrgContact = (
+  contact: Partial<OrgContact> & { organizationId: string; fullName: string }
+): OrgContact => {
+  const list = getStored<OrgContact[]>(STORAGE_KEYS.ORG_CONTACTS, []);
+  const isNew = !contact.id;
+  const existing = !isNew ? list.find((item) => item.id === contact.id) : undefined;
+  const now = new Date().toISOString();
+  const currentUser = getCurrentUser();
+  const org = getOrganizationById(contact.organizationId);
+  const orgName = org?.name || contact.organizationId;
+
+  const newContact: OrgContact = {
+    id: contact.id || `contact-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    organizationId: contact.organizationId,
+    fullName: contact.fullName,
+    position: contact.position !== undefined ? contact.position : (existing?.position || ''),
+    phone: contact.phone !== undefined ? contact.phone : (existing?.phone || ''),
+    email: contact.email !== undefined ? contact.email : (existing?.email || ''),
+    contactType: contact.contactType !== undefined ? contact.contactType : (existing?.contactType || 'other'),
+    isPrimary: contact.isPrimary !== undefined ? contact.isPrimary : (existing?.isPrimary || false),
+    deletedAt: contact.deletedAt !== undefined ? contact.deletedAt : existing?.deletedAt,
+    createdAt: contact.createdAt || existing?.createdAt || now,
+    updatedAt: now,
+  };
+
+  let nextList = isNew ? [newContact, ...list] : list.map((item) => (item.id === newContact.id ? newContact : item));
+
+  // Основной контакт может быть только один: снимаем флаг с остальных контактов той же организации
+  if (newContact.isPrimary && !newContact.deletedAt) {
+    nextList = nextList.map((item) =>
+      item.id !== newContact.id && item.organizationId === newContact.organizationId && item.isPrimary && !item.deletedAt
+        ? { ...item, isPrimary: false, updatedAt: now }
+        : item
+    );
+  }
+
+  setStored(STORAGE_KEYS.ORG_CONTACTS, nextList);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'org_contact',
+    entityId: newContact.id,
+    details: `${isNew ? 'Добавлен' : 'Обновлён'} контакт «${newContact.fullName}» организации «${orgName}»`,
+  });
+  return newContact;
+};
+
+export const deleteOrgContact = (id: string) => {
+  const list = getStored<OrgContact[]>(STORAGE_KEYS.ORG_CONTACTS, []);
+  const contact = list.find((c) => c.id === id);
+  if (!contact) return;
+  const now = new Date().toISOString();
+  const currentUser = getCurrentUser();
+  const nextList = list.map((c) =>
+    c.id === id ? { ...c, deletedAt: now, updatedAt: now } : c
+  );
+  setStored(STORAGE_KEYS.ORG_CONTACTS, nextList);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'deleted',
+    entityType: 'org_contact',
+    entityId: id,
+    details: `Контакт «${contact.fullName}» перемещён в архив (мягкое удаление)`,
+  });
 };
 
 // ==================== HAZARD OBJECTS (ОПО) ====================

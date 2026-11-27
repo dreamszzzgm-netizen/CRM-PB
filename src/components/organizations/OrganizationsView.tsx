@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Organization } from '../../types';
+import { Organization, getOrgType, ORG_TYPE_SHORT_LABELS } from '../../types';
 import { exportOrganizationsXLS } from '../../lib/export-xls';
 import { getVisibleConfigItems } from '../../lib/ui-config';
 import { OrganizationDialog } from './OrganizationDialog';
@@ -21,6 +21,8 @@ import {
   Trash2,
   ArrowUpDown,
   SlidersHorizontal,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 
 export const OrganizationsView: React.FC = () => {
@@ -33,6 +35,7 @@ export const OrganizationsView: React.FC = () => {
     isNewOrgOpen,
     setIsNewOrgOpen,
     deleteOrg,
+    setOrgArchived,
     globalSearch,
     currentUser,
     uiConfig,
@@ -43,6 +46,7 @@ export const OrganizationsView: React.FC = () => {
   const [sortBy, setSortBy] = useState<'name' | 'date' | 'opos'>('date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
 
   // Modals state
   const [orgToEdit, setOrgToEdit] = useState<Organization | null>(null);
@@ -70,6 +74,7 @@ export const OrganizationsView: React.FC = () => {
     const query = (globalSearch || localSearch).toLowerCase().trim();
 
     return organizations
+      .filter((org) => showArchived || !org.archived)
       .filter((org) => {
         // Search query
         if (query) {
@@ -78,7 +83,11 @@ export const OrganizationsView: React.FC = () => {
           const matchInn = org.inn.toLowerCase().includes(query);
           const matchContact = (org.contactPerson || '').toLowerCase().includes(query);
           const matchAddress = (org.address || '').toLowerCase().includes(query);
-          if (!matchName && !matchLegalForm && !matchInn && !matchContact && !matchAddress) return false;
+          const matchRegId =
+            (org.ogrn || '').toLowerCase().includes(query) ||
+            (org.ogrnip || '').toLowerCase().includes(query) ||
+            (org.kpp || '').toLowerCase().includes(query);
+          if (!matchName && !matchLegalForm && !matchInn && !matchContact && !matchAddress && !matchRegId) return false;
         }
 
         // Only expired filter
@@ -99,7 +108,7 @@ export const OrganizationsView: React.FC = () => {
         }
         return sortOrder === 'asc' ? diff : -diff;
       });
-  }, [organizations, globalSearch, localSearch, onlyExpiredFilter, sortBy, sortOrder]);
+  }, [organizations, globalSearch, localSearch, onlyExpiredFilter, sortBy, sortOrder, showArchived]);
 
   const totalPages = Math.ceil(filteredOrgs.length / itemsPerPage) || 1;
   const paginatedOrgs = filteredOrgs.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
@@ -246,6 +255,20 @@ export const OrganizationsView: React.FC = () => {
               />
               <span className="font-medium text-rose-600 dark:text-rose-400">Только с просроченными</span>
             </label>
+            <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 cursor-pointer select-none text-xs">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => {
+                  setShowArchived(e.target.checked);
+                  setCurrentPage(1);
+                }}
+                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
+              />
+              <span className="font-medium text-slate-500 dark:text-slate-400">
+                Показать архивные ({organizations.filter((o) => o.archived).length})
+              </span>
+            </label>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
@@ -330,6 +353,16 @@ export const OrganizationsView: React.FC = () => {
                             <div className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 transition-colors text-xs">
                               {org.name}
                             </div>
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 uppercase">
+                                {ORG_TYPE_SHORT_LABELS[getOrgType(org)]}
+                              </span>
+                              {org.archived && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 uppercase">
+                                  Архив
+                                </span>
+                              )}
+                            </div>
                             {org.legalForm && (
                               <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                                 {org.legalForm}
@@ -337,6 +370,17 @@ export const OrganizationsView: React.FC = () => {
                             )}
                             <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-1.5">
                               <span>ИНН: {org.inn}</span>
+                            </div>
+                            <div className="text-[11px] text-slate-400 font-mono mt-0.5 flex items-center gap-1.5">
+                              {getOrgType(org) === 'individual_entrepreneur' && (
+                                <span>ОГРНИП: {org.ogrnip || '—'}</span>
+                              )}
+                              {getOrgType(org) === 'branch' && (
+                                <span>КПП: {org.kpp || '—'}</span>
+                              )}
+                              {getOrgType(org) === 'legal_entity' && (
+                                <span>ОГРН: {org.ogrn || '—'}</span>
+                              )}
                               {org.contactPerson && (
                                 <>
                                   <span>•</span>
@@ -430,12 +474,28 @@ export const OrganizationsView: React.FC = () => {
                               )}
                               {!isReadOnly && (
                                 <>
+                                  {!org.archived && (
+                                    <button
+                                      onClick={(e) => handleStartEdit(org, e)}
+                                      className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      title="Редактировать"
+                                    >
+                                      <Edit2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                   <button
-                                    onClick={(e) => handleStartEdit(org, e)}
-                                    className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
-                                    title="Редактировать"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setOrgArchived(org.id, !org.archived);
+                                    }}
+                                    className="p-1 text-slate-400 hover:text-amber-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    title={org.archived ? 'Восстановить из архива' : 'В архив'}
                                   >
-                                    <Edit2 className="w-3.5 h-3.5" />
+                                    {org.archived ? (
+                                      <ArchiveRestore className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Archive className="w-3.5 h-3.5" />
+                                    )}
                                   </button>
                                   <button
                                     onClick={(e) => handleStartDelete(org, e)}

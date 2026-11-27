@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Organization, LEGAL_FORM_OPTIONS } from '../../types';
-import { Building2, X, AlertCircle } from 'lucide-react';
+import { Organization, OrgType, ORG_TYPE_LABELS, LEGAL_FORM_OPTIONS } from '../../types';
+import { Building2, X, AlertCircle, Landmark } from 'lucide-react';
 
 interface OrganizationDialogProps {
   isOpen: boolean;
@@ -9,86 +9,245 @@ interface OrganizationDialogProps {
   orgToEdit?: Organization | null;
 }
 
+const ORG_TYPE_BUTTONS: OrgType[] = ['legal_entity', 'individual_entrepreneur', 'branch'];
+
 export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
   isOpen,
   onClose,
   orgToEdit,
 }) => {
-  const { createOrUpdateOrg, currentUser } = useApp();
+  const { createOrUpdateOrg, currentUser, organizations } = useApp();
 
+  // Тип и общие поля
+  const [orgType, setOrgType] = useState<OrgType>('legal_entity');
   const [name, setName] = useState('');
-  const [legalForm, setLegalForm] = useState('');
   const [inn, setInn] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [address, setAddress] = useState('');
-  const [contactPerson, setContactPerson] = useState('');
+
+  // Реквизиты, зависящие от типа
+  const [kpp, setKpp] = useState('');
+  const [ogrn, setOgrn] = useState('');
+  const [ogrnip, setOgrnip] = useState('');
+  const [legalForm, setLegalForm] = useState('');
+  const [legalAddress, setLegalAddress] = useState('');
+  const [actualAddress, setActualAddress] = useState('');
+  const [homeAddress, setHomeAddress] = useState('');
+  const [director, setDirector] = useState('');
+  const [directorPosition, setDirectorPosition] = useState('');
+  const [parentOrganizationId, setParentOrganizationId] = useState('');
+
+  // Банковские реквизиты (хранятся вместе, четыре поля)
+  const [bank, setBank] = useState('');
+  const [bik, setBik] = useState('');
+  const [account, setAccount] = useState('');
+  const [correspondentAccount, setCorrespondentAccount] = useState('');
+
   const [allowNotifications, setAllowNotifications] = useState(true);
   const [error, setError] = useState('');
+  // Версия организации на момент открытия формы — для защиты от конфликтов между вкладками
+  const [openedUpdatedAt, setOpenedUpdatedAt] = useState<string | null>(null);
+
+  const isReadOnly = currentUser.role === 'viewer';
+  const isBranch = orgType === 'branch';
+  const isIp = orgType === 'individual_entrepreneur';
+
+  // Головные организации: только активные юрлица, не сами мы
+  const parentCandidates = organizations.filter(
+    (o) => (o.orgType || 'legal_entity') === 'legal_entity' && !o.archived && o.id !== orgToEdit?.id
+  );
 
   useEffect(() => {
+    if (!isOpen) return;
     if (orgToEdit) {
+      setOrgType(orgToEdit.orgType || 'legal_entity');
       setName(orgToEdit.name);
-      setLegalForm(orgToEdit.legalForm || '');
       setInn(orgToEdit.inn);
       setPhone(orgToEdit.phone || '');
       setEmail(orgToEdit.email || '');
-      setAddress(orgToEdit.address || '');
-      setContactPerson(orgToEdit.contactPerson || '');
+      setKpp(orgToEdit.kpp || '');
+      setOgrn(orgToEdit.ogrn || '');
+      setOgrnip(orgToEdit.ogrnip || '');
+      setLegalForm(orgToEdit.legalForm || '');
+      setLegalAddress(orgToEdit.legalAddress || orgToEdit.address || '');
+      setActualAddress(orgToEdit.actualAddress || '');
+      setHomeAddress(orgToEdit.homeAddress || orgToEdit.address || '');
+      setDirector(orgToEdit.director || '');
+      setDirectorPosition(orgToEdit.directorPosition || '');
+      setParentOrganizationId(orgToEdit.parentOrganizationId || '');
+      setBank(orgToEdit.bankDetails?.bank || '');
+      setBik(orgToEdit.bankDetails?.bik || '');
+      setAccount(orgToEdit.bankDetails?.settlementAccount || '');
+      setCorrespondentAccount(orgToEdit.bankDetails?.correspondentAccount || '');
       setAllowNotifications(orgToEdit.allowNotifications ?? true);
+      // Снимок версии на момент открытия — по нему ловим конфликт сохранения
+      setOpenedUpdatedAt(orgToEdit.updatedAt || null);
     } else {
+      setOrgType('legal_entity');
       setName('');
-      setLegalForm('');
       setInn('');
       setPhone('');
       setEmail('');
-      setAddress('');
-      setContactPerson('');
+      setKpp('');
+      setOgrn('');
+      setOgrnip('');
+      setLegalForm('');
+      setLegalAddress('');
+      setActualAddress('');
+      setHomeAddress('');
+      setDirector('');
+      setDirectorPosition('');
+      setParentOrganizationId('');
+      setBank('');
+      setBik('');
+      setAccount('');
+      setCorrespondentAccount('');
       setAllowNotifications(true);
+      setOpenedUpdatedAt(null);
     }
     setError('');
-  }, [orgToEdit, isOpen]);
+    // Инициализация выполняется один раз на открытие/смену организации,
+    // чтобы контекстные обновления не затирали ввод пользователя
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, orgToEdit?.id]);
 
   if (!isOpen) return null;
 
+  const handleParentChange = (value: string) => {
+    setParentOrganizationId(value);
+    const parent = organizations.find((o) => o.id === value);
+    if (parent) setInn(parent.inn);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setError('');
+
     if (!name.trim()) {
-      setError('Укажите наименование организации');
+      setError('Укажите полное наименование');
       return;
     }
-    if (!inn.trim()) {
-      setError('Укажите ИНН организации');
+
+    if (isBranch && !parentOrganizationId) {
+      setError('Для филиала выберите головную организацию из списка');
       return;
     }
-    if (inn.length < 10 || inn.length > 12 || isNaN(Number(inn))) {
-      setError('ИНН должен состоять из 10 или 12 цифр');
-      return;
+
+    // ИНН: для филиала подставляется из головной организации автоматически
+    if (!isBranch) {
+      const expectedLength = isIp ? 12 : 10;
+      if (!inn.trim()) {
+        setError('Укажите ИНН');
+        return;
+      }
+      if (inn.length !== expectedLength || isNaN(Number(inn))) {
+        setError(
+          isIp
+            ? 'ИНН индивидуального предпринимателя должен состоять из 12 цифр'
+            : 'ИНН юридического лица должен состоять из 10 цифр'
+        );
+        return;
+      }
+    }
+
+    // КПП: 9 цифр, обязательно для юрлица и филиала; у ИП не используется
+    if (!isIp) {
+      if (kpp.trim().length !== 9 || isNaN(Number(kpp))) {
+        setError('КПП должен состоять из 9 цифр');
+        return;
+      }
+    }
+
+    // ОГРН / ОГРНИП
+    if (isIp) {
+      if (ogrnip.trim().length !== 15 || isNaN(Number(ogrnip))) {
+        setError('ОГРНИП должен состоять из 15 цифр');
+        return;
+      }
+    } else if (!isBranch) {
+      if (ogrn.trim().length !== 13 || isNaN(Number(ogrn))) {
+        setError('ОГРН должен состоять из 13 цифр');
+        return;
+      }
+    }
+
+    // Филиал: свой КПП должен отличаться от КПП головной организации
+    if (isBranch && parentOrganizationId) {
+      const parent = organizations.find((o) => o.id === parentOrganizationId);
+      if (parent?.kpp && parent.kpp === kpp.trim()) {
+        setError('КПП филиала должен отличаться от КПП головной организации');
+        return;
+      }
+    }
+
+    // Банковские реквизиты: если заполнено хоть что-то — проверяем форматы
+    const bankFilled = bank.trim() || bik.trim() || account.trim() || correspondentAccount.trim();
+    if (bankFilled) {
+      if (bik.trim().length !== 9 || isNaN(Number(bik))) {
+        setError('БИК должен состоять из 9 цифр');
+        return;
+      }
+      if (account.trim().length !== 20 || isNaN(Number(account))) {
+        setError('Расчётный счёт должен состоять из 20 цифр');
+        return;
+      }
+      if (correspondentAccount.trim().length !== 20 || isNaN(Number(correspondentAccount))) {
+        setError('Корреспондентский счёт должен состоять из 20 цифр');
+        return;
+      }
+    }
+
+    // Кто-то изменил организацию после открытия формы (другая вкладка) — предупреждаем
+    if (orgToEdit?.id && openedUpdatedAt) {
+      const fresh = organizations.find((o) => o.id === orgToEdit.id);
+      if (fresh && fresh.updatedAt !== openedUpdatedAt) {
+        setError('Организация была изменена в другой вкладке. Обновите карточку и повторите сохранение.');
+        return;
+      }
     }
 
     createOrUpdateOrg({
       id: orgToEdit?.id,
       name: name.trim(),
-      legalForm: legalForm || '',
+      orgType,
       inn: inn.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      address: address.trim(),
-      contactPerson: contactPerson.trim(),
+      kpp: isIp ? '' : kpp.trim(),
+      ogrn: isIp || isBranch ? '' : ogrn.trim(),
+      ogrnip: isIp ? ogrnip.trim() : '',
+      legalForm,
+      legalAddress: legalAddress.trim(),
+      actualAddress: actualAddress.trim(),
+      homeAddress: homeAddress.trim(),
+      director: isIp ? '' : director.trim(),
+      directorPosition: isIp ? '' : directorPosition.trim(),
+      bankDetails: {
+        bank: bank.trim(),
+        bik: bik.trim(),
+        settlementAccount: account.trim(),
+        correspondentAccount: correspondentAccount.trim(),
+      },
+      parentOrganizationId: isBranch ? parentOrganizationId : '',
       allowNotifications,
     });
 
     onClose();
   };
 
-  const isReadOnly = currentUser.role === 'viewer';
+  const inputClass =
+    'w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
+  const monoInputClass =
+    'w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono';
+  const labelClass =
+    'block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1';
+  const sectionTitleClass =
+    'text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 pt-1';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
-        
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50 shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
               <Building2 className="w-5 h-5" />
@@ -98,7 +257,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
                 {orgToEdit ? 'Редактирование организации' : 'Добавление организации'}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Учёт эксплуатирующей организации ОПО
+                Шаг 1 — выберите тип, шаг 2 — заполните реквизиты
               </p>
             </div>
           </div>
@@ -111,7 +270,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
         </div>
 
         {/* Body Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
           {error && (
             <div className="flex items-center gap-2 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-xl text-sm">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -119,10 +278,31 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
             </div>
           )}
 
+          {/* Шаг 1: Тип организации */}
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-              Наименование предприятия / организации *
-            </label>
+            <label className={labelClass}>Тип контрагента *</label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {ORG_TYPE_BUTTONS.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  disabled={isReadOnly}
+                  onClick={() => setOrgType(t)}
+                  className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all ${
+                    orgType === t
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-400 ring-offset-1'
+                      : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {ORG_TYPE_LABELS[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Шаг 2: Общие данные */}
+          <div>
+            <label className={labelClass}>Наименование (полное) *</label>
             <input
               type="text"
               required
@@ -130,106 +310,290 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="ООО «ПромТехСинтез»"
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className={inputClass}
             />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-              Организационно-правовая форма
-            </label>
-            <select
-              disabled={isReadOnly}
-              value={legalForm}
-              onChange={(e) => setLegalForm(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">— Выберите организационно-правовую форму —</option>
-              {LEGAL_FORM_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                ИНН * (10 или 12 цифр)
+              <label className={labelClass}>
+                {isBranch ? 'ИНН (из головной организации)' : `ИНН * (${isIp ? '12' : '10'} цифр)`}
               </label>
               <input
                 type="text"
-                required
-                maxLength={12}
-                disabled={isReadOnly}
+                required={!isBranch}
+                maxLength={isIp ? 12 : 10}
+                disabled={isReadOnly || isBranch}
                 value={inn}
                 onChange={(e) => setInn(e.target.value.replace(/\D/g, ''))}
-                placeholder="7708123456"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                placeholder={isIp ? '770812345678' : '7708123456'}
+                className={`${monoInputClass} ${isBranch ? 'opacity-70 cursor-not-allowed' : ''}`}
               />
+              {isBranch && (
+                <p className="text-[11px] text-slate-400 mt-1">
+                  ИНН подставится автоматически из головной организации и станет недоступным для редактирования.
+                </p>
+              )}
             </div>
-
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                Контактный телефон
-              </label>
+              <label className={labelClass}>Телефон (по желанию)</label>
               <input
                 type="text"
                 disabled={isReadOnly}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+7 (495) 123-45-67"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                Электронная почта (Email)
-              </label>
-              <input
-                type="email"
-                disabled={isReadOnly}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="safety@company.ru"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-                Контактное лицо (ФИО, должность)
-              </label>
-              <input
-                type="text"
-                disabled={isReadOnly}
-                value={contactPerson}
-                onChange={(e) => setContactPerson(e.target.value)}
-                placeholder="Иванов И.И., Главный инженер"
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className={inputClass}
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
-              Юридический / фактический адрес
-            </label>
+            <label className={labelClass}>Email (по желанию)</label>
             <input
-              type="text"
+              type="email"
               disabled={isReadOnly}
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="г. Москва, ул. Промышленная, д. 10"
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="safety@company.ru"
+              className={inputClass}
             />
           </div>
 
-          <div className="pt-2">
+          {/* Юридическое лицо */}
+          {orgType === 'legal_entity' && (
+            <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-4">
+              <div className={sectionTitleClass}>Реквизиты юридического лица</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className={labelClass}>КПП * (9 цифр)</label>
+                  <input
+                    type="text"
+                    required
+                    inputMode="numeric"
+                    maxLength={9}
+                    disabled={isReadOnly}
+                    value={kpp}
+                    onChange={(e) => setKpp(e.target.value.replace(/\D/g, ''))}
+                    placeholder="770801001"
+                    className={monoInputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>ОГРН * (13 цифр)</label>
+                  <input
+                    type="text"
+                    required
+                    inputMode="numeric"
+                    maxLength={13}
+                    disabled={isReadOnly}
+                    value={ogrn}
+                    onChange={(e) => setOgrn(e.target.value.replace(/\D/g, ''))}
+                    placeholder="1027700132195"
+                    className={monoInputClass}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className={labelClass}>Организационно-правовая форма (из подсказки)</label>
+                <select
+                  disabled={isReadOnly}
+                  value={legalForm}
+                  onChange={(e) => setLegalForm(e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">— Выберите организационно-правовую форму —</option>
+                  {LEGAL_FORM_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelClass}>Руководитель (если есть)</label>
+                <input
+                  type="text"
+                  disabled={isReadOnly}
+                  value={director}
+                  onChange={(e) => setDirector(e.target.value)}
+                  placeholder="Петров П.П."
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Должность руководителя</label>
+                <input
+                  type="text"
+                  disabled={isReadOnly}
+                  value={directorPosition}
+                  onChange={(e) => setDirectorPosition(e.target.value)}
+                  placeholder="Генеральный директор"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Юридический адрес (если есть)</label>
+                <input
+                  type="text"
+                  disabled={isReadOnly}
+                  value={legalAddress}
+                  onChange={(e) => setLegalAddress(e.target.value)}
+                  placeholder="г. Москва, ул. Промышленная, д. 10"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Фактический адрес (если есть)</label>
+                <input
+                  type="text"
+                  disabled={isReadOnly}
+                  value={actualAddress}
+                  onChange={(e) => setActualAddress(e.target.value)}
+                  placeholder="г. Москва, ул. Промышленная, д. 10, стр. 2"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Индивидуальный предприниматель */}
+          {isIp && (
+            <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-4">
+              <div className={sectionTitleClass}>Реквизиты индивидуального предпринимателя</div>
+              <div>
+                <label className={labelClass}>ОГРНИП * (15 цифр)</label>
+                <input
+                  type="text"
+                  required
+                  inputMode="numeric"
+                  maxLength={15}
+                  disabled={isReadOnly}
+                  value={ogrnip}
+                  onChange={(e) => setOgrnip(e.target.value.replace(/\D/g, ''))}
+                  placeholder="304500000012345"
+                  className={monoInputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Адрес места жительства</label>
+                <input
+                  type="text"
+                  disabled={isReadOnly}
+                  value={homeAddress}
+                  onChange={(e) => setHomeAddress(e.target.value)}
+                  placeholder="г. Курган, ул. Гоголя, д. 109, кв. 35"
+                  className={inputClass}
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                КПП и ОГРН у ИП не используются. Отдельное поле «Руководитель» не показывается: ИП и есть руководитель.
+              </p>
+            </div>
+          )}
+
+          {/* Филиал */}
+          {isBranch && (
+            <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-4">
+              <div className={sectionTitleClass}>Данные филиала</div>
+              <div>
+                <label className={labelClass}>Головная организация *</label>
+                <select
+                  required
+                  disabled={isReadOnly}
+                  value={parentOrganizationId}
+                  onChange={(e) => handleParentChange(e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">— Выберите головную организацию —</option>
+                  {parentCandidates.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name} (ИНН: {o.inn})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelClass}>КПП филиала * (9 цифр)</label>
+                <input
+                  type="text"
+                  required
+                  inputMode="numeric"
+                  maxLength={9}
+                  disabled={isReadOnly}
+                  value={kpp}
+                  onChange={(e) => setKpp(e.target.value.replace(/\D/g, ''))}
+                  placeholder="772901001"
+                  className={monoInputClass}
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Укажите КПП филиала — он должен отличаться от КПП головной организации. ОГРН у филиала не указывается.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Банковские реквизиты */}
+          <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-4">
+            <div className="flex items-center gap-2">
+              <Landmark className="w-3.5 h-3.5 text-blue-500" />
+              <div className={sectionTitleClass}>Банковские реквизиты (по желанию, хранятся вместе)</div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className={labelClass}>Банк</label>
+                <input
+                  type="text"
+                  disabled={isReadOnly}
+                  value={bank}
+                  onChange={(e) => setBank(e.target.value)}
+                  placeholder="ПАО «Сбербанк»"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>БИК (9 цифр)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={9}
+                  disabled={isReadOnly}
+                  value={bik}
+                  onChange={(e) => setBik(e.target.value.replace(/\D/g, ''))}
+                  placeholder="044525225"
+                  className={monoInputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Расчётный счёт (20 цифр)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={20}
+                  disabled={isReadOnly}
+                  value={account}
+                  onChange={(e) => setAccount(e.target.value.replace(/\D/g, ''))}
+                  placeholder="40702810400000012345"
+                  className={monoInputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Корреспондентский счёт (20 цифр)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={20}
+                  disabled={isReadOnly}
+                  value={correspondentAccount}
+                  onChange={(e) => setCorrespondentAccount(e.target.value.replace(/\D/g, ''))}
+                  placeholder="30101810400000000225"
+                  className={monoInputClass}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-1">
             <label className="flex items-center gap-3 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -245,7 +609,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
@@ -258,7 +622,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
                 type="submit"
                 className="px-5 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-sm transition-colors"
               >
-                {orgToEdit ? 'Сохранить изменения' : 'Добавить организацию'}
+                {orgToEdit ? 'Сохранить' : 'Добавить организацию'}
               </button>
             )}
           </div>

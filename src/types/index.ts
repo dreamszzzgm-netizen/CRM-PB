@@ -87,14 +87,83 @@ export const LEGAL_FORM_OPTIONS: LegalForm[] = [
   'Индивидуальные предприниматели',
 ];
 
+export type OrgType = 'legal_entity' | 'individual_entrepreneur' | 'branch';
+
+export const ORG_TYPE_LABELS: Record<OrgType, string> = {
+  legal_entity: 'Юридическое лицо',
+  individual_entrepreneur: 'Индивидуальный предприниматель',
+  branch: 'Филиал',
+};
+
+export const ORG_TYPE_SHORT_LABELS: Record<OrgType, string> = {
+  legal_entity: 'ЮЛ',
+  individual_entrepreneur: 'ИП',
+  branch: 'Филиал',
+};
+
+/** Для организаций без явно указанного типа (старые записи) считается юрлицом */
+export const getOrgType = (org: Pick<Organization, 'orgType'>): OrgType =>
+  org.orgType || 'legal_entity';
+
+export interface BankDetails {
+  bank: string;
+  bik: string;
+  settlementAccount: string;
+  correspondentAccount: string;
+}
+
+export type OrgContactType =
+  | 'director'
+  | 'chief_engineer'
+  | 'pb_specialist'
+  | 'accountant'
+  | 'other';
+
+export const ORG_CONTACT_TYPE_LABELS: Record<OrgContactType, string> = {
+  director: 'Руководитель',
+  chief_engineer: 'Главный инженер',
+  pb_specialist: 'Специалист по ПБ',
+  accountant: 'Бухгалтер',
+  other: 'Прочее',
+};
+
+export interface OrgContact {
+  id: string;
+  organizationId: string;
+  /** ФИО — обязательное поле */
+  fullName: string;
+  position?: string;
+  phone?: string;
+  email?: string;
+  contactType: OrgContactType;
+  /** Основной контакт может быть только один по организации */
+  isPrimary: boolean;
+  /** Мягкое удаление: контакт остаётся в архиве данных */
+  deletedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Organization {
   id: string;
   name: string;
+  orgType?: OrgType;
   legalForm?: LegalForm | string;
   inn: string;
+  kpp?: string;
+  ogrn?: string;
+  ogrnip?: string;
   phone: string;
   email: string;
   address?: string;
+  legalAddress?: string;
+  actualAddress?: string;
+  homeAddress?: string;
+  director?: string;
+  directorPosition?: string;
+  bankDetails?: BankDetails;
+  parentOrganizationId?: string;
+  archived?: boolean;
   contactPerson?: string;
   addedDate: string;
   allowNotifications: boolean;
