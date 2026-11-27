@@ -1,0 +1,503 @@
+import React, { useState } from 'react';
+import { useApp } from '../../context/AppContext';
+import {
+  STORAGE_KEYS,
+  getAuditLogs,
+  getNomenclatureCounters,
+  saveNomenclatureCounters,
+} from '../../lib/storage';
+import { NomenclatureCounters } from '../../types';
+import { SectionColumnsManager } from './SectionColumnsManager';
+import {
+  Settings,
+  Hash,
+  Database,
+  Save,
+  RotateCcw,
+  Download,
+  Upload,
+  AlertTriangle,
+  SlidersHorizontal,
+} from 'lucide-react';
+
+export const SettingsView: React.FC = () => {
+  const { users, currentUser, addToast, resetData, resetUiConfig } = useApp();
+
+  const [activeSettingsTab, setActiveSettingsTab] = useState<
+    'sections' | 'nomenclature' | 'users' | 'audit' | 'database'
+  >('sections');
+
+  // Nomenclature state
+  const [counters, setCounters] = useState<NomenclatureCounters>(getNomenclatureCounters());
+
+  // Audit state
+  const [auditLogs, setAuditLogs] = useState(getAuditLogs());
+
+  const isReadOnly = currentUser.role === 'viewer';
+
+  const handleSaveCounters = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isReadOnly) return;
+    saveNomenclatureCounters(counters);
+    addToast({
+      type: 'success',
+      title: 'Счётчики номенклатуры успешно сохранены',
+    });
+  };
+
+  const handleBackupExport = () => {
+    const fullState = {
+      organizations: JSON.parse(localStorage.getItem(STORAGE_KEYS.ORGANIZATIONS) || '[]'),
+      hazardObjects: JSON.parse(localStorage.getItem(STORAGE_KEYS.HAZARD_OBJECTS) || '[]'),
+      documents: JSON.parse(localStorage.getItem(STORAGE_KEYS.DOCUMENTS) || '[]'),
+      expertises: JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPERTISES) || '[]'),
+      tasks: JSON.parse(localStorage.getItem(STORAGE_KEYS.TASKS) || '[]'),
+      users: JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS) || '[]'),
+      zepbRegistry: JSON.parse(localStorage.getItem(STORAGE_KEYS.ZEPB_REGISTRY) || '[]'),
+      uiConfig: JSON.parse(localStorage.getItem(STORAGE_KEYS.UI_CONFIG) || 'null'),
+      counters: getNomenclatureCounters(),
+      exportedAt: new Date().toISOString(),
+    };
+
+    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(fullState, null, 2));
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute('href', dataStr);
+    downloadAnchor.setAttribute('download', `PB_Expert_CRM_Backup_${new Date().toISOString().split('T')[0]}.json`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
+
+    addToast({
+      type: 'success',
+      title: 'Резервная копия успешно выгружена в JSON',
+    });
+  };
+
+  const handleBackupImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const parsed = JSON.parse(evt.target?.result as string);
+        if (parsed.organizations) localStorage.setItem(STORAGE_KEYS.ORGANIZATIONS, JSON.stringify(parsed.organizations));
+        if (parsed.hazardObjects) localStorage.setItem(STORAGE_KEYS.HAZARD_OBJECTS, JSON.stringify(parsed.hazardObjects));
+        if (parsed.documents) localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(parsed.documents));
+        if (parsed.expertises) localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(parsed.expertises));
+        if (parsed.tasks) localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(parsed.tasks));
+        if (parsed.users) localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(parsed.users));
+        if (parsed.zepbRegistry) localStorage.setItem(STORAGE_KEYS.ZEPB_REGISTRY, JSON.stringify(parsed.zepbRegistry));
+        if (parsed.uiConfig) localStorage.setItem(STORAGE_KEYS.UI_CONFIG, JSON.stringify(parsed.uiConfig));
+        if (parsed.counters) saveNomenclatureCounters(parsed.counters);
+
+        window.location.reload();
+      } catch {
+        addToast({
+          type: 'error',
+          title: 'Ошибка при чтении файла резервной копии',
+        });
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="space-y-5">
+      
+      {/* Header */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+            <Settings className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Системные настройки и администрирование
+            </h2>
+            <p className="text-xs text-slate-400">
+              Номенклатура дел, состав экспертов, аудит операций и управление базой данных
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Settings Sub-tabs */}
+      <div className="flex items-center justify-between gap-2 flex-wrap pb-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
+          {[
+            { id: 'sections', label: 'Разделы и столбцы' },
+            { id: 'nomenclature', label: 'Номенклатура и авто-нумерация' },
+            { id: 'users', label: 'Эксперты и права доступа' },
+            { id: 'audit', label: 'Журнал аудита действий' },
+            { id: 'database', label: 'Управление базой данных' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveSettingsTab(tab.id as any);
+                if (tab.id === 'audit') setAuditLogs(getAuditLogs());
+              }}
+              className={`px-3.5 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                activeSettingsTab === tab.id
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {activeSettingsTab === 'sections' && !isReadOnly && (
+          <button
+            type="button"
+            onClick={resetUiConfig}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Сбросить всю конфигурацию</span>
+          </button>
+        )}
+      </div>
+
+      {/* TAB 0: SECTIONS, ORDER & ROLE VISIBILITY */}
+      {activeSettingsTab === 'sections' && (
+        <div className="space-y-4">
+          <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-800/50 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-200">
+            <SlidersHorizontal className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-semibold">
+                Управление разделами меню, порядком столбцов и доступом по ролям
+              </div>
+              <p className="text-[11px] text-blue-700/90 dark:text-blue-300/90 mt-0.5">
+                Отключайте ненужные разделы и колонки, меняйте порядок перетаскиванием (drag-and-drop) или по индексу сортировки и скрывайте отдельные элементы для ролей (Админ, Оператор, Наблюдатель).
+              </p>
+            </div>
+          </div>
+          <SectionColumnsManager />
+        </div>
+      )}
+
+      {/* TAB 1: NOMENCLATURE & NUMBERING COUNTERS */}
+      {activeSettingsTab === 'nomenclature' && (
+        <form
+          onSubmit={handleSaveCounters}
+          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-5"
+        >
+          <div>
+            <h3 className="font-semibold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Hash className="w-4 h-4 text-blue-500" />
+              <span>Настройка счётчиков номенклатуры дел</span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              Формат генерируемых номеров: [ПРЕФИКС]-[ТЕКУЩИЙ_ГОД]-[НОМЕР_ИЗ_СЧЁТЧИКА] (например, <code>ЭПБ-2026-05</code>)
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-200 dark:border-slate-700/80 space-y-1.5">
+              <label className="block text-xs font-semibold uppercase text-slate-700 dark:text-slate-300">
+                Экспертизы ПБ (ЭПБ)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  disabled={isReadOnly}
+                  value={counters.expertizaNumber}
+                  onChange={(e) => setCounters({ ...counters, expertizaNumber: Number(e.target.value) })}
+                  className="w-full px-2.5 py-1 text-sm font-mono rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div className="text-[11px] text-slate-400">
+                Следующий: <strong>ЭПБ-{new Date().getFullYear()}-{String(counters.expertizaNumber).padStart(2, '0')}</strong>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-200 dark:border-slate-700/80 space-y-1.5">
+              <label className="block text-xs font-semibold uppercase text-slate-700 dark:text-slate-300">
+                Планы ликвидации (ПМЛА)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  disabled={isReadOnly}
+                  value={counters.pmlaNumber}
+                  onChange={(e) => setCounters({ ...counters, pmlaNumber: Number(e.target.value) })}
+                  className="w-full px-2.5 py-1 text-sm font-mono rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div className="text-[11px] text-slate-400">
+                Следующий: <strong>ПМЛА-{new Date().getFullYear()}-{String(counters.pmlaNumber).padStart(2, '0')}</strong>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-200 dark:border-slate-700/80 space-y-1.5">
+              <label className="block text-xs font-semibold uppercase text-slate-700 dark:text-slate-300">
+                Аудиты ПБ (АУДИТ)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  disabled={isReadOnly}
+                  value={counters.auditNumber}
+                  onChange={(e) => setCounters({ ...counters, auditNumber: Number(e.target.value) })}
+                  className="w-full px-2.5 py-1 text-sm font-mono rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div className="text-[11px] text-slate-400">
+                Следующий: <strong>АУДИТ-{new Date().getFullYear()}-{String(counters.auditNumber).padStart(2, '0')}</strong>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-200 dark:border-slate-700/80 space-y-1.5">
+              <label className="block text-xs font-semibold uppercase text-slate-700 dark:text-slate-300">
+                Декларации ПБ (ДЕКЛ)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  disabled={isReadOnly}
+                  value={counters.declarationNumber}
+                  onChange={(e) => setCounters({ ...counters, declarationNumber: Number(e.target.value) })}
+                  className="w-full px-2.5 py-1 text-sm font-mono rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div className="text-[11px] text-slate-400">
+                Следующий: <strong>ДЕКЛ-{new Date().getFullYear()}-{String(counters.declarationNumber).padStart(2, '0')}</strong>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-200 dark:border-slate-700/80 space-y-1.5">
+              <label className="block text-xs font-semibold uppercase text-slate-700 dark:text-slate-300">
+                Договоры (ДОГ)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  disabled={isReadOnly}
+                  value={counters.contractNumber}
+                  onChange={(e) => setCounters({ ...counters, contractNumber: Number(e.target.value) })}
+                  className="w-full px-2.5 py-1 text-sm font-mono rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div className="text-[11px] text-slate-400">
+                Следующий: <strong>ДОГ-{new Date().getFullYear()}-{String(counters.contractNumber).padStart(2, '0')}</strong>
+              </div>
+            </div>
+
+          </div>
+
+          {!isReadOnly && (
+            <div className="flex justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="submit"
+                className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors shadow-xs"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Сохранить настройки нумерации</span>
+              </button>
+            </div>
+          )}
+        </form>
+      )}
+
+      {/* TAB 2: EXPERTS DIRECTORY */}
+      {activeSettingsTab === 'users' && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
+          <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <div>
+              <h3 className="font-semibold text-xs text-slate-900 dark:text-slate-100">
+                Штатные эксперты и специалисты организации
+              </h3>
+              <p className="text-xs text-slate-400">
+                Пользователи системы с разделением ролей (Администратор / Оператор / Наблюдатель)
+              </p>
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {users.map((u) => (
+              <div key={u.id} className="p-3.5 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-xs text-slate-600 dark:text-slate-300">
+                    {u.fullName.split(' ')[0][0]}{u.fullName.split(' ')[1]?.[0]}
+                  </div>
+                  <div>
+                    <div className="font-medium text-xs text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                      <span>{u.fullName}</span>
+                      {u.id === currentUser.id && (
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-semibold">
+                          Вы
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                      <span>{u.email}</span>
+                      <span>•</span>
+                      <span className="text-slate-600 dark:text-slate-300">{u.specialization || 'Эксперт'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase ${
+                      u.role === 'admin'
+                        ? 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300'
+                        : u.role === 'operator'
+                        ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
+                        : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {u.role === 'admin' ? 'Администратор' : u.role === 'operator' ? 'Оператор' : 'Наблюдатель'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: AUDIT LOGS */}
+      {activeSettingsTab === 'audit' && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
+          <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <h3 className="font-semibold text-xs text-slate-900 dark:text-slate-100">
+              Журнал аудита операций ({auditLogs.length})
+            </h3>
+            <span className="text-xs text-slate-400">
+              Фиксация изменений данных и жизненного цикла по 116-ФЗ
+            </span>
+          </div>
+
+          <div className="overflow-x-auto max-h-[600px]">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-800 text-[10px] font-bold uppercase text-slate-500 sticky top-0">
+                <tr>
+                  <th className="py-2.5 px-4">Время</th>
+                  <th className="py-2.5 px-4">Пользователь</th>
+                  <th className="py-2.5 px-4">Действие</th>
+                  <th className="py-2.5 px-4">Сущность</th>
+                  <th className="py-2.5 px-4">Описание</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {auditLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                    <td className="py-2.5 px-4 whitespace-nowrap text-slate-400 font-mono text-[11px]">
+                      {new Date(log.createdAt).toLocaleString('ru-RU')}
+                    </td>
+                    <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100">
+                      {log.username}
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-medium uppercase text-[10px]">
+                        {log.action}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 font-medium text-blue-600 dark:text-blue-400">
+                      {log.entityType}
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-600 dark:text-slate-300">
+                      {log.details}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: DATABASE & BACKUP MANAGEMENT */}
+      {activeSettingsTab === 'database' && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-5">
+          <div>
+            <h3 className="font-semibold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Database className="w-4 h-4 text-blue-500" />
+              <span>Резервное копирование и обслуживание базы данных</span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              Экспорт и импорт базы данных CRM (клиенты, ОПО, экспертизы, задачи, чек-листы)
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            
+            {/* Export backup */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-2.5">
+              <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Download className="w-4 h-4 text-emerald-500" />
+                <span>Выгрузка резервной копии (JSON)</span>
+              </div>
+              <p className="text-xs text-slate-400">
+                Сохраните файл базы данных на локальный компьютер для архивации или переноса.
+              </p>
+              <button
+                onClick={handleBackupExport}
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Скачать JSON бэкап</span>
+              </button>
+            </div>
+
+            {/* Import backup */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-2.5">
+              <div className="font-semibold text-xs text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Upload className="w-4 h-4 text-blue-500" />
+                <span>Восстановление из файла (JSON)</span>
+              </div>
+              <p className="text-xs text-slate-400">
+                Загрузите ранее сохранённый файл бэкапа для восстановления всех таблиц.
+              </p>
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Выбрать JSON файл</span>
+                <input
+                  type="file"
+                  accept=".json"
+                  onChange={handleBackupImport}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+          </div>
+
+          {/* Reset button */}
+          <div className="p-4 bg-rose-50/60 dark:bg-rose-950/20 rounded-xl border border-rose-200 dark:border-rose-800/60 space-y-2.5">
+            <div className="font-semibold text-xs text-rose-800 dark:text-rose-300 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
+              <span>Сброс базы данных к начальному состоянию</span>
+            </div>
+            <p className="text-xs text-rose-700/80 dark:text-rose-400">
+              Заполнит базу демонстрационными промышленными предприятиями (НефтеХимПром, СтальПром, СибТрансГаз), ОПО I–IV классов, заключениями экспертиз и задачами по регламенту Ростехнадзора.
+            </p>
+            <button
+              onClick={() => {
+                if (window.confirm('Сбросить базу данных к демонстрационному набору?')) {
+                  resetData();
+                }
+              }}
+              className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Восстановить демо-данные</span>
+            </button>
+          </div>
+
+        </div>
+      )}
+
+    </div>
+  );
+};

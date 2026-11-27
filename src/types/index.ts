@@ -1,0 +1,340 @@
+export type UserRole = 'admin' | 'operator' | 'viewer';
+
+export interface User {
+  id: string;
+  username: string;
+  fullName: string;
+  role: UserRole;
+  email: string;
+  avatar?: string;
+  specialization?: string;
+  createdAt: string;
+}
+
+export type HazardClass = 'I' | 'II' | 'III' | 'IV';
+
+export interface HazardObject {
+  id: string;
+  organizationId: string;
+  name: string;
+  address: string;
+  regNumber: string;
+  hazardClass: HazardClass;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentItem {
+  id: string;
+  organizationId: string;
+  hazardObjectId?: string;
+  docType: string;
+  fileName: string;
+  filePath?: string;
+  fileSize?: number;
+  fileType?: string;
+  fileDataUrl?: string;
+  date: string;
+  term: number; // 1-5 лет
+  endDate: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ExpertiseType = 'ЗС' | 'ТУ' | 'ПМЛА' | 'Декларация' | 'Здания' | 'Технические устройства' | 'Прочее';
+export type ExpertiseStatusVerdict = 'in_progress' | 'approved' | 'registered' | 'expired' | 'rejected';
+
+export interface Expertise {
+  id: string;
+  organizationId: string;
+  hazardObjectId?: string;
+  name: string;
+  type: ExpertiseType;
+  date: string;
+  term: number; // 1-5 лет
+  endDate: string;
+  expertName: string;
+  importKey?: string;
+  status: ExpertiseStatusVerdict;
+  regNumber?: string;
+  regDate?: string;
+  conclusionNumber?: string;
+  verdict?: string;
+  applicantInn?: string;
+  applicantName?: string;
+  objectCategory?: string;
+  fileName?: string;
+  fileSize?: number;
+  fileType?: string;
+  fileDataUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type LegalForm =
+  | 'Акционерные общества'
+  | 'Общества с ограниченной ответственностью'
+  | 'Сельскохозяйственные производственные кооперативы'
+  | 'Крестьянские (фермерские) хозяйства'
+  | 'Индивидуальные предприниматели';
+
+export const LEGAL_FORM_OPTIONS: LegalForm[] = [
+  'Акционерные общества',
+  'Общества с ограниченной ответственностью',
+  'Сельскохозяйственные производственные кооперативы',
+  'Крестьянские (фермерские) хозяйства',
+  'Индивидуальные предприниматели',
+];
+
+export interface Organization {
+  id: string;
+  name: string;
+  legalForm?: LegalForm | string;
+  inn: string;
+  phone: string;
+  email: string;
+  address?: string;
+  contactPerson?: string;
+  addedDate: string;
+  allowNotifications: boolean;
+  opoCount?: number;
+  expiredDocs?: number;
+  expiredExpertise?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TaskPriority = 'high' | 'medium' | 'low';
+export type TaskStatus = 'new' | 'in_progress' | 'review' | 'done' | 'cancelled';
+
+export type TaskType =
+  | 'expertiza_pb'
+  | 'pmla'
+  | 'audit_pb'
+  | 'declaration_pb'
+  | 'passport_pb'
+  | 'polozhenie_pk'
+  | 'plarn'
+  | 'dogovor'
+  | 'consultation'
+  | 'other';
+
+export type ExpertiseLifecycleStatus =
+  | 'planned'    // Запланирован выезд
+  | 'drafting'   // На оформлении
+  | 'completed'  // Экспертиза оформлена
+  | 'registered';// Внесена в реестр экспертиз
+
+export interface TaskChecklistItem {
+  id: string;
+  taskId: string;
+  text: string;
+  isChecked: boolean;
+  checkedAt?: string;
+  sortOrder: number;
+}
+
+export interface TaskOpoLink {
+  id: string;
+  taskId: string;
+  opoId?: string;
+  opoName?: string;
+  isManual?: boolean;
+  manualText?: string;
+}
+
+export interface TaskComment {
+  id: string;
+  taskId: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface TaskHistoryItem {
+  id: string;
+  taskId: string;
+  userId: string;
+  userName: string;
+  action: string;
+  oldValue?: string;
+  newValue?: string;
+  timestamp: string;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  organizationId: string;
+  assigneeId: string;
+  assigneeIds: string[];
+  headExecutorId?: string;
+  authorId: string;
+  createdAt: string;
+  deadline: string;
+  reminder?: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+  taskType: TaskType;
+  tags: string[];
+  templateTasks?: string[];
+  isTemplateBased?: boolean;
+  expertiseStatus?: ExpertiseLifecycleStatus;
+  expertiseNumber?: string;
+  expertiseDate?: string;
+  plannedVisitDate?: string;
+  registryNumber?: string;
+  registryDate?: string;
+  fileUrl?: string;
+  fileName?: string;
+  predecessorId?: string;
+  projectTemplateId?: string;
+  updatedAt: string;
+  checklist?: TaskChecklistItem[];
+  opoLinks?: TaskOpoLink[];
+}
+
+export interface ExpertiseNumbering {
+  id: number;
+  expertiseType: string;
+  prefix: string;
+  currentNumber: number;
+  updatedAt: string;
+}
+
+export interface NomenclatureCounters {
+  expertizaNumber: number;
+  pmlaNumber: number;
+  auditNumber: number;
+  declarationNumber: number;
+  contractNumber: number;
+}
+
+export interface ChecklistTemplate {
+  id: number;
+  taskType: TaskType;
+  stepNumber: number;
+  stepText: string;
+}
+
+export interface ProjectTemplateTask {
+  title: string;
+  taskType: TaskType;
+  priority: TaskPriority;
+  daysToDeadline: number;
+  predecessorIndex?: number;
+  description?: string;
+}
+
+export interface ProjectTemplate {
+  id: string;
+  name: string;
+  description: string;
+  tasks: ProjectTemplateTask[];
+  createdAt: string;
+}
+
+export interface ImportReport {
+  id: string;
+  userId: string;
+  fileName: string;
+  added: number;
+  updated: number;
+  duplicates: number;
+  errors: number;
+  reportData?: any;
+  createdAt: string;
+}
+
+export interface ZepbRegistryRecord {
+  id: string;
+  regNumber: string; // A: Рег. номер (уникальный ключ дедупликации)
+  regDate: string; // B: Дата регистрации
+  erulNumber: string; // C: Номер ЕРУЛ
+  applicant: string; // D: Заявитель
+  applicantInnIp: string; // E: ИНН заявителя-ИП
+  applicantInnOrg: string; // F: ИНН заявителя-организации
+  termUntil: string; // G: Срок до (поддержка sentinel 9999-01-01)
+  zepbName: string; // H: Наименование ЗЭПБ
+  expertiseObject: string; // I: Объект экспертизы
+  expertOrgName: string; // J: Наименование экспертной организации
+  expertOrgInn: string; // K: ИНН экспертной организации (текст с ведущими нулями)
+  conclusionVerdict: string; // L: Вывод заключения
+  conclusionNumber: string; // M: № заключения от экспертной организации (trimmed)
+  signingDate: string; // N: Дата подписания ЗЭПБ
+  exclusionDate: string; // O: Дата исключения из реестра
+  registryStatus?: string; // Статус (из расширенной выгрузки)
+  tempNumber?: string; // Временный №
+  tempNumberDate?: string; // Дата присвоения ВР №
+  linkedExpertiseId?: string; // Ручная привязка к существующей Expertise (без изменения Expertise)
+  linkedAt?: string;
+  linkedByUserId?: string;
+  importBatchId?: string;
+  importedAt: string;
+  updatedAt: string;
+}
+
+export interface AuditLog {
+  id: string;
+  userId: string;
+  username: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  details: string;
+  changes?: Record<string, any>;
+  createdAt: string;
+}
+
+export interface NotificationSettings {
+  id: string;
+  enabled: boolean;
+  scheduleTime: string;
+  scheduleFrequency: 'daily' | 'weekly' | 'monthly';
+  smtpHost: string;
+  smtpPort: number;
+  smtpUser: string;
+  smtpPassword?: string;
+  smtpFrom: string;
+}
+
+export type SectionId =
+  | 'organizations'
+  | 'tasks'
+  | 'expertises'
+  | 'calendar'
+  | 'reports'
+  | 'settings';
+
+export type ReportViewConfigId =
+  | 'summary'
+  | 'trends'
+  | 'opos'
+  | 'expertises'
+  | 'expirations'
+  | 'workload';
+
+export type TableConfigId =
+  | 'organizations'
+  | 'tasks'
+  | 'expertises_crm'
+  | 'expertises_zepb';
+
+export interface AccessConfigItem<TId extends string = string> {
+  id: TId;
+  label: string;
+  description?: string;
+  enabled: boolean;
+  order: number;
+  hiddenForRoles: UserRole[];
+}
+
+export interface UiConfigState {
+  sections: AccessConfigItem<SectionId>[];
+  reportViews: AccessConfigItem<ReportViewConfigId>[];
+  tables: Record<TableConfigId, AccessConfigItem<string>[]>;
+}
+

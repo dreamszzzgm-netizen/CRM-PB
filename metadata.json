@@ -1,0 +1,6 @@
+{
+  "name": "ПБ-Эксперт CRM",
+  "description": "Система управления клиентами, ОПО, договорами, экспертизами промышленной безопасности и задачами с чек-листами",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

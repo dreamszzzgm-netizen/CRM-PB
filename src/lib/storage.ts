@@ -1,0 +1,1087 @@
+import {
+  Organization,
+  HazardObject,
+  DocumentItem,
+  Expertise,
+  Task,
+  User,
+  ExpertiseNumbering,
+  NomenclatureCounters,
+  ProjectTemplate,
+  AuditLog,
+  NotificationSettings,
+  ImportReport,
+  TaskChecklistItem,
+  TaskComment,
+  TaskHistoryItem,
+  ZepbRegistryRecord,
+  UiConfigState,
+} from '../types';
+import {
+  INITIAL_USERS,
+  INITIAL_ORGANIZATIONS,
+  INITIAL_HAZARD_OBJECTS,
+  INITIAL_DOCUMENTS,
+  INITIAL_EXPERTISES,
+  INITIAL_TASKS,
+  INITIAL_EXPERTISE_NUMBERING,
+  INITIAL_AUDIT_LOGS,
+  INITIAL_NOTIFICATION_SETTINGS,
+} from './mock-data';
+import { PREDEFINED_PROJECT_TEMPLATES } from './project-templates';
+import { DEFAULT_CHECKLIST_TEMPLATES } from './checklist-templates';
+import { getDefaultUiConfig, mergeUiConfig } from './ui-config';
+
+export const STORAGE_KEYS = {
+  USERS: 'pb_users_v1',
+  ORGANIZATIONS: 'pb_organizations_v1',
+  HAZARD_OBJECTS: 'pb_hazard_objects_v1',
+  DOCUMENTS: 'pb_documents_v1',
+  EXPERTISES: 'pb_expertises_v1',
+  TASKS: 'pb_tasks_v1',
+  COMMENTS: 'pb_comments_v1',
+  HISTORY: 'pb_history_v1',
+  NUMBERING: 'pb_numbering_v1',
+  PROJECT_TEMPLATES: 'pb_project_templates_v1',
+  AUDIT_LOGS: 'pb_audit_logs_v1',
+  SETTINGS: 'pb_settings_v1',
+  IMPORT_REPORTS: 'pb_import_reports_v1',
+  ZEPB_REGISTRY: 'pb_zepb_registry_v1',
+  UI_CONFIG: 'pb_ui_config_v1',
+  CURRENT_USER: 'pb_current_user_v1',
+};
+
+// Event emitter for storage updates
+type Listener = () => void;
+const listeners: Set<Listener> = new Set();
+
+export const subscribeStorage = (listener: Listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+const notifyListeners = () => {
+  listeners.forEach((l) => l());
+};
+
+function getStored<T>(key: string, fallback: T): T {
+  try {
+    const item = localStorage.getItem(key);
+    if (!item) {
+      localStorage.setItem(key, JSON.stringify(fallback));
+      return fallback;
+    }
+    return JSON.parse(item);
+  } catch {
+    return fallback;
+  }
+}
+
+function setStored<T>(key: string, data: T) {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+    notifyListeners();
+  } catch (e) {
+    console.error(`Storage error writing key ${key}:`, e);
+  }
+}
+
+// Initial storage bootstrap
+export function initStorage() {
+  if (!localStorage.getItem(STORAGE_KEYS.ORGANIZATIONS)) {
+    localStorage.setItem(STORAGE_KEYS.ORGANIZATIONS, JSON.stringify(INITIAL_ORGANIZATIONS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.USERS)) {
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.HAZARD_OBJECTS)) {
+    localStorage.setItem(STORAGE_KEYS.HAZARD_OBJECTS, JSON.stringify(INITIAL_HAZARD_OBJECTS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.DOCUMENTS)) {
+    localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(INITIAL_DOCUMENTS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.EXPERTISES)) {
+    localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(INITIAL_EXPERTISES));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.TASKS)) {
+    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(INITIAL_TASKS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.NUMBERING)) {
+    localStorage.setItem(STORAGE_KEYS.NUMBERING, JSON.stringify(INITIAL_EXPERTISE_NUMBERING));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.PROJECT_TEMPLATES)) {
+    localStorage.setItem(STORAGE_KEYS.PROJECT_TEMPLATES, JSON.stringify(PREDEFINED_PROJECT_TEMPLATES));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.AUDIT_LOGS)) {
+    localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(INITIAL_AUDIT_LOGS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.SETTINGS)) {
+    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(INITIAL_NOTIFICATION_SETTINGS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.CURRENT_USER)) {
+    localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(INITIAL_USERS[0]));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.UI_CONFIG)) {
+    localStorage.setItem(STORAGE_KEYS.UI_CONFIG, JSON.stringify(getDefaultUiConfig()));
+  }
+}
+
+// Current User management
+export const getCurrentUser = (): User => {
+  return getStored<User>(STORAGE_KEYS.CURRENT_USER, INITIAL_USERS[0]);
+};
+
+export const setCurrentUser = (user: User) => {
+  setStored(STORAGE_KEYS.CURRENT_USER, user);
+};
+
+export const getUsers = (): User[] => {
+  return getStored<User[]>(STORAGE_KEYS.USERS, INITIAL_USERS);
+};
+
+// ==================== ORGANIZATIONS ====================
+export const getOrganizations = (): Organization[] => {
+  const orgs = getStored<Organization[]>(STORAGE_KEYS.ORGANIZATIONS, INITIAL_ORGANIZATIONS);
+  const opos = getHazardObjects();
+  const docs = getDocuments();
+  const exps = getExpertises();
+  const now = new Date();
+
+  // Enrich with dynamic counters
+  return orgs.map((org) => {
+    const orgOpos = opos.filter((o) => o.organizationId === org.id);
+    const orgDocs = docs.filter((d) => d.organizationId === org.id);
+    const orgExps = exps.filter((e) => e.organizationId === org.id);
+
+    const expiredDocs = orgDocs.filter((d) => d.endDate && new Date(d.endDate) < now).length;
+    const expiredExpertise = orgExps.filter((e) => e.endDate && new Date(e.endDate) < now).length;
+
+    return {
+      ...org,
+      opoCount: orgOpos.length,
+      expiredDocs,
+      expiredExpertise,
+    };
+  });
+};
+
+export const getOrganizationById = (id: string): Organization | undefined => {
+  return getOrganizations().find((o) => o.id === id);
+};
+
+export const saveOrganization = (org: Partial<Organization> & { name: string; inn: string }): Organization => {
+  const list = getOrganizations();
+  const currentUser = getCurrentUser();
+  const isNew = !org.id;
+  const existing = !isNew ? list.find((item) => item.id === org.id) : undefined;
+
+  const newOrg: Organization = {
+    id: org.id || `org-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    name: org.name,
+    legalForm: org.legalForm !== undefined ? org.legalForm : (existing?.legalForm || ''),
+    inn: org.inn,
+    phone: org.phone !== undefined ? org.phone : (existing?.phone || ''),
+    email: org.email !== undefined ? org.email : (existing?.email || ''),
+    address: org.address !== undefined ? org.address : (existing?.address || ''),
+    contactPerson: org.contactPerson !== undefined ? org.contactPerson : (existing?.contactPerson || ''),
+    addedDate: org.addedDate || existing?.addedDate || new Date().toISOString().split('T')[0],
+    allowNotifications: org.allowNotifications !== undefined ? org.allowNotifications : (existing?.allowNotifications ?? true),
+    createdAt: org.createdAt || existing?.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const updatedList = isNew
+    ? [newOrg, ...list]
+    : list.map((item) => (item.id === newOrg.id ? newOrg : item));
+
+  setStored(STORAGE_KEYS.ORGANIZATIONS, updatedList);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'organization',
+    entityId: newOrg.id,
+    details: `${isNew ? 'Добавлена' : 'Обновлена'} организация «${newOrg.name}» (ИНН: ${newOrg.inn})`,
+  });
+
+  return newOrg;
+};
+
+export const deleteOrganization = (id: string) => {
+  const list = getOrganizations();
+  const org = list.find((o) => o.id === id);
+  const currentUser = getCurrentUser();
+
+  const updatedList = list.filter((item) => item.id !== id);
+  setStored(STORAGE_KEYS.ORGANIZATIONS, updatedList);
+
+  // Cascade delete OPOs, Documents, Expertises
+  const opos = getHazardObjects().filter((o) => o.organizationId !== id);
+  setStored(STORAGE_KEYS.HAZARD_OBJECTS, opos);
+
+  const docs = getDocuments().filter((d) => d.organizationId !== id);
+  setStored(STORAGE_KEYS.DOCUMENTS, docs);
+
+  const exps = getExpertises().filter((e) => e.organizationId !== id);
+  setStored(STORAGE_KEYS.EXPERTISES, exps);
+
+  if (org) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'organization',
+      entityId: id,
+      details: `Удалена организация «${org.name}» и связанные ОПО/документы`,
+    });
+  }
+};
+
+// ==================== HAZARD OBJECTS (ОПО) ====================
+export const getHazardObjects = (): HazardObject[] => {
+  return getStored<HazardObject[]>(STORAGE_KEYS.HAZARD_OBJECTS, INITIAL_HAZARD_OBJECTS);
+};
+
+export const getHazardObjectsByOrg = (orgId: string): HazardObject[] => {
+  return getHazardObjects().filter((o) => o.organizationId === orgId);
+};
+
+export const saveHazardObject = (opo: Partial<HazardObject> & { organizationId: string; name: string }): HazardObject => {
+  const list = getHazardObjects();
+  const currentUser = getCurrentUser();
+  const isNew = !opo.id;
+
+  const item: HazardObject = {
+    id: opo.id || `opo-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    organizationId: opo.organizationId,
+    name: opo.name,
+    address: opo.address || '',
+    regNumber: opo.regNumber || '',
+    hazardClass: opo.hazardClass || 'III',
+    createdAt: opo.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((o) => (o.id === item.id ? item : o));
+
+  setStored(STORAGE_KEYS.HAZARD_OBJECTS, updatedList);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'hazard_object',
+    entityId: item.id,
+    details: `${isNew ? 'Добавлен' : 'Обновлен'} ОПО «${item.name}» (Класс ${item.hazardClass})`,
+  });
+
+  return item;
+};
+
+export const deleteHazardObject = (id: string) => {
+  const list = getHazardObjects();
+  const item = list.find((o) => o.id === id);
+  const currentUser = getCurrentUser();
+
+  setStored(STORAGE_KEYS.HAZARD_OBJECTS, list.filter((o) => o.id !== id));
+
+  if (item) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'hazard_object',
+      entityId: id,
+      details: `Удален ОПО «${item.name}»`,
+    });
+  }
+};
+
+// ==================== DOCUMENTS ====================
+export const getDocuments = (): DocumentItem[] => {
+  return getStored<DocumentItem[]>(STORAGE_KEYS.DOCUMENTS, INITIAL_DOCUMENTS);
+};
+
+export const getDocumentsByOrg = (orgId: string): DocumentItem[] => {
+  return getDocuments().filter((d) => d.organizationId === orgId);
+};
+
+export const saveDocument = (doc: Partial<DocumentItem> & { organizationId: string; docType: string; fileName: string }): DocumentItem => {
+  const list = getDocuments();
+  const currentUser = getCurrentUser();
+  const isNew = !doc.id;
+
+  const item: DocumentItem = {
+    id: doc.id || `doc-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    organizationId: doc.organizationId,
+    hazardObjectId: doc.hazardObjectId,
+    docType: doc.docType,
+    fileName: doc.fileName,
+    filePath: doc.filePath || `/uploads/${doc.fileName}`,
+    fileSize: doc.fileSize || 1024 * 1024 * 2,
+    fileType: doc.fileType || 'application/pdf',
+    fileDataUrl: doc.fileDataUrl,
+    date: doc.date || new Date().toISOString().split('T')[0],
+    term: doc.term || 5,
+    endDate: doc.endDate || new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    version: doc.version || 1,
+    createdAt: doc.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((d) => (d.id === item.id ? item : d));
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    // Fallback if browser storage quota is exceeded by large file data URL
+    const itemWithoutData: DocumentItem = { ...item, fileDataUrl: undefined };
+    const fallbackList = isNew
+      ? [itemWithoutData, ...list]
+      : list.map((d) => (d.id === itemWithoutData.id ? itemWithoutData : d));
+    setStored(STORAGE_KEYS.DOCUMENTS, fallbackList);
+  }
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'document',
+    entityId: item.id,
+    details: `${isNew ? 'Загружен' : 'Обновлен'} документ «${item.docType}» (${item.fileName})`,
+  });
+
+  return item;
+};
+
+export const deleteDocument = (id: string) => {
+  const list = getDocuments();
+  const item = list.find((d) => d.id === id);
+  const currentUser = getCurrentUser();
+
+  setStored(STORAGE_KEYS.DOCUMENTS, list.filter((d) => d.id !== id));
+
+  if (item) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'document',
+      entityId: id,
+      details: `Удален документ «${item.docType}»`,
+    });
+  }
+};
+
+// ==================== EXPERTISES ====================
+export const getExpertises = (): Expertise[] => {
+  return getStored<Expertise[]>(STORAGE_KEYS.EXPERTISES, INITIAL_EXPERTISES);
+};
+
+export const getExpertisesByOrg = (orgId: string): Expertise[] => {
+  return getExpertises().filter((e) => e.organizationId === orgId);
+};
+
+export const saveExpertise = (exp: Partial<Expertise> & { organizationId: string; name: string }): Expertise => {
+  const list = getExpertises();
+  const currentUser = getCurrentUser();
+  const isNew = !exp.id;
+  const existing = !isNew ? list.find((e) => e.id === exp.id) : undefined;
+
+  const item: Expertise = {
+    id: exp.id || `exp-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    organizationId: exp.organizationId,
+    hazardObjectId: exp.hazardObjectId !== undefined ? exp.hazardObjectId : existing?.hazardObjectId,
+    name: exp.name,
+    type: exp.type || existing?.type || 'ТУ',
+    date: exp.date || existing?.date || new Date().toISOString().split('T')[0],
+    term: exp.term || existing?.term || 5,
+    endDate: exp.endDate || existing?.endDate || new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    expertName: exp.expertName || existing?.expertName || currentUser.fullName,
+    importKey: exp.importKey !== undefined ? exp.importKey : existing?.importKey,
+    status: exp.status || existing?.status || 'in_progress',
+    regNumber: exp.regNumber !== undefined ? exp.regNumber : existing?.regNumber,
+    regDate: exp.regDate !== undefined ? exp.regDate : existing?.regDate,
+    conclusionNumber: exp.conclusionNumber !== undefined ? exp.conclusionNumber : existing?.conclusionNumber,
+    verdict: exp.verdict !== undefined ? exp.verdict : (existing?.verdict || ''),
+    applicantInn: exp.applicantInn !== undefined ? exp.applicantInn : existing?.applicantInn,
+    applicantName: exp.applicantName !== undefined ? exp.applicantName : existing?.applicantName,
+    objectCategory: exp.objectCategory !== undefined ? exp.objectCategory : existing?.objectCategory,
+    fileName: exp.fileName !== undefined ? exp.fileName : existing?.fileName,
+    fileSize: exp.fileSize !== undefined ? exp.fileSize : existing?.fileSize,
+    fileType: exp.fileType !== undefined ? exp.fileType : existing?.fileType,
+    fileDataUrl: exp.fileDataUrl !== undefined ? exp.fileDataUrl : existing?.fileDataUrl,
+    createdAt: exp.createdAt || existing?.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((e) => (e.id === item.id ? item : e));
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    const itemWithoutData: Expertise = { ...item, fileDataUrl: undefined };
+    const fallbackList = isNew
+      ? [itemWithoutData, ...list]
+      : list.map((e) => (e.id === itemWithoutData.id ? itemWithoutData : e));
+    setStored(STORAGE_KEYS.EXPERTISES, fallbackList);
+  }
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'expertise',
+    entityId: item.id,
+    details: `${isNew ? 'Создана' : 'Обновлена'} экспертиза ПБ «${item.name}» (№ ${item.conclusionNumber || 'б/н'})`,
+  });
+
+  return item;
+};
+
+export const deleteExpertise = (id: string) => {
+  const list = getExpertises();
+  const item = list.find((e) => e.id === id);
+  const currentUser = getCurrentUser();
+
+  setStored(STORAGE_KEYS.EXPERTISES, list.filter((e) => e.id !== id));
+
+  if (item) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'expertise',
+      entityId: id,
+      details: `Удалена экспертиза «${item.name}»`,
+    });
+  }
+};
+
+// ==================== NUMBERING ====================
+export const getNumberingList = (): ExpertiseNumbering[] => {
+  return getStored<ExpertiseNumbering[]>(STORAGE_KEYS.NUMBERING, INITIAL_EXPERTISE_NUMBERING);
+};
+
+export const generateNextNumber = (type: string = 'ЭПБ'): string => {
+  const list = getNumberingList();
+  const item = list.find((n) => n.expertiseType.toUpperCase() === type.toUpperCase());
+  const year = new Date().getFullYear();
+  let prefix = `${type}-${year}-`;
+  let current = 1;
+
+  if (item) {
+    prefix = item.prefix || `${type}-${year}-`;
+    current = item.currentNumber;
+    // Increment counter
+    const updatedList = list.map((n) =>
+      n.id === item.id ? { ...n, currentNumber: current + 1, updatedAt: new Date().toISOString() } : n
+    );
+    setStored(STORAGE_KEYS.NUMBERING, updatedList);
+  } else {
+    const newItem: ExpertiseNumbering = {
+      id: Date.now(),
+      expertiseType: type,
+      prefix,
+      currentNumber: 2,
+      updatedAt: new Date().toISOString(),
+    };
+    setStored(STORAGE_KEYS.NUMBERING, [...list, newItem]);
+  }
+
+  const numStr = current < 10 ? `0${current}` : `${current}`;
+  return `${prefix}${numStr}`;
+};
+
+export const saveNumberingItem = (item: ExpertiseNumbering) => {
+  const list = getNumberingList();
+  const updated = list.map((n) => (n.id === item.id ? { ...item, updatedAt: new Date().toISOString() } : n));
+  setStored(STORAGE_KEYS.NUMBERING, updated);
+};
+
+export const getNomenclatureCounters = (): NomenclatureCounters => {
+  const list = getNumberingList();
+  const getVal = (type: string, def: number) => list.find((n) => n.expertiseType.toUpperCase() === type.toUpperCase())?.currentNumber || def;
+  return {
+    expertizaNumber: getVal('ЭПБ', 5),
+    pmlaNumber: getVal('ПМЛА', 3),
+    auditNumber: getVal('АУДИТ', 2),
+    declarationNumber: getVal('ДЕКЛ', 1),
+    contractNumber: getVal('ДОГ', 12),
+  };
+};
+
+export const saveNomenclatureCounters = (counters: NomenclatureCounters) => {
+  const list = getNumberingList();
+  const updateOrAdd = (type: string, val: number, prefix: string) => {
+    const existing = list.find((n) => n.expertiseType.toUpperCase() === type.toUpperCase());
+    if (existing) {
+      existing.currentNumber = val;
+      existing.updatedAt = new Date().toISOString();
+    } else {
+      list.push({
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        expertiseType: type,
+        prefix,
+        currentNumber: val,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  };
+
+  const year = new Date().getFullYear();
+  updateOrAdd('ЭПБ', counters.expertizaNumber, `ЭПБ-${year}-`);
+  updateOrAdd('ПМЛА', counters.pmlaNumber, `ПМЛА-${year}-`);
+  updateOrAdd('АУДИТ', counters.auditNumber, `АУДИТ-${year}-`);
+  updateOrAdd('ДЕКЛ', counters.declarationNumber, `ДЕКЛ-${year}-`);
+  updateOrAdd('ДОГ', counters.contractNumber, `ДОГ-${year}-`);
+
+  setStored(STORAGE_KEYS.NUMBERING, [...list]);
+};
+
+// ==================== TASKS ====================
+export const getTasks = (): Task[] => {
+  return getStored<Task[]>(STORAGE_KEYS.TASKS, INITIAL_TASKS);
+};
+
+export const getTaskById = (id: string): Task | undefined => {
+  return getTasks().find((t) => t.id === id);
+};
+
+export const saveTask = (taskData: Partial<Task> & { title: string; organizationId: string }): Task => {
+  const list = getTasks();
+  const currentUser = getCurrentUser();
+  const isNew = !taskData.id;
+
+  let checklist = taskData.checklist;
+  // If new task and checklist not provided, auto-load template
+  if (isNew && (!checklist || checklist.length === 0)) {
+    const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[taskData.taskType || 'other'] || [];
+    checklist = templateSteps.map((stepText, idx) => ({
+      id: `cl-${Date.now()}-${idx}`,
+      taskId: '',
+      text: stepText,
+      isChecked: false,
+      sortOrder: idx + 1,
+    }));
+  }
+
+  const taskId = taskData.id || `task-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
+
+  // Bind checklist items to taskId
+  if (checklist) {
+    checklist = checklist.map((item) => ({ ...item, taskId }));
+  }
+
+  const item: Task = {
+    id: taskId,
+    title: taskData.title,
+    description: taskData.description || '',
+    organizationId: taskData.organizationId,
+    assigneeId: taskData.assigneeId || currentUser.id,
+    assigneeIds: taskData.assigneeIds && taskData.assigneeIds.length > 0 ? taskData.assigneeIds : [taskData.assigneeId || currentUser.id],
+    headExecutorId: taskData.headExecutorId || taskData.assigneeId || currentUser.id,
+    authorId: taskData.authorId || currentUser.id,
+    createdAt: taskData.createdAt || new Date().toISOString(),
+    deadline: taskData.deadline || new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+    reminder: taskData.reminder,
+    priority: taskData.priority || 'medium',
+    status: taskData.status || 'new',
+    taskType: taskData.taskType || 'expertiza_pb',
+    tags: taskData.tags || [],
+    templateTasks: taskData.templateTasks,
+    isTemplateBased: taskData.isTemplateBased ?? false,
+    expertiseStatus: taskData.expertiseStatus || 'planned',
+    expertiseNumber: taskData.expertiseNumber,
+    expertiseDate: taskData.expertiseDate,
+    plannedVisitDate: taskData.plannedVisitDate,
+    registryNumber: taskData.registryNumber,
+    registryDate: taskData.registryDate,
+    fileUrl: taskData.fileUrl,
+    fileName: taskData.fileName,
+    predecessorId: taskData.predecessorId,
+    projectTemplateId: taskData.projectTemplateId,
+    updatedAt: new Date().toISOString(),
+    checklist,
+    opoLinks: taskData.opoLinks || [],
+  };
+
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((t) => (t.id === item.id ? item : t));
+
+  setStored(STORAGE_KEYS.TASKS, updatedList);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'task',
+    entityId: item.id,
+    details: `${isNew ? 'Создана' : 'Обновлена'} задача «${item.title}»`,
+  });
+
+  return item;
+};
+
+export const deleteTask = (id: string) => {
+  const list = getTasks();
+  const item = list.find((t) => t.id === id);
+  const currentUser = getCurrentUser();
+
+  setStored(STORAGE_KEYS.TASKS, list.filter((t) => t.id !== id));
+
+  if (item) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'task',
+      entityId: id,
+      details: `Удалена задача «${item.title}»`,
+    });
+  }
+};
+
+export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | undefined => {
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist) return undefined;
+
+  const updatedChecklist = task.checklist.map((item) => {
+    if (item.id === itemId) {
+      const isChecked = !item.isChecked;
+      return {
+        ...item,
+        isChecked,
+        checkedAt: isChecked ? new Date().toISOString() : undefined,
+      };
+    }
+    return item;
+  });
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: updatedChecklist,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const updatedList = list.map((t) => (t.id === taskId ? updatedTask : t));
+  setStored(STORAGE_KEYS.TASKS, updatedList);
+  return updatedTask;
+};
+
+// ==================== COMMENTS & HISTORY ====================
+export const getTaskComments = (taskId: string): TaskComment[] => {
+  const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
+  return comments.filter((c) => c.taskId === taskId).sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+};
+
+export const addTaskComment = (taskId: string, text: string): TaskComment => {
+  const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
+  const currentUser = getCurrentUser();
+
+  const comment: TaskComment = {
+    id: `comm-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    taskId,
+    authorId: currentUser.id,
+    authorName: currentUser.fullName,
+    text,
+    createdAt: new Date().toISOString(),
+  };
+
+  setStored(STORAGE_KEYS.COMMENTS, [...comments, comment]);
+  return comment;
+};
+
+// ==================== PROJECT TEMPLATES ====================
+export const getProjectTemplates = (): ProjectTemplate[] => {
+  return getStored<ProjectTemplate[]>(STORAGE_KEYS.PROJECT_TEMPLATES, PREDEFINED_PROJECT_TEMPLATES);
+};
+
+export const applyProjectTemplate = (templateId: string, orgId: string, assigneeId?: string): Task[] => {
+  const templates = getProjectTemplates();
+  const template = templates.find((t) => t.id === templateId);
+  const currentUser = getCurrentUser();
+  const org = getOrganizationById(orgId);
+  if (!template || !org) return [];
+
+  const createdTasks: Task[] = [];
+  const taskMap = new Map<number, string>(); // index to id
+
+  template.tasks.forEach((tmplTask, index) => {
+    const taskId = `task-${Date.now()}-${index}-${Math.random().toString(36).substr(2, 6)}`;
+    taskMap.set(index, taskId);
+
+    const deadlineDate = new Date();
+    deadlineDate.setDate(deadlineDate.getDate() + tmplTask.daysToDeadline);
+
+    const predecessorId = tmplTask.predecessorIndex !== undefined ? taskMap.get(tmplTask.predecessorIndex) : undefined;
+    const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[tmplTask.taskType] || [];
+    const checklist: TaskChecklistItem[] = templateSteps.map((stepText, idx) => ({
+      id: `cl-${taskId}-${idx}`,
+      taskId,
+      text: stepText,
+      isChecked: false,
+      sortOrder: idx + 1,
+    }));
+
+    const newTask: Task = {
+      id: taskId,
+      title: `${tmplTask.title} — ${org.name}`,
+      description: tmplTask.description || `Создано в рамках проекта «${template.name}»`,
+      organizationId: orgId,
+      assigneeId: assigneeId || currentUser.id,
+      assigneeIds: [assigneeId || currentUser.id],
+      headExecutorId: assigneeId || currentUser.id,
+      authorId: currentUser.id,
+      createdAt: new Date().toISOString(),
+      deadline: deadlineDate.toISOString(),
+      priority: tmplTask.priority,
+      status: 'new',
+      taskType: tmplTask.taskType,
+      tags: ['Проект', template.name.slice(0, 20)],
+      isTemplateBased: true,
+      projectTemplateId: template.id,
+      predecessorId,
+      expertiseStatus: 'planned',
+      checklist,
+      opoLinks: [],
+      updatedAt: new Date().toISOString(),
+    };
+
+    createdTasks.push(newTask);
+  });
+
+  const currentTasks = getTasks();
+  setStored(STORAGE_KEYS.TASKS, [...createdTasks, ...currentTasks]);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'template_applied',
+    entityType: 'project',
+    entityId: template.id,
+    details: `Применен шаблон «${template.name}» для ${org.name}, создано задач: ${createdTasks.length}`,
+  });
+
+  return createdTasks;
+};
+
+// ==================== AUDIT & SETTINGS ====================
+export const getAuditLogs = (): AuditLog[] => {
+  return getStored<AuditLog[]>(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
+};
+
+export const logAudit = (log: Omit<AuditLog, 'id' | 'createdAt'>) => {
+  const logs = getAuditLogs();
+  const newLog: AuditLog = {
+    id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    ...log,
+    createdAt: new Date().toISOString(),
+  };
+  setStored(STORAGE_KEYS.AUDIT_LOGS, [newLog, ...logs.slice(0, 199)]);
+};
+
+export const getNotificationSettings = (): NotificationSettings => {
+  return getStored<NotificationSettings>(STORAGE_KEYS.SETTINGS, INITIAL_NOTIFICATION_SETTINGS);
+};
+
+export const saveNotificationSettings = (settings: NotificationSettings) => {
+  setStored(STORAGE_KEYS.SETTINGS, settings);
+  const currentUser = getCurrentUser();
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'settings',
+    entityId: settings.id,
+    details: 'Обновлены параметры SMTP и расписание уведомлений',
+  });
+};
+
+export const getImportReports = (): ImportReport[] => {
+  return getStored<ImportReport[]>(STORAGE_KEYS.IMPORT_REPORTS, []);
+};
+
+export const saveImportReport = (report: Omit<ImportReport, 'id' | 'createdAt'>): ImportReport => {
+  const list = getImportReports();
+  const item: ImportReport = {
+    id: `rep-${Date.now()}`,
+    ...report,
+    createdAt: new Date().toISOString(),
+  };
+  setStored(STORAGE_KEYS.IMPORT_REPORTS, [item, ...list]);
+  return item;
+};
+
+// ==================== ZEPB REGISTRY (ИМПОРТ ВЫПИСКИ ЭПБ) ====================
+export const getZepbRegistry = (): ZepbRegistryRecord[] => {
+  return getStored<ZepbRegistryRecord[]>(STORAGE_KEYS.ZEPB_REGISTRY, []);
+};
+
+export const importZepbRegistry = (
+  rows: Array<{
+    rowIndex: number;
+    data: Omit<ZepbRegistryRecord, 'id' | 'importedAt' | 'updatedAt' | 'linkedExpertiseId' | 'linkedAt' | 'linkedByUserId' | 'importBatchId'>;
+    status: 'new' | 'update' | 'duplicate_existing' | 'duplicate_in_file' | 'error';
+  }>,
+  fileName: string
+): { report: ImportReport; added: number; updated: number; duplicates: number; errors: number } => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Недостаточно прав для импорта реестра ЗЭПБ');
+  }
+
+  const existing = getZepbRegistry();
+  const byReg = new Map<string, ZepbRegistryRecord>();
+  existing.forEach((rec) => {
+    const key = rec.regNumber.trim();
+    if (key) byReg.set(key, rec);
+  });
+
+  const batchId = `zepb-batch-${Date.now()}`;
+  const nowIso = new Date().toISOString();
+  const seenInBatch = new Set<string>();
+
+  let added = 0;
+  let updated = 0;
+  let duplicates = 0;
+  let errors = 0;
+
+  const newRecords: ZepbRegistryRecord[] = [];
+  const updatedById = new Map<string, ZepbRegistryRecord>();
+
+  rows.forEach((row) => {
+    const regKey = row.data.regNumber.trim();
+    if (!regKey || row.status === 'error') {
+      errors++;
+      return;
+    }
+
+    if (seenInBatch.has(regKey) || row.status === 'duplicate_in_file') {
+      duplicates++;
+      return;
+    }
+    seenInBatch.add(regKey);
+
+    const prev = byReg.get(regKey);
+    if (!prev) {
+      const created: ZepbRegistryRecord = {
+        ...row.data,
+        id: `zepb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        importBatchId: batchId,
+        importedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      newRecords.push(created);
+      byReg.set(regKey, created);
+      added++;
+      return;
+    }
+
+    const isSame =
+      prev.regDate === row.data.regDate &&
+      prev.erulNumber === row.data.erulNumber &&
+      prev.applicant === row.data.applicant &&
+      prev.applicantInnIp === row.data.applicantInnIp &&
+      prev.applicantInnOrg === row.data.applicantInnOrg &&
+      prev.termUntil === row.data.termUntil &&
+      prev.zepbName === row.data.zepbName &&
+      prev.expertiseObject === row.data.expertiseObject &&
+      prev.expertOrgName === row.data.expertOrgName &&
+      prev.expertOrgInn === row.data.expertOrgInn &&
+      prev.conclusionVerdict === row.data.conclusionVerdict &&
+      prev.conclusionNumber === row.data.conclusionNumber &&
+      prev.signingDate === row.data.signingDate &&
+      prev.exclusionDate === row.data.exclusionDate &&
+      (prev.registryStatus || '') === (row.data.registryStatus || '') &&
+      (prev.tempNumber || '') === (row.data.tempNumber || '') &&
+      (prev.tempNumberDate || '') === (row.data.tempNumberDate || '');
+
+    if (isSame) {
+      duplicates++;
+      return;
+    }
+
+    // Обновление реквизитов выписки с сохранением ручной привязки к экспертизе
+    const merged: ZepbRegistryRecord = {
+      ...prev,
+      ...row.data,
+      id: prev.id,
+      linkedExpertiseId: prev.linkedExpertiseId,
+      linkedAt: prev.linkedAt,
+      linkedByUserId: prev.linkedByUserId,
+      importBatchId: batchId,
+      importedAt: prev.importedAt,
+      updatedAt: nowIso,
+    };
+    updatedById.set(prev.id, merged);
+    byReg.set(regKey, merged);
+    updated++;
+  });
+
+  const nextList = [
+    ...newRecords,
+    ...existing.map((item) => updatedById.get(item.id) || item),
+  ];
+
+  setStored(STORAGE_KEYS.ZEPB_REGISTRY, nextList);
+
+  const report = saveImportReport({
+    userId: currentUser.id,
+    fileName,
+    added,
+    updated,
+    duplicates,
+    errors,
+    reportData: {
+      importType: 'zepb_registry',
+      batchId,
+      totalRows: rows.length,
+    },
+  });
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'imported',
+    entityType: 'zepb_registry',
+    entityId: batchId,
+    details: `Импорт реестра ЗЭПБ из «${fileName}»: добавлено ${added}, обновлено ${updated}, дубликатов ${duplicates}, ошибок ${errors}`,
+  });
+
+  return { report, added, updated, duplicates, errors };
+};
+
+export const linkZepbRegistryRecord = (
+  recordId: string,
+  expertiseId: string | null
+): ZepbRegistryRecord | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Недостаточно прав для привязки записи реестра к экспертизе');
+  }
+
+  const list = getZepbRegistry();
+  const target = list.find((r) => r.id === recordId);
+  if (!target) return undefined;
+
+  const nowIso = new Date().toISOString();
+  const updatedRecord: ZepbRegistryRecord = {
+    ...target,
+    linkedExpertiseId: expertiseId || undefined,
+    linkedAt: expertiseId ? nowIso : undefined,
+    linkedByUserId: expertiseId ? currentUser.id : undefined,
+    updatedAt: nowIso,
+  };
+
+  setStored(
+    STORAGE_KEYS.ZEPB_REGISTRY,
+    list.map((r) => (r.id === recordId ? updatedRecord : r))
+  );
+
+  const linkedExp = expertiseId ? getExpertises().find((e) => e.id === expertiseId) : undefined;
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: expertiseId ? 'linked' : 'unlinked',
+    entityType: 'zepb_registry',
+    entityId: recordId,
+    details: expertiseId
+      ? `Запись реестра ЗЭПБ ${target.regNumber} вручную привязана к экспертизе «${linkedExp?.conclusionNumber || linkedExp?.name || expertiseId}»`
+      : `Снята ручная привязка записи реестра ЗЭПБ ${target.regNumber}`,
+  });
+
+  return updatedRecord;
+};
+
+export const deleteZepbRegistryRecord = (recordId: string) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') return;
+
+  const list = getZepbRegistry();
+  const item = list.find((r) => r.id === recordId);
+  setStored(
+    STORAGE_KEYS.ZEPB_REGISTRY,
+    list.filter((r) => r.id !== recordId)
+  );
+
+  if (item) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'zepb_registry',
+      entityId: recordId,
+      details: `Удалена запись реестра ЗЭПБ ${item.regNumber}`,
+    });
+  }
+};
+
+export const getUiConfig = (): UiConfigState => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.UI_CONFIG);
+    if (!raw) {
+      const defaults = getDefaultUiConfig();
+      localStorage.setItem(STORAGE_KEYS.UI_CONFIG, JSON.stringify(defaults));
+      return defaults;
+    }
+    return mergeUiConfig(JSON.parse(raw));
+  } catch {
+    return getDefaultUiConfig();
+  }
+};
+
+export const saveUiConfig = (config: UiConfigState): UiConfigState => {
+  const normalized = mergeUiConfig(config);
+  setStored(STORAGE_KEYS.UI_CONFIG, normalized);
+  const currentUser = getCurrentUser();
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'ui_config',
+    entityId: 'sections_columns',
+    details: 'Обновлена конфигурация разделов, столбцов и видимости по ролям',
+  });
+  return normalized;
+};
+
+export const resetUiConfig = (): UiConfigState => {
+  const defaults = getDefaultUiConfig();
+  setStored(STORAGE_KEYS.UI_CONFIG, defaults);
+  const currentUser = getCurrentUser();
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'reset',
+    entityType: 'ui_config',
+    entityId: 'sections_columns',
+    details: 'Настройки разделов и столбцов сброшены к значениям по умолчанию',
+  });
+  return defaults;
+};
+
+export const resetToDemoData = () => {
+  localStorage.setItem(STORAGE_KEYS.ORGANIZATIONS, JSON.stringify(INITIAL_ORGANIZATIONS));
+  localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
+  localStorage.setItem(STORAGE_KEYS.HAZARD_OBJECTS, JSON.stringify(INITIAL_HAZARD_OBJECTS));
+  localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(INITIAL_DOCUMENTS));
+  localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(INITIAL_EXPERTISES));
+  localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(INITIAL_TASKS));
+  localStorage.setItem(STORAGE_KEYS.NUMBERING, JSON.stringify(INITIAL_EXPERTISE_NUMBERING));
+  localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(INITIAL_AUDIT_LOGS));
+  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(INITIAL_NOTIFICATION_SETTINGS));
+  notifyListeners();
+};
