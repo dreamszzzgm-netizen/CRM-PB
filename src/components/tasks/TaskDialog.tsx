@@ -9,6 +9,7 @@ import {
   TaskChecklistItem,
 } from '../../types';
 import { TASK_TYPE_LABELS, DEFAULT_CHECKLIST_TEMPLATES, EXPERTISE_LIFECYCLE_LABELS } from '../../lib/checklist-templates';
+import { TASK_TEMPLATES, findTaskTemplateByTitle } from '../../lib/task-templates';
 import { generateNextNumber } from '../../lib/storage';
 import { exportTaskPassportPDF } from '../../lib/export-pdf';
 import {
@@ -72,6 +73,10 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
   );
   const [tags, setTags] = useState<string[]>([]);
   const [newTagInput, setNewTagInput] = useState('');
+
+  // Шаблон задачи: автозаполнение названия, описания и типа задачи
+  const [templateId, setTemplateId] = useState('');
+  const [descAutoFilled, setDescAutoFilled] = useState(false);
 
   // OPO link
   const [selectedOpoId, setSelectedOpoId] = useState<string>('');
@@ -137,6 +142,8 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       // New Task defaults
       setTitle('');
       setDescription('');
+      setTemplateId('');
+      setDescAutoFilled(false);
       const defaultOrgId = organizations[0]?.id || '';
       setOrganizationId(defaultOrgId);
       setTaskType('expertiza_pb');
@@ -189,6 +196,32 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
           sortOrder: idx + 1,
         }))
       );
+    }
+  };
+
+  // Автозаполнение описания по введённому названию (шаблоны типовых задач)
+  const handleTitleChange = (value: string) => {
+    setTitle(value);
+    if (existingTask) return;
+    const tpl = findTaskTemplateByTitle(value);
+    // не затираем описание, введённое вручную
+    if (tpl && (description === '' || descAutoFilled)) {
+      setDescription(tpl.description);
+      setDescAutoFilled(true);
+    }
+  };
+
+  // Выбор шаблона задачи: название + описание + тип задачи (и чек-лист по типу)
+  const handleTemplateSelect = (value: string) => {
+    setTemplateId(value);
+    if (!value) return;
+    const tpl = TASK_TEMPLATES.find((t) => t.id === value);
+    if (!tpl) return;
+    setTitle(tpl.title);
+    setDescription(tpl.description);
+    setDescAutoFilled(true);
+    if (!existingTask) {
+      handleTaskTypeChange(tpl.taskType);
     }
   };
 
@@ -433,6 +466,30 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
           {activeTab === 'main' && (
             <div className="space-y-4">
               
+              {!existingTask && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
+                    Шаблон задачи (автозаполнение названия и описания)
+                  </label>
+                  <select
+                    value={templateId}
+                    disabled={isReadOnly}
+                    onChange={(e) => handleTemplateSelect(e.target.value)}
+                    className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">— Ввести название вручную —</option>
+                    {TASK_TEMPLATES.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Выберите типовую задачу — название, описание и тип задачи заполнятся автоматически.
+                  </p>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
                   Название задачи *
@@ -442,10 +499,18 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                   required
                   disabled={isReadOnly}
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => handleTitleChange(e.target.value)}
                   placeholder="Провести ЭПБ сосуда, работающего под давлением Р-101"
+                  list="task-template-titles"
                   className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
                 />
+                {!existingTask && (
+                  <datalist id="task-template-titles">
+                    {TASK_TEMPLATES.map((t) => (
+                      <option key={t.id} value={t.title} />
+                    ))}
+                  </datalist>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -630,7 +695,10 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                   rows={3}
                   disabled={isReadOnly}
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    setDescAutoFilled(false);
+                  }}
                   placeholder="Цели экспертизы, состав обследования, номера дефектоскопического оборудования..."
                   className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
