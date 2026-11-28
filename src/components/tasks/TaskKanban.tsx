@@ -22,6 +22,7 @@ interface TaskKanbanProps {
 const KANBAN_COLUMNS: { id: TaskStatus; title: string; color: string; badgeBg: string }[] = [
   { id: 'new', title: 'Новые заявки', color: 'border-t-slate-400', badgeBg: 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300' },
   { id: 'in_progress', title: 'В работе / Оформление', color: 'border-t-blue-500', badgeBg: 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300' },
+  { id: 'waiting', title: 'Ожидание / Согласование', color: 'border-t-violet-500', badgeBg: 'bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300' },
   { id: 'review', title: 'На проверке / ЭЦП', color: 'border-t-amber-500', badgeBg: 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300' },
   { id: 'done', title: 'Завершены / Реестр РТН', color: 'border-t-emerald-500', badgeBg: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' },
 ];
@@ -44,6 +45,7 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
     if (current === 'new') return 'in_progress';
     if (current === 'in_progress') return 'review';
     if (current === 'review') return 'done';
+    if (current === 'waiting') return 'review';
     return null;
   };
 
@@ -51,11 +53,12 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
     if (current === 'done') return 'review';
     if (current === 'review') return 'in_progress';
     if (current === 'in_progress') return 'new';
+    if (current === 'waiting') return 'in_progress';
     return null;
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-start">
       {KANBAN_COLUMNS.map((col) => {
         const colTasks = tasks.filter((t) => t.status === col.id);
 

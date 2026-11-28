@@ -175,7 +175,7 @@ export interface Organization {
 }
 
 export type TaskPriority = 'high' | 'medium' | 'low';
-export type TaskStatus = 'new' | 'in_progress' | 'review' | 'done' | 'cancelled';
+export type TaskStatus = 'new' | 'in_progress' | 'review' | 'waiting' | 'done' | 'cancelled';
 
 export type TaskType =
   | 'expertiza_pb'
