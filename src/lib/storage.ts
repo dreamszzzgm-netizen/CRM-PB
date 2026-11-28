@@ -126,6 +126,114 @@ export function initStorage() {
   if (!localStorage.getItem(STORAGE_KEYS.UI_CONFIG)) {
     localStorage.setItem(STORAGE_KEYS.UI_CONFIG, JSON.stringify(getDefaultUiConfig()));
   }
+
+  const migrationKey = 'pb_migration_checklist_epb_v1';
+  if (!localStorage.getItem(migrationKey)) {
+    try {
+      const rawTasks = localStorage.getItem(STORAGE_KEYS.TASKS);
+      if (rawTasks) {
+        const parsedTasks = JSON.parse(rawTasks) as Task[];
+        const removedTexts = new Set([
+          'Неразрушающий контроль (УЗК, МК, ПВК)',
+          'Поверочные прочностные расчеты и оценка остаточного ресурса',
+        ]);
+        const updatedTasks = parsedTasks.map((task) => {
+          if (task.taskType !== 'expertiza_pb' || !Array.isArray(task.checklist)) {
+            return task;
+          }
+          const filteredChecklist = task.checklist
+            .filter((item) => !removedTexts.has(item.text))
+            .map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
+          return { ...task, checklist: filteredChecklist };
+        });
+        localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(updatedTasks));
+      }
+      localStorage.setItem(migrationKey, '1');
+    } catch {
+      // Ignore malformed stored tasks
+    }
+  }
+
+  const otherMigrationKey = 'pb_migration_checklist_other_v1';
+  if (!localStorage.getItem(otherMigrationKey)) {
+    try {
+      const rawTasks = localStorage.getItem(STORAGE_KEYS.TASKS);
+      if (rawTasks) {
+        const parsedTasks = JSON.parse(rawTasks) as Task[];
+        const legacyOtherTexts = new Set([
+          'Определение сценариев возможных аварий и зон действия поражающих факторов',
+          'Расчет количества сил и средств для локализации аварий',
+          'Разработка порядка оповещения и взаимодействия оперативных служб',
+          'Согласование проекта ПМЛА с профессиональным аварийно-спасательным формированием (ПАСФ)',
+          'Утверждение руководителем эксплуатирующей организации',
+          'Ввод в действие и передача на ОПО',
+          'Аудит системы управления промышленной безопасностью (СУПБ)',
+          'Проверка наличия и сроков действия разрешительной документации',
+          'Проверка аттестации ИТР и рабочего персонала по правилам безопасности',
+          'Осмотр технического состояния оборудования и предохранительных устройств',
+          'Формирование отчета с перечнем выявленных нарушений и рекомендаций',
+          'Составление плана корректирующих мероприятий',
+          'Идентификация ОПО и сбор исходных данных по технологии',
+          'Анализ опасностей и оценка риска аварий на ОПО',
+          'Разработка расчетно-пояснительной записки и информационного листа',
+          'Оформление проекта Декларации ПБ по установленной форме',
+          'Проведение экспертизы промышленной безопасности Декларации',
+          'Направление в Федеральную службу по экологическому, технологическому и атомному надзору',
+          'Сбор сведений об объекте и прилегающих территориях',
+          'Оценка показателей степени риска ЧС для персонала и населения',
+          'Разработка структурных разделов паспорта безопасности',
+          'Разработка ситуационных планов и схем эвакуации',
+          'Согласование с территориальными органами МЧС России',
+          'Анализ структуры предприятия и действующих локальных актов',
+          'Определение обязанностей и прав службы производственного контроля',
+          'Разработка регламента проведения внутренних проверок',
+          'Разработка формы отчетности в территориальный орган Ростехнадзора',
+          'Утверждение генеральным директором и введение в действие',
+          'Определение максимально возможных объемов разливов нефти и нефтепродуктов',
+          'Моделирование динамики растекания нефтепродуктов',
+          'Определение состава собственных и привлекаемых сил спасателей',
+          'Разработка тактических планов ликвидации последствий разливов',
+          'Согласование в органах МЧС и Росприроднадзора',
+          'Получение реквизитов и ТЗ от заказчика',
+          'Расчет сметной стоимости и сроков выполнения работ',
+          'Составление проекта договора и приложений',
+          'Юридическое согласование',
+          'Подписание со стороны исполнителя и заказчика',
+          'Контроль внесения предоплаты',
+          'Анализ запроса заказчика по требованиям Ростехнадзора',
+          'Подбор нормативно-правовых актов (ФНП, 116-ФЗ)',
+          'Проведение консультации / ВКС',
+          'Подготовка письменного ответа со ссылками на нормативы',
+          'Постановка задачи и определение ответственных',
+          'Выполнение основных работ',
+          'Контроль качества результата',
+          'Финальное согласование и закрытие задачи',
+        ]);
+        const updatedTasks = parsedTasks.map((task) => {
+          if (task.taskType === 'expertiza_pb') return task;
+          const current = Array.isArray(task.checklist) ? task.checklist : [];
+          const usesLegacy =
+            current.length === 0 || current.every((item) => legacyOtherTexts.has(item.text));
+          if (!usesLegacy) return task;
+
+          const checkedCount = current.filter((item) => item.isChecked).length;
+          const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[task.taskType] || DEFAULT_CHECKLIST_TEMPLATES.other;
+          const nextChecklist: TaskChecklistItem[] = templateSteps.map((text, idx) => ({
+            id: `cl-${task.id}-${idx + 1}`,
+            taskId: task.id,
+            text,
+            isChecked: idx < checkedCount,
+            sortOrder: idx + 1,
+          }));
+          return { ...task, checklist: nextChecklist };
+        });
+        localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(updatedTasks));
+      }
+      localStorage.setItem(otherMigrationKey, '1');
+    } catch {
+      // Ignore malformed stored tasks
+    }
+  }
 }
 
 // Current User management
@@ -718,6 +826,7 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     registryDate: taskData.registryDate,
     fileUrl: taskData.fileUrl,
     fileName: taskData.fileName,
+    attachments: taskData.attachments || [],
     predecessorId: taskData.predecessorId,
     projectTemplateId: taskData.projectTemplateId,
     updatedAt: new Date().toISOString(),
@@ -729,7 +838,22 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     ? [item, ...list]
     : list.map((t) => (t.id === item.id ? item : t));
 
-  setStored(STORAGE_KEYS.TASKS, updatedList);
+  try {
+    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    const itemWithoutFileData: Task = {
+      ...item,
+      attachments: (item.attachments || []).map((att) => ({
+        ...att,
+        dataUrl: undefined,
+      })),
+    };
+    const fallbackList = isNew
+      ? [itemWithoutFileData, ...list]
+      : list.map((t) => (t.id === itemWithoutFileData.id ? itemWithoutFileData : t));
+    setStored(STORAGE_KEYS.TASKS, fallbackList);
+  }
 
   logAudit({
     userId: currentUser.id,
@@ -783,6 +907,29 @@ export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | 
     ...task,
     checklist: updatedChecklist,
     updatedAt: new Date().toISOString(),
+  };
+
+  const updatedList = list.map((t) => (t.id === taskId ? updatedTask : t));
+  setStored(STORAGE_KEYS.TASKS, updatedList);
+  return updatedTask;
+};
+
+export const setAllTaskChecklistItems = (taskId: string, isChecked: boolean): Task | undefined => {
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist) return undefined;
+
+  const nowIso = new Date().toISOString();
+  const updatedChecklist = task.checklist.map((item) => ({
+    ...item,
+    isChecked,
+    checkedAt: isChecked ? item.checkedAt || nowIso : undefined,
+  }));
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: updatedChecklist,
+    updatedAt: nowIso,
   };
 
   const updatedList = list.map((t) => (t.id === taskId ? updatedTask : t));

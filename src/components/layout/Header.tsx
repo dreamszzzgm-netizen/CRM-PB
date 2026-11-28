@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useApp, ActiveTab } from '../../context/AppContext';
 import { SectionId } from '../../types';
 import { getVisibleConfigItems } from '../../lib/ui-config';
+import { PearlButton } from '@/components/ui/pearl-button';
 import {
   Building2,
   CheckSquare,
@@ -152,18 +153,23 @@ export const Header: React.FC = () => {
 
         {/* Quick Add Button */}
         <div className="relative">
-          <button
-            type="button"
+          <PearlButton
+            variant="primary"
+            size="sm"
+            fullWidth
             onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
-            className="w-full flex items-center justify-between px-3 py-2 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white rounded-lg text-xs font-medium shadow-xs transition-colors cursor-pointer"
             id={isMobile ? undefined : 'btn-quick-add'}
+            icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />}
+            trailingIcon={
+              <ChevronDown
+                className={`w-3.5 h-3.5 opacity-80 transition-transform ${
+                  isQuickAddOpen ? 'rotate-180' : ''
+                }`}
+              />
+            }
           >
-            <span className="flex items-center gap-1.5">
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Создать</span>
-            </span>
-            <ChevronDown className={`w-3.5 h-3.5 opacity-80 transition-transform ${isQuickAddOpen ? 'rotate-180' : ''}`} />
-          </button>
+            Создать
+          </PearlButton>
 
           {isQuickAddOpen && (
             <>
@@ -377,14 +383,14 @@ export const Header: React.FC = () => {
             </span>
           </div>
 
-          <button
-            type="button"
+          <PearlButton
+            variant="primary"
+            size="xs"
             onClick={() => setIsNewTaskOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-md text-xs font-medium"
+            icon={<Plus className="w-3.5 h-3.5" />}
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Создать</span>
-          </button>
+            Создать
+          </PearlButton>
         </div>
 
         {isMobileMenuOpen && (

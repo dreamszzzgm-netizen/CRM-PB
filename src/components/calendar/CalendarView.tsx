@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { PearlButton } from '@/components/ui/pearl-button';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -153,26 +154,25 @@ export const CalendarView: React.FC = () => {
 
         {/* Month Navigation */}
         <div className="flex items-center gap-2">
-          <button
-            onClick={goToday}
-            className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors"
-          >
+          <PearlButton variant="secondary" size="sm" onClick={goToday}>
             Сегодня
-          </button>
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5 border border-slate-200 dark:border-slate-700">
+          </PearlButton>
+          <div className="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-800/80 rounded-xl p-1 border border-slate-200 dark:border-slate-700">
             <button
+              type="button"
               onClick={prevMonth}
-              className="p-1 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded transition-colors"
+              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md"
               title="Предыдущий месяц"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4 relative z-10" />
             </button>
             <button
+              type="button"
               onClick={nextMonth}
-              className="p-1 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded transition-colors"
+              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md"
               title="Следующий месяц"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4 relative z-10" />
             </button>
           </div>
         </div>
@@ -190,14 +190,13 @@ export const CalendarView: React.FC = () => {
         ].map((f) => (
           <button
             key={f.id}
+            type="button"
             onClick={() => setFilterType(f.id)}
-            className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              filterType === f.id
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+            className={`pearl-btn h-7 px-3 rounded-lg text-xs ${
+              filterType === f.id ? 'pearl-btn-primary' : 'pearl-btn-secondary'
             }`}
           >
-            {f.label}
+            <span className="relative z-10">{f.label}</span>
           </button>
         ))}
       </div>
@@ -305,10 +304,11 @@ export const CalendarView: React.FC = () => {
               </p>
             </div>
             <button
+              type="button"
               onClick={() => setSelectedDay(null)}
-              className="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-medium"
+              className="pearl-btn pearl-btn-secondary h-7 px-2.5 rounded-lg text-xs"
             >
-              Скрыть
+              <span className="relative z-10">Скрыть</span>
             </button>
           </div>
 

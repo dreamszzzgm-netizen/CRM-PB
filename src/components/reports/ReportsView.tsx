@@ -1834,7 +1834,7 @@ export const ReportsView: React.FC = () => {
                                   t.assigneeId === u.id || (t.assigneeIds && t.assigneeIds.includes(u.id))
                               );
                               const active = userTasks.filter(
-                                (t) => t.status === "in_progress" || t.status === "review"
+                                (t) => t.status === "in_progress" || t.status === "waiting" || t.status === "review"
                               ).length;
                               const done = userTasks.filter((t) => t.status === "done").length;
                               const overdue = userTasks.filter(

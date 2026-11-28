@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { PearlButton } from '@/components/ui/pearl-button';
 
 interface ConfirmDialogProps {
   isOpen: boolean;
@@ -44,34 +45,28 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">{title}</h3>
           </div>
           <button
+            type="button"
             onClick={onCancel}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg"
+            aria-label="Закрыть"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4 relative z-10" />
           </button>
         </div>
 
         <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-6">{message}</p>
 
-        <div className="flex items-center justify-end gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
-          >
+        <div className="flex items-center justify-end gap-2.5">
+          <PearlButton variant="secondary" size="md" onClick={onCancel}>
             {cancelText}
-          </button>
-          <button
-            type="button"
+          </PearlButton>
+          <PearlButton
+            variant={isDestructive ? 'danger' : 'primary'}
+            size="md"
             onClick={onConfirm}
-            className={`px-4 py-2 text-sm font-medium text-white rounded-xl transition-colors shadow-sm cursor-pointer ${
-              isDestructive
-                ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-500/20'
-                : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/20'
-            }`}
           >
             {confirmText}
-          </button>
+          </PearlButton>
         </div>
       </div>
     </div>

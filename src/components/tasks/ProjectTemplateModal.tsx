@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { PREDEFINED_PROJECT_TEMPLATES } from '../../lib/project-templates';
 import { Sparkles, X, Building2, CheckCircle2, Calendar, ShieldCheck, ArrowRight } from 'lucide-react';
+import { PearlButton } from '@/components/ui/pearl-button';
 
 interface ProjectTemplateModalProps {
   isOpen: boolean;
@@ -49,10 +50,12 @@ export const ProjectTemplateModal: React.FC<ProjectTemplateModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg"
+            aria-label="Закрыть"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4 relative z-10" />
           </button>
         </div>
 
@@ -176,20 +179,18 @@ export const ProjectTemplateModal: React.FC<ProjectTemplateModalProps> = ({
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
-          >
+          <PearlButton variant="secondary" size="md" onClick={onClose}>
             Отмена
-          </button>
+          </PearlButton>
           {!isReadOnly && (
-            <button
+            <PearlButton
+              variant="primary"
+              size="md"
               onClick={handleApply}
-              className="px-5 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer"
+              trailingIcon={<ArrowRight className="w-4 h-4" />}
             >
-              <span>Создать {currentTemplate?.tasks.length} задач по шаблону</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+              Создать {currentTemplate?.tasks.length} задач по шаблону
+            </PearlButton>
           )}
         </div>
 

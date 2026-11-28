@@ -6,6 +6,7 @@ import { getVisibleConfigItems } from '../../lib/ui-config';
 import { SmartImportModal } from './SmartImportModal';
 import { ZepbRegistrySection } from './ZepbRegistrySection';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
+import { PearlButton } from '@/components/ui/pearl-button';
 import {
   Award,
   FileSpreadsheet,
@@ -177,7 +178,7 @@ export const ExpertisesView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs">
+          <div className="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
             {[
               { id: 'all', label: 'Оба списка' },
               { id: 'zepb', label: `Реестр ЗЭПБ (${zepbRegistry.length})` },
@@ -187,35 +188,33 @@ export const ExpertisesView: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setSectionMode(tab.id as any)}
-                className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                  sectionMode === tab.id
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                className={`pearl-btn h-7 px-2.5 rounded-lg text-xs ${
+                  sectionMode === tab.id ? 'pearl-btn-primary' : 'pearl-btn-secondary'
                 }`}
               >
-                {tab.label}
+                <span className="relative z-10">{tab.label}</span>
               </button>
             ))}
           </div>
 
-          <button
-            type="button"
+          <PearlButton
+            variant="secondary"
+            size="sm"
             onClick={() => exportExpertisesXLS(expertises, organizations, hazardObjects)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-md text-xs font-medium transition-colors cursor-pointer"
+            icon={<FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />}
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Экспорт ЭПБ XLS</span>
-          </button>
+            Экспорт ЭПБ XLS
+          </PearlButton>
 
           {canImport && (
-            <button
-              type="button"
+            <PearlButton
+              variant="dark"
+              size="sm"
               onClick={() => setIsSmartImportOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white rounded-md text-xs font-medium shadow-xs transition-colors cursor-pointer"
+              icon={<Upload className="w-3.5 h-3.5" />}
             >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Smart Import (ЗЭПБ XLSX)</span>
-            </button>
+              Smart Import (ЗЭПБ XLSX)
+            </PearlButton>
           )}
         </div>
       </div>
@@ -267,15 +266,15 @@ export const ExpertisesView: React.FC = () => {
                 <option value="expired">Истёк срок</option>
               </select>
 
-              <button
-                type="button"
+              <PearlButton
+                variant="secondary"
+                size="sm"
                 onClick={() => setIsCrmColumnsOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-md text-xs font-medium transition-colors cursor-pointer"
+                icon={<SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />}
                 title="Настроить порядок, включение и скрытие столбцов по ролям"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
-                <span>Столбцы</span>
-              </button>
+                Столбцы
+              </PearlButton>
             </div>
           </div>
 
@@ -285,14 +284,14 @@ export const ExpertisesView: React.FC = () => {
               <div className="text-sm font-medium text-slate-700 dark:text-slate-300">
                 Все столбцы таблицы скрыты или отключены для текущей роли
               </div>
-              <button
-                type="button"
+              <PearlButton
+                variant="primary"
+                size="sm"
                 onClick={() => setIsCrmColumnsOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer"
+                icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Настроить столбцы</span>
-              </button>
+                Настроить столбцы
+              </PearlButton>
             </div>
           ) : filteredExpertises.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-400">

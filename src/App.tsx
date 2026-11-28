@@ -14,13 +14,13 @@ const MainContent: React.FC = () => {
   const { activeTab, toasts, removeToast } = useApp();
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col md:flex-row font-sans transition-colors duration-150">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f8fafc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col md:flex-row font-sans transition-colors duration-150">
       {/* Left Sidebar Navigation & Profile */}
       <Header />
 
       {/* Right Content Column: Workspace + Footer */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div className="flex-1 min-w-0 w-full flex flex-col min-h-screen">
+        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6">
           {activeTab === 'organizations' && <OrganizationsView />}
           {activeTab === 'tasks' && <TasksView />}
           {activeTab === 'expertises' && <ExpertisesView />}
@@ -30,8 +30,8 @@ const MainContent: React.FC = () => {
         </main>
 
         {/* Footer */}
-        <footer className="mt-auto border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 py-3.5 text-xs text-slate-500">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
+        <footer className="mt-auto w-full border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 py-3.5 text-xs text-slate-500">
+          <div className="w-full px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="w-5 h-5 rounded bg-blue-600 flex items-center justify-center text-white font-bold text-[10px]">
                 ПБ

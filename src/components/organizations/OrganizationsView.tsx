@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Organization, getOrgType, ORG_TYPE_SHORT_LABELS } from '../../types';
 import { exportOrganizationsXLS } from '../../lib/export-xls';
@@ -7,6 +7,7 @@ import { OrganizationDialog } from './OrganizationDialog';
 import { OrganizationDetailModal } from './OrganizationDetailModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
+import { PearlButton } from '@/components/ui/pearl-button';
 import {
   Building2,
   ShieldCheck,
@@ -23,7 +24,46 @@ import {
   SlidersHorizontal,
   Archive,
   ArchiveRestore,
+  X,
 } from 'lucide-react';
+
+const normalizeSearchText = (value?: string): string =>
+  (value || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[«»"'„“]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const normalizeCode = (value?: string): string =>
+  (value || '').toLowerCase().replace(/\s+/g, '');
+
+const matchesOrgSearch = (org: Organization, rawQuery: string): boolean => {
+  const normalizedQuery = normalizeSearchText(rawQuery);
+  const compactQuery = normalizeCode(rawQuery);
+  if (!normalizedQuery && !compactQuery) return true;
+
+  const matchName =
+    normalizeSearchText(org.name).includes(normalizedQuery) ||
+    (org.name || '').toLowerCase().includes(rawQuery.toLowerCase().trim());
+  const matchInn =
+    (org.inn || '').toLowerCase().includes(rawQuery.toLowerCase().trim()) ||
+    (compactQuery.length > 0 && normalizeCode(org.inn).includes(compactQuery));
+
+  if (matchName || matchInn) return true;
+
+  const matchLegalForm = normalizeSearchText(org.legalForm).includes(normalizedQuery);
+  const matchContact = normalizeSearchText(org.contactPerson).includes(normalizedQuery);
+  const matchDirector = normalizeSearchText(org.director).includes(normalizedQuery);
+  const matchAddress = normalizeSearchText(org.address).includes(normalizedQuery);
+  const matchRegId =
+    (compactQuery.length > 0 &&
+      (normalizeCode(org.ogrn).includes(compactQuery) ||
+        normalizeCode(org.ogrnip).includes(compactQuery) ||
+        normalizeCode(org.kpp).includes(compactQuery)));
+
+  return matchLegalForm || matchContact || matchDirector || matchAddress || matchRegId;
+};
 
 export const OrganizationsView: React.FC = () => {
   const {
@@ -37,6 +77,7 @@ export const OrganizationsView: React.FC = () => {
     deleteOrg,
     setOrgArchived,
     globalSearch,
+    setGlobalSearch,
     currentUser,
     uiConfig,
   } = useApp();
@@ -69,26 +110,20 @@ export const OrganizationsView: React.FC = () => {
   const totalExpiredDocs = organizations.reduce((acc, o) => acc + (o.expiredDocs || 0), 0);
   const totalExpiredExps = organizations.reduce((acc, o) => acc + (o.expiredExpertise || 0), 0);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [globalSearch, localSearch, onlyExpiredFilter, showArchived]);
+
   // Filter and sort
   const filteredOrgs = useMemo(() => {
-    const query = (globalSearch || localSearch).toLowerCase().trim();
+    const hasLocal = localSearch.trim().length > 0;
+    const hasGlobal = globalSearch.trim().length > 0;
 
     return organizations
       .filter((org) => showArchived || !org.archived)
       .filter((org) => {
-        // Search query
-        if (query) {
-          const matchName = org.name.toLowerCase().includes(query);
-          const matchLegalForm = (org.legalForm || '').toLowerCase().includes(query);
-          const matchInn = org.inn.toLowerCase().includes(query);
-          const matchContact = (org.contactPerson || '').toLowerCase().includes(query);
-          const matchAddress = (org.address || '').toLowerCase().includes(query);
-          const matchRegId =
-            (org.ogrn || '').toLowerCase().includes(query) ||
-            (org.ogrnip || '').toLowerCase().includes(query) ||
-            (org.kpp || '').toLowerCase().includes(query);
-          if (!matchName && !matchLegalForm && !matchInn && !matchContact && !matchAddress && !matchRegId) return false;
-        }
+        if (hasLocal && !matchesOrgSearch(org, localSearch)) return false;
+        if (hasGlobal && !matchesOrgSearch(org, globalSearch)) return false;
 
         // Only expired filter
         if (onlyExpiredFilter) {
@@ -111,7 +146,9 @@ export const OrganizationsView: React.FC = () => {
   }, [organizations, globalSearch, localSearch, onlyExpiredFilter, sortBy, sortOrder, showArchived]);
 
   const totalPages = Math.ceil(filteredOrgs.length / itemsPerPage) || 1;
-  const paginatedOrgs = filteredOrgs.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedOrgs = filteredOrgs.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage);
+  const hasActiveSearch = localSearch.trim().length > 0 || globalSearch.trim().length > 0;
 
   const handleExportXLS = () => {
     exportOrganizationsXLS(organizations, hazardObjects, expertises);
@@ -194,7 +231,7 @@ export const OrganizationsView: React.FC = () => {
           
           {/* Search bar */}
           <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={localSearch}
@@ -202,40 +239,57 @@ export const OrganizationsView: React.FC = () => {
                 setLocalSearch(e.target.value);
                 setCurrentPage(1);
               }}
-              placeholder="Поиск по названию организации, ИНН, контактному лицу..."
-              className="w-full pl-8 pr-4 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-slate-900 dark:text-slate-100"
+              aria-label="Поиск организаций по названию компании и ИНН"
+              placeholder="Поиск по названию компании или ИНН..."
+              className="w-full pl-8 pr-8 py-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 text-slate-900 dark:text-slate-100 transition-colors"
             />
+            {localSearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalSearch('');
+                  setCurrentPage(1);
+                }}
+                aria-label="Очистить поиск"
+                title="Очистить поиск"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           {/* Right Action buttons */}
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
+            <PearlButton
+              variant="secondary"
+              size="sm"
               onClick={() => setIsColumnsModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-md text-xs font-medium transition-colors cursor-pointer"
+              icon={<SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />}
               title="Настроить порядок, включение и скрытие столбцов по ролям"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
-              <span>Столбцы</span>
-            </button>
+              Столбцы
+            </PearlButton>
 
-            <button
+            <PearlButton
+              variant="secondary"
+              size="sm"
               onClick={handleExportXLS}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-md text-xs font-medium transition-colors cursor-pointer"
+              icon={<FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />}
               title="Выгрузить реестр в Excel"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Экспорт XLS</span>
-            </button>
+              Экспорт XLS
+            </PearlButton>
 
             {!isReadOnly && (
-              <button
+              <PearlButton
+                variant="dark"
+                size="sm"
                 onClick={() => setIsNewOrgOpen(true)}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white rounded-md text-xs font-medium shadow-xs transition-colors cursor-pointer"
+                icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />}
               >
-                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Добавить организацию</span>
-              </button>
+                Добавить организацию
+              </PearlButton>
             )}
           </div>
         </div>
@@ -269,6 +323,29 @@ export const OrganizationsView: React.FC = () => {
                 Показать архивные ({organizations.filter((o) => o.archived).length})
               </span>
             </label>
+            {hasActiveSearch && (
+              <div className="flex items-center gap-1.5 pl-2 border-l border-slate-200 dark:border-slate-700 text-[11px]">
+                <span className="text-slate-500 dark:text-slate-400">
+                  Найдено: <strong className="text-slate-800 dark:text-slate-200">{filteredOrgs.length}</strong>
+                </span>
+                {globalSearch.trim() && (
+                  <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
+                    Боковой поиск: «{globalSearch.trim()}»
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocalSearch('');
+                    if (globalSearch) setGlobalSearch('');
+                    setCurrentPage(1);
+                  }}
+                  className="pearl-btn pearl-btn-secondary h-6 px-2 rounded-md text-[11px]"
+                >
+                  <span className="relative z-10">Сбросить</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 text-xs">
@@ -283,11 +360,12 @@ export const OrganizationsView: React.FC = () => {
               <option value="opos">По числу ОПО</option>
             </select>
             <button
+              type="button"
               onClick={() => setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')}
-              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded"
+              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md"
               title="Направление сортировки"
             >
-              <ArrowUpDown className="w-3.5 h-3.5" />
+              <ArrowUpDown className="w-3.5 h-3.5 relative z-10" />
             </button>
           </div>
         </div>
@@ -301,22 +379,36 @@ export const OrganizationsView: React.FC = () => {
             <div className="text-sm font-medium text-slate-700 dark:text-slate-300">
               Все столбцы таблицы скрыты или отключены для текущей роли
             </div>
-            <button
-              type="button"
+            <PearlButton
+              variant="primary"
+              size="sm"
               onClick={() => setIsColumnsModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer"
+              icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Настроить столбцы</span>
-            </button>
+              Настроить столбцы
+            </PearlButton>
           </div>
         ) : paginatedOrgs.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 space-y-2">
+          <div className="p-12 text-center text-slate-400 space-y-2.5">
             <Building2 className="w-8 h-8 mx-auto stroke-1 text-slate-300" />
             <div className="font-medium text-slate-700 dark:text-slate-300 text-sm">Организации не найдены</div>
             <p className="text-xs text-slate-400 max-w-sm mx-auto">
-              Попробуйте изменить параметры поиска или добавьте нового контрагента в реестр
+              Попробуйте изменить параметры поиска по названию или ИНН или добавьте нового контрагента в реестр
             </p>
+            {hasActiveSearch && (
+              <PearlButton
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setLocalSearch('');
+                  if (globalSearch) setGlobalSearch('');
+                  setCurrentPage(1);
+                }}
+                icon={<X className="w-3.5 h-3.5" />}
+              >
+                Сбросить поиск
+              </PearlButton>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -462,56 +554,60 @@ export const OrganizationsView: React.FC = () => {
                       case 'actions':
                         return (
                           <td key={colId} className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                               {org.email && (
                                 <a
                                   href={`mailto:${org.email}?subject=Уведомление ПБ-Эксперт`}
-                                  className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-blue-600"
                                   title="Написать email"
                                 >
-                                  <Mail className="w-3.5 h-3.5" />
+                                  <Mail className="w-3.5 h-3.5 relative z-10" />
                                 </a>
                               )}
                               {!isReadOnly && (
                                 <>
                                   {!org.archived && (
                                     <button
+                                      type="button"
                                       onClick={(e) => handleStartEdit(org, e)}
-                                      className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-blue-600"
                                       title="Редактировать"
                                     >
-                                      <Edit2 className="w-3.5 h-3.5" />
+                                      <Edit2 className="w-3.5 h-3.5 relative z-10" />
                                     </button>
                                   )}
                                   <button
+                                    type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setOrgArchived(org.id, !org.archived);
                                     }}
-                                    className="p-1 text-slate-400 hover:text-amber-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-amber-600"
                                     title={org.archived ? 'Восстановить из архива' : 'В архив'}
                                   >
                                     {org.archived ? (
-                                      <ArchiveRestore className="w-3.5 h-3.5" />
+                                      <ArchiveRestore className="w-3.5 h-3.5 relative z-10" />
                                     ) : (
-                                      <Archive className="w-3.5 h-3.5" />
+                                      <Archive className="w-3.5 h-3.5 relative z-10" />
                                     )}
                                   </button>
                                   <button
+                                    type="button"
                                     onClick={(e) => handleStartDelete(org, e)}
-                                    className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-rose-600"
                                     title="Удалить"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <Trash2 className="w-3.5 h-3.5 relative z-10" />
                                   </button>
                                 </>
                               )}
                               <button
+                                type="button"
                                 onClick={() => handleOpenDetail(org.id)}
-                                className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                                className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-blue-600"
                                 title="Открыть карточку"
                               >
-                                <ChevronRight className="w-3.5 h-3.5" />
+                                <ChevronRight className="w-3.5 h-3.5 relative z-10" />
                               </button>
                             </div>
                           </td>
@@ -540,26 +636,28 @@ export const OrganizationsView: React.FC = () => {
         {totalPages > 1 && (
           <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-center justify-between text-xs text-slate-500">
             <div>
-              Показано {(currentPage - 1) * itemsPerPage + 1} –{' '}
-              {Math.min(currentPage * itemsPerPage, filteredOrgs.length)} из {filteredOrgs.length}
+              Показано {(safePage - 1) * itemsPerPage + 1} –{' '}
+              {Math.min(safePage * itemsPerPage, filteredOrgs.length)} из {filteredOrgs.length}
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               <button
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="w-7 h-7 flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs"
+                type="button"
+                disabled={safePage === 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
+                className="pearl-btn pearl-btn-secondary w-7 h-7 p-0 rounded-md text-xs"
               >
-                «
+                <span className="relative z-10">«</span>
               </button>
               <span className="px-2 font-semibold text-xs text-slate-700 dark:text-slate-300">
-                {currentPage} / {totalPages}
+                {safePage} / {totalPages}
               </span>
               <button
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="w-7 h-7 flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 disabled:opacity-30 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs"
+                type="button"
+                disabled={safePage === totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, Math.min(p, totalPages) + 1))}
+                className="pearl-btn pearl-btn-secondary w-7 h-7 p-0 rounded-md text-xs"
               >
-                »
+                <span className="relative z-10">»</span>
               </button>
             </div>
           </div>

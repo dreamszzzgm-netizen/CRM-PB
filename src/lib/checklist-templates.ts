@@ -1,8 +1,8 @@
-import { TaskType, ChecklistTemplate } from '../types';
+import { TaskType, TaskStatus } from '../types';
 
 export const TASK_TYPE_LABELS: Record<TaskType, { label: string; isExpertise: boolean; color: string }> = {
   expertiza_pb: { label: 'Экспертиза ПБ (ЭПБ)', isExpertise: true, color: 'blue' },
-  pmla: { label: 'План ПМЛА', isExpertise: true, color: 'purple' },
+  pmla: { label: 'Подготовка ПМЛА', isExpertise: true, color: 'purple' },
   audit_pb: { label: 'Аудит промбезопасности', isExpertise: true, color: 'amber' },
   declaration_pb: { label: 'Декларация ПБ', isExpertise: true, color: 'emerald' },
   passport_pb: { label: 'Паспорт безопасности ОПО', isExpertise: true, color: 'cyan' },
@@ -13,82 +13,142 @@ export const TASK_TYPE_LABELS: Record<TaskType, { label: string; isExpertise: bo
   other: { label: 'Прочая задача', isExpertise: false, color: 'gray' },
 };
 
+export const TASK_TYPE_DEFAULT_PRESETS: Record<
+  TaskType,
+  { title: string; description: string; showOpo: boolean; defaultTag: string }
+> = {
+  expertiza_pb: {
+    title: 'Провести экспертизу промышленной безопасности',
+    description: 'Проведение экспертизы промышленной безопасности с оформлением заключения ЗЭПБ',
+    showOpo: true,
+    defaultTag: 'ЭПБ',
+  },
+  pmla: {
+    title: 'Подготовка Плана мероприятий по локализации и ликвидации аварий (ПМЛА)',
+    description: 'Разработка ПМЛА в соответствии с требованиями 116-ФЗ и согласование с ПАСФ',
+    showOpo: true,
+    defaultTag: 'ПМЛА',
+  },
+  audit_pb: {
+    title: 'Аудит промышленной безопасности на предприятии',
+    description: 'Комплексная проверка соблюдения требований промышленной безопасности на ОПО',
+    showOpo: true,
+    defaultTag: 'Аудит',
+  },
+  declaration_pb: {
+    title: 'Разработка Декларации промышленной безопасности ОПО',
+    description: 'Разработка Декларации промышленной безопасности и подготовка комплекта материалов',
+    showOpo: true,
+    defaultTag: 'Декларация ПБ',
+  },
+  passport_pb: {
+    title: 'Разработка Паспорта безопасности ОПО',
+    description: 'Подготовка и согласование Паспорта безопасности опасного производственного объекта',
+    showOpo: true,
+    defaultTag: 'Паспорт ОПО',
+  },
+  polozhenie_pk: {
+    title: 'Разработка Положения о производственном контроле (ППК)',
+    description: 'Подготовка Положения о производственном контроле за соблюдением требований ПБ',
+    showOpo: true,
+    defaultTag: 'ППК',
+  },
+  plarn: {
+    title: 'Разработка Плана ЛАРН (ликвидация разливов нефти)',
+    description: 'Разработка плана предупреждения и ликвидации разливов нефти и нефтепродуктов',
+    showOpo: true,
+    defaultTag: 'ЛАРН',
+  },
+  dogovor: {
+    title: 'Подготовка договора оказания услуг',
+    description: 'Составить проект договора оказания услуг, рассчитать смету и согласовать с заказчиком',
+    showOpo: false,
+    defaultTag: 'Договор',
+  },
+  consultation: {
+    title: 'Консультация эксперта по требованиям промышленной безопасности',
+    description: 'Анализ запроса заказчика и подготовка рекомендаций по требованиям 116-ФЗ и ФНП',
+    showOpo: false,
+    defaultTag: 'Консультация',
+  },
+  other: {
+    title: 'Задача по промышленной безопасности',
+    description: '',
+    showOpo: false,
+    defaultTag: 'ПБ',
+  },
+};
+
+export const TASK_WORKFLOW_STATUSES: TaskStatus[] = [
+  'new',
+  'in_progress',
+  'waiting',
+  'review',
+  'done',
+];
+
+export const TASK_STATUS_META: Record<
+  TaskStatus,
+  { label: string; dotClass: string; pillClass: string }
+> = {
+  new: {
+    label: 'Новая',
+    dotClass: 'bg-blue-500',
+    pillClass: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
+  },
+  in_progress: {
+    label: 'В работе',
+    dotClass: 'bg-sky-500',
+    pillClass: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+  },
+  waiting: {
+    label: 'Ожидание',
+    dotClass: 'bg-violet-500',
+    pillClass: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800',
+  },
+  review: {
+    label: 'На проверке',
+    dotClass: 'bg-amber-500',
+    pillClass: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+  },
+  done: {
+    label: 'Завершена',
+    dotClass: 'bg-emerald-500',
+    pillClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+  },
+  cancelled: {
+    label: 'Отменена',
+    dotClass: 'bg-rose-500',
+    pillClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
+  },
+};
+
+const STANDARD_OTHER_CHECKLIST: string[] = [
+  'Ожидание документов от заказчика',
+  'В работе',
+  'На согласовании',
+  'Подготовлен',
+  'Завершён: отчёт сдан / направлен / передан заказчику',
+];
+
 export const DEFAULT_CHECKLIST_TEMPLATES: Record<TaskType, string[]> = {
   expertiza_pb: [
     'Сбор и анализ технической и эксплуатационной документации',
     'Выезд эксперта на ОПО, визуальный и измерительный контроль (ВИК)',
-    'Неразрушающий контроль (УЗК, МК, ПВК)',
-    'Поверочные прочностные расчеты и оценка остаточного ресурса',
     'Составление и оформление заключения экспертизы ПБ',
     'Внутренний нормоконтроль и подписание ЭЦП эксперта',
     'Подготовка заявления и подача в территориальный орган Ростехнадзора',
     'Получение уведомления о внесении заключения в реестр РТН',
   ],
-  pmla: [
-    'Определение сценариев возможных аварий и зон действия поражающих факторов',
-    'Расчет количества сил и средств для локализации аварий',
-    'Разработка порядка оповещения и взаимодействия оперативных служб',
-    'Согласование проекта ПМЛА с профессиональным аварийно-спасательным формированием (ПАСФ)',
-    'Утверждение руководителем эксплуатирующей организации',
-    'Ввод в действие и передача на ОПО',
-  ],
-  audit_pb: [
-    'Аудит системы управления промышленной безопасностью (СУПБ)',
-    'Проверка наличия и сроков действия разрешительной документации',
-    'Проверка аттестации ИТР и рабочего персонала по правилам безопасности',
-    'Осмотр технического состояния оборудования и предохранительных устройств',
-    'Формирование отчета с перечнем выявленных нарушений и рекомендаций',
-    'Составление плана корректирующих мероприятий',
-  ],
-  declaration_pb: [
-    'Идентификация ОПО и сбор исходных данных по технологии',
-    'Анализ опасностей и оценка риска аварий на ОПО',
-    'Разработка расчетно-пояснительной записки и информационного листа',
-    'Оформление проекта Декларации ПБ по установленной форме',
-    'Проведение экспертизы промышленной безопасности Декларации',
-    'Направление в Федеральную службу по экологическому, технологическому и атомному надзору',
-  ],
-  passport_pb: [
-    'Сбор сведений об объекте и прилегающих территориях',
-    'Оценка показателей степени риска ЧС для персонала и населения',
-    'Разработка структурных разделов паспорта безопасности',
-    'Разработка ситуационных планов и схем эвакуации',
-    'Согласование с территориальными органами МЧС России',
-  ],
-  polozhenie_pk: [
-    'Анализ структуры предприятия и действующих локальных актов',
-    'Определение обязанностей и прав службы производственного контроля',
-    'Разработка регламента проведения внутренних проверок',
-    'Разработка формы отчетности в территориальный орган Ростехнадзора',
-    'Утверждение генеральным директором и введение в действие',
-  ],
-  plarn: [
-    'Определение максимально возможных объемов разливов нефти и нефтепродуктов',
-    'Моделирование динамики растекания нефтепродуктов',
-    'Определение состава собственных и привлекаемых сил спасателей',
-    'Разработка тактических планов ликвидации последствий разливов',
-    'Согласование в органах МЧС и Росприроднадзора',
-  ],
-  dogovor: [
-    'Получение реквизитов и ТЗ от заказчика',
-    'Расчет сметной стоимости и сроков выполнения работ',
-    'Составление проекта договора и приложений',
-    'Юридическое согласование',
-    'Подписание со стороны исполнителя и заказчика',
-    'Контроль внесения предоплаты',
-  ],
-  consultation: [
-    'Анализ запроса заказчика по требованиям Ростехнадзора',
-    'Подбор нормативно-правовых актов (ФНП, 116-ФЗ)',
-    'Проведение консультации / ВКС',
-    'Подготовка письменного ответа со ссылками на нормативы',
-  ],
-  other: [
-    'Постановка задачи и определение ответственных',
-    'Выполнение основных работ',
-    'Контроль качества результата',
-    'Финальное согласование и закрытие задачи',
-  ],
+  pmla: [...STANDARD_OTHER_CHECKLIST],
+  audit_pb: [...STANDARD_OTHER_CHECKLIST],
+  declaration_pb: [...STANDARD_OTHER_CHECKLIST],
+  passport_pb: [...STANDARD_OTHER_CHECKLIST],
+  polozhenie_pk: [...STANDARD_OTHER_CHECKLIST],
+  plarn: [...STANDARD_OTHER_CHECKLIST],
+  dogovor: [...STANDARD_OTHER_CHECKLIST],
+  consultation: [...STANDARD_OTHER_CHECKLIST],
+  other: [...STANDARD_OTHER_CHECKLIST],
 };
 
 export const EXPERTISE_LIFECYCLE_LABELS = {

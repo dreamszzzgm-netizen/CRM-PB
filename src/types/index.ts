@@ -175,7 +175,7 @@ export interface Organization {
 }
 
 export type TaskPriority = 'high' | 'medium' | 'low';
-export type TaskStatus = 'new' | 'in_progress' | 'review' | 'done' | 'cancelled';
+export type TaskStatus = 'new' | 'in_progress' | 'waiting' | 'review' | 'done' | 'cancelled';
 
 export type TaskType =
   | 'expertiza_pb'
@@ -233,6 +233,16 @@ export interface TaskHistoryItem {
   timestamp: string;
 }
 
+export interface TaskAttachment {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  dataUrl?: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -259,6 +269,7 @@ export interface Task {
   registryDate?: string;
   fileUrl?: string;
   fileName?: string;
+  attachments?: TaskAttachment[];
   predecessorId?: string;
   projectTemplateId?: string;
   updatedAt: string;

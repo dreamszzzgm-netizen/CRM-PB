@@ -47,6 +47,7 @@ export function exportTasksXLS(tasks: Task[], organizations: Organization[], use
     const statusMap: Record<string, string> = {
       new: 'Новая',
       in_progress: 'В работе',
+      waiting: 'Ожидание',
       review: 'На проверке',
       done: 'Завершена',
       cancelled: 'Отменена',

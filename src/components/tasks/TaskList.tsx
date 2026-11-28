@@ -1,9 +1,16 @@
 import React, { useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Task, TaskStatus } from '../../types';
-import { TASK_TYPE_LABELS, EXPERTISE_LIFECYCLE_LABELS } from '../../lib/checklist-templates';
+import {
+  TASK_TYPE_LABELS,
+  TASK_WORKFLOW_STATUSES,
+  TASK_STATUS_META,
+  EXPERTISE_LIFECYCLE_LABELS,
+} from '../../lib/checklist-templates';
 import { exportTaskPassportPDF } from '../../lib/export-pdf';
 import { getVisibleConfigItems } from '../../lib/ui-config';
+import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
+import { PearlButton } from '@/components/ui/pearl-button';
 import {
   CheckSquare,
   AlertTriangle,
@@ -13,6 +20,9 @@ import {
   Shield,
   Award,
   SlidersHorizontal,
+  Ban,
+  RotateCcw,
+  Clock,
 } from 'lucide-react';
 
 interface TaskListProps {
@@ -54,14 +64,14 @@ export const TaskList: React.FC<TaskListProps> = ({
           Все столбцы таблицы задач скрыты или отключены для текущей роли
         </div>
         {onOpenColumnsConfig && (
-          <button
-            type="button"
+          <PearlButton
+            variant="primary"
+            size="sm"
             onClick={onOpenColumnsConfig}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer"
+            icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Настроить столбцы</span>
-          </button>
+            Настроить столбцы
+          </PearlButton>
         )}
       </div>
     );
@@ -102,7 +112,7 @@ export const TaskList: React.FC<TaskListProps> = ({
               const totalSteps = task.checklist?.length || 0;
               const completedSteps = task.checklist?.filter((c) => c.isChecked).length || 0;
               const progress = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
-              const isOverdue = task.deadline && new Date(task.deadline) < new Date() && task.status !== 'done';
+              const urgency = getTaskDeadlineUrgency(task.deadline, task.status);
               const isExpertise = TASK_TYPE_LABELS[task.taskType]?.isExpertise;
 
               const renderCell = (colId: string) => {
@@ -209,14 +219,33 @@ export const TaskList: React.FC<TaskListProps> = ({
                       <td key={colId} className="py-3 px-4 whitespace-nowrap">
                         {task.deadline ? (
                           <div
-                            className={`text-xs font-semibold flex items-center gap-1 ${
-                              isOverdue
-                                ? 'text-rose-600 dark:text-rose-400 font-bold'
+                            title={urgency.tooltip || undefined}
+                            className={`text-xs font-semibold inline-flex items-center gap-1.5 ${
+                              urgency.state === 'overdue'
+                                ? 'px-2 py-0.5 rounded-md bg-rose-100/90 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 font-bold'
+                                : urgency.state === 'approaching'
+                                ? 'px-2 py-0.5 rounded-md bg-amber-100/90 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 border border-amber-300/70 dark:border-amber-700/60'
                                 : 'text-slate-700 dark:text-slate-300'
                             }`}
                           >
-                            {isOverdue && <AlertTriangle className="w-3 h-3 text-rose-600" />}
+                            {urgency.state === 'overdue' && (
+                              <AlertTriangle className="w-3 h-3 text-rose-600 dark:text-rose-400 shrink-0" />
+                            )}
+                            {urgency.state === 'approaching' && (
+                              <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                            )}
                             <span>{new Date(task.deadline).toLocaleDateString('ru-RU')}</span>
+                            {urgency.badgeText && (
+                              <span
+                                className={`text-[10px] font-bold px-1 rounded ${
+                                  urgency.state === 'overdue'
+                                    ? 'bg-rose-200/80 dark:bg-rose-800/70 text-rose-800 dark:text-rose-100'
+                                    : 'bg-amber-200/80 dark:bg-amber-800/70 text-amber-900 dark:text-amber-100'
+                                }`}
+                              >
+                                {urgency.badgeText}
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400">—</span>
@@ -226,53 +255,83 @@ export const TaskList: React.FC<TaskListProps> = ({
                   case 'status':
                     return (
                       <td key={colId} className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
-                        <select
-                          disabled={isReadOnly}
-                          value={task.status}
-                          onChange={(e) => handleStatusChange(task, e.target.value as TaskStatus, e)}
-                          className={`text-[11px] font-medium py-1 px-2 rounded-md border focus:outline-none ${
-                            task.status === 'done'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-                              : task.status === 'review'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
-                              : task.status === 'in_progress'
-                              ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
-                          }`}
-                        >
-                          <option value="new">Новая</option>
-                          <option value="in_progress">В работе</option>
-                          <option value="review">На проверке</option>
-                          <option value="done">Завершена</option>
-                          <option value="cancelled">Отменена</option>
-                        </select>
+                        {task.status === 'cancelled' ? (
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-[11px] font-medium py-1 px-2 rounded-md border ${TASK_STATUS_META.cancelled.pillClass}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${TASK_STATUS_META.cancelled.dotClass}`} />
+                            <span>Отменена</span>
+                          </span>
+                        ) : (
+                          <select
+                            disabled={isReadOnly}
+                            value={task.status}
+                            onChange={(e) => handleStatusChange(task, e.target.value as TaskStatus, e)}
+                            className={`text-[11px] font-medium py-1 px-2 rounded-md border focus:outline-none ${
+                              TASK_STATUS_META[task.status]?.pillClass ||
+                              'bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {TASK_WORKFLOW_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {TASK_STATUS_META[st].label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </td>
                     );
                   case 'actions':
                     return (
                       <td key={colId} className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex items-center justify-end gap-1.5">
                           <button
+                            type="button"
                             onClick={() => exportTaskPassportPDF(task, org)}
-                            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md"
                             title="Печать карточки задачи"
                           >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => onOpenTask(task.id)}
-                            className="p-1 text-slate-400 hover:text-blue-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
-                            title="Открыть задачу"
-                          >
-                            <ChevronRight className="w-3.5 h-3.5" />
+                            <Printer className="w-3.5 h-3.5 relative z-10" />
                           </button>
                           {!isReadOnly && (
                             <button
+                              type="button"
+                              onClick={() =>
+                                createOrUpdateTask({
+                                  ...task,
+                                  status: task.status === 'cancelled' ? 'new' : 'cancelled',
+                                })
+                              }
+                              className={`pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md ${
+                                task.status === 'cancelled'
+                                  ? 'text-blue-600 dark:text-blue-400'
+                                  : 'hover:text-amber-600'
+                              }`}
+                              title={task.status === 'cancelled' ? 'Восстановить задачу' : 'Отменить задачу'}
+                            >
+                              {task.status === 'cancelled' ? (
+                                <RotateCcw className="w-3.5 h-3.5 relative z-10" />
+                              ) : (
+                                <Ban className="w-3.5 h-3.5 relative z-10" />
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onOpenTask(task.id)}
+                            className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-blue-600"
+                            title="Открыть задачу"
+                          >
+                            <ChevronRight className="w-3.5 h-3.5 relative z-10" />
+                          </button>
+                          {!isReadOnly && (
+                            <button
+                              type="button"
                               onClick={() => onDeleteTask(task)}
-                              className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-rose-600"
                               title="Удалить"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3.5 h-3.5 relative z-10" />
                             </button>
                           )}
                         </div>
@@ -283,11 +342,18 @@ export const TaskList: React.FC<TaskListProps> = ({
                 }
               };
 
+              const rowUrgencyClass =
+                urgency.state === 'overdue'
+                  ? 'bg-rose-50/35 dark:bg-rose-950/15 hover:bg-rose-50/70 dark:hover:bg-rose-950/25 shadow-[inset_3px_0_0_0_#f43f5e]'
+                  : urgency.state === 'approaching'
+                  ? 'bg-amber-50/45 dark:bg-amber-950/15 hover:bg-amber-50/80 dark:hover:bg-amber-950/25 shadow-[inset_3px_0_0_0_#f59e0b]'
+                  : 'hover:bg-blue-50/30 dark:hover:bg-slate-800/50';
+
               return (
                 <tr
                   key={task.id}
                   onClick={() => onOpenTask(task.id)}
-                  className="hover:bg-blue-50/30 dark:hover:bg-slate-800/50 transition-colors cursor-pointer group"
+                  className={`transition-colors cursor-pointer group ${rowUrgencyClass}`}
                 >
                   {visibleColumns.map((col) => renderCell(col.id))}
                 </tr>

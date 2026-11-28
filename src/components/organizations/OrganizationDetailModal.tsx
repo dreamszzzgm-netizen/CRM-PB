@@ -4,6 +4,7 @@ import { HazardObject, DocumentItem, Expertise, HazardClass, ExpertiseType, LEGA
 import { exportOrganizationPassportPDF } from '../../lib/export-pdf';
 import { SmartImportModal } from '../expertises/SmartImportModal';
 import { ZepbRegistrySection } from '../expertises/ZepbRegistrySection';
+import { PearlButton } from '../ui/pearl-button';
 import {
   Building2,
   X,
@@ -491,28 +492,32 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <PearlButton
+              variant="secondary"
+              size="xs"
               onClick={handleExportPassport}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold transition-colors"
+              icon={<Printer className="w-3.5 h-3.5" />}
               title="Печать официального паспорта организации"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Паспорт ПБ</span>
-            </button>
+              Паспорт ПБ
+            </PearlButton>
             {!isReadOnly && !org.archived && (
-              <button
+              <PearlButton
+                variant="primary"
+                size="xs"
                 onClick={onEditOrg}
-                className="flex items-center gap-1 px-3 py-1.5 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-xl text-xs font-semibold transition-colors"
+                icon={<Edit2 className="w-3.5 h-3.5" />}
               >
-                <Edit2 className="w-3.5 h-3.5" />
-                <span>Редактировать</span>
-              </button>
+                Редактировать
+              </PearlButton>
             )}
             <button
+              type="button"
               onClick={onClose}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ml-1"
+              className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg ml-1"
+              aria-label="Закрыть"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4 relative z-10" />
             </button>
           </div>
         </div>
@@ -527,13 +532,15 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
               </span>
             </div>
             {!isReadOnly && (
-              <button
+              <PearlButton
+                variant="amber"
+                size="xs"
                 onClick={() => setOrgArchived(org.id, false)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-semibold transition-colors shrink-0"
+                icon={<ArchiveRestore className="w-3.5 h-3.5" />}
+                className="shrink-0"
               >
-                <ArchiveRestore className="w-3.5 h-3.5" />
-                <span>Восстановить</span>
-              </button>
+                Восстановить
+              </PearlButton>
             )}
           </div>
         )}
@@ -834,18 +841,18 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                     Контактные лица
                   </h4>
                   {canEditContacts && !isContactFormOpen && (
-                    <button
-                      type="button"
+                    <PearlButton
+                      variant="primary"
+                      size="xs"
                       onClick={() => {
                         setIsContactFormOpen(true);
                         setEditingContactId(null);
                         resetContactFields();
                       }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors"
+                      icon={<Plus className="w-3.5 h-3.5" />}
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Добавить контактное лицо</span>
-                    </button>
+                      Добавить контактное лицо
+                    </PearlButton>
                   )}
                 </div>
 
@@ -928,23 +935,24 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                     </div>
 
                     <div className="flex justify-end gap-2 pt-1">
-                      <button
-                        type="button"
+                      <PearlButton
+                        variant="secondary"
+                        size="xs"
                         onClick={() => {
                           setIsContactFormOpen(false);
                           setEditingContactId(null);
                           resetContactFields();
                         }}
-                        className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
                       >
                         Отмена
-                      </button>
-                      <button
+                      </PearlButton>
+                      <PearlButton
                         type="submit"
-                        className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+                        variant="primary"
+                        size="xs"
                       >
                         Сохранить контакт
-                      </button>
+                      </PearlButton>
                     </div>
                   </form>
                 )}
@@ -986,22 +994,22 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                           </div>
                         </div>
                         {canEditContacts && (
-                          <div className="flex items-center gap-1 shrink-0">
+                          <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
                               onClick={() => handleEditContact(contact)}
-                              className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-blue-600"
                               title="Редактировать контакт"
                             >
-                              <Edit2 className="w-4 h-4" />
+                              <Edit2 className="w-3.5 h-3.5 relative z-10" />
                             </button>
                             <button
                               type="button"
                               onClick={() => deleteOrgContact(contact.id)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-rose-600"
                               title="Удалить контакт (данные останутся в архиве)"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-3.5 h-3.5 relative z-10" />
                             </button>
                           </div>
                         )}
@@ -1058,21 +1066,25 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   <span className="font-semibold">Быстрые операции:</span> Сформируйте паспорт ПБ или поставьте экспертную задачу для {org.name}
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
+                  <PearlButton
+                    variant="primary"
+                    size="sm"
                     onClick={() => {
                       onClose();
                       setIsNewTaskOpen(true);
                     }}
-                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors"
+                    icon={<Plus className="w-3.5 h-3.5" />}
                   >
-                    + Поставить задачу
-                  </button>
-                  <button
+                    Поставить задачу
+                  </PearlButton>
+                  <PearlButton
+                    variant="secondary"
+                    size="sm"
                     onClick={handleExportPassport}
-                    className="px-3.5 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-semibold transition-colors"
+                    icon={<Printer className="w-3.5 h-3.5" />}
                   >
                     Печать / PDF Паспорт
-                  </button>
+                  </PearlButton>
                 </div>
               </div>
             </div>
@@ -1091,7 +1103,9 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   </p>
                 </div>
                 {!isReadOnly && !isAddingOpo && (
-                  <button
+                  <PearlButton
+                    variant="primary"
+                    size="xs"
                     onClick={() => {
                       setIsAddingOpo(true);
                       setEditingOpoId(null);
@@ -1099,11 +1113,10 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       setOpoAddress('');
                       setOpoRegNumber('');
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors"
+                    icon={<Plus className="w-3.5 h-3.5" />}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Добавить ОПО</span>
-                  </button>
+                    Добавить ОПО
+                  </PearlButton>
                 )}
               </div>
 
@@ -1173,19 +1186,20 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                     </div>
                   </div>
                   <div className="flex justify-end gap-2 pt-2">
-                    <button
-                      type="button"
+                    <PearlButton
+                      variant="secondary"
+                      size="xs"
                       onClick={() => setIsAddingOpo(false)}
-                      className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
                     >
                       Отмена
-                    </button>
-                    <button
+                    </PearlButton>
+                    <PearlButton
                       type="submit"
-                      className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+                      variant="primary"
+                      size="xs"
                     >
                       Сохранить ОПО
-                    </button>
+                    </PearlButton>
                   </div>
                 </form>
               )}
@@ -1231,8 +1245,9 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       </div>
 
                       {!isReadOnly && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           <button
+                            type="button"
                             onClick={() => {
                               setEditingOpoId(opo.id);
                               setOpoName(opo.name);
@@ -1241,17 +1256,18 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                               setOpoHazardClass(opo.hazardClass);
                               setIsAddingOpo(true);
                             }}
-                            className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-blue-600"
                             title="Редактировать"
                           >
-                            <Edit2 className="w-4 h-4" />
+                            <Edit2 className="w-3.5 h-3.5 relative z-10" />
                           </button>
                           <button
+                            type="button"
                             onClick={() => deleteOpo(opo.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                            className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-rose-600"
                             title="Удалить"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5 relative z-10" />
                           </button>
                         </div>
                       )}
@@ -1275,7 +1291,9 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   </p>
                 </div>
                 {!isReadOnly && !isAddingExp && (
-                  <button
+                  <PearlButton
+                    variant="primary"
+                    size="xs"
                     onClick={() => {
                       setIsAddingExp(true);
                       setExpName('');
@@ -1283,11 +1301,10 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       setExpRegNumber('');
                       resetExpFileFields();
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors"
+                    icon={<Plus className="w-3.5 h-3.5" />}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Добавить / Импорт ЭПБ</span>
-                  </button>
+                    Добавить / Импорт ЭПБ
+                  </PearlButton>
                 )}
               </div>
 
@@ -1300,9 +1317,10 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   <button
                     type="button"
                     onClick={() => setExpUploadError('')}
-                    className="p-0.5 hover:bg-rose-100 dark:hover:bg-rose-900 rounded"
+                    className="pearl-btn pearl-btn-secondary h-6 w-6 p-0 rounded-md"
+                    aria-label="Скрыть ошибку"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3.5 h-3.5 relative z-10" />
                   </button>
                 </div>
               )}
@@ -1403,10 +1421,10 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       <button
                         type="button"
                         onClick={resetExpFileFields}
-                        className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                        className="pearl-btn pearl-btn-secondary h-6 w-6 p-0 rounded-md hover:text-rose-600"
                         title="Убрать файл"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-3.5 h-3.5 relative z-10" />
                       </button>
                     </div>
                   )}
@@ -1511,22 +1529,23 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   </div>
 
                   <div className="flex justify-end gap-2 pt-2">
-                    <button
-                      type="button"
+                    <PearlButton
+                      variant="secondary"
+                      size="xs"
                       onClick={() => {
                         setIsAddingExp(false);
                         resetExpFileFields();
                       }}
-                      className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
                     >
                       Отмена
-                    </button>
-                    <button
+                    </PearlButton>
+                    <PearlButton
                       type="submit"
-                      className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+                      variant="primary"
+                      size="xs"
                     >
                       Сохранить ЭПБ
-                    </button>
+                    </PearlButton>
                   </div>
                 </form>
               )}
@@ -1590,7 +1609,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           {exp.fileDataUrl && isExpPng && (
                             <button
                               type="button"
@@ -1601,32 +1620,32 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                                   fileDataUrl: exp.fileDataUrl!,
                                 })
                               }
-                              className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-blue-600"
                               title="Просмотр PNG"
                             >
-                              <Eye className="w-4 h-4" />
+                              <Eye className="w-3.5 h-3.5 relative z-10" />
                             </button>
                           )}
                           {exp.fileDataUrl && (
                             <a
                               href={exp.fileDataUrl}
                               download={exp.fileName || `${exp.name}`}
-                              className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-emerald-600"
                               title="Скачать файл ЭПБ"
                             >
-                              <Download className="w-4 h-4" />
+                              <Download className="w-3.5 h-3.5 relative z-10" />
                             </a>
                           )}
                           {!isReadOnly && (
                             <label
-                              className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-blue-600 cursor-pointer"
                               title={
                                 exp.fileName
                                   ? 'Заменить файл (PNG, PDF, DOC, DOCX)'
                                   : 'Импортировать файл (PNG, PDF, DOC, DOCX)'
                               }
                             >
-                              <Upload className="w-4 h-4" />
+                              <Upload className="w-3.5 h-3.5 relative z-10" />
                               <input
                                 type="file"
                                 accept={ACCEPT_EXP_FILES}
@@ -1641,11 +1660,12 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                           )}
                           {!isReadOnly && (
                             <button
+                              type="button"
                               onClick={() => deleteExp(exp.id)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-rose-600"
                               title="Удалить"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-3.5 h-3.5 relative z-10" />
                             </button>
                           )}
                         </div>
@@ -1707,25 +1727,26 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   </div>
                   <div className="flex items-center gap-2">
                     {docGroups.length > 1 && (
-                      <button
-                        type="button"
+                      <PearlButton
+                        variant="secondary"
+                        size="xs"
                         onClick={toggleAllDocGroups}
-                        className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-medium transition-colors"
                       >
                         {allExpanded ? 'Свернуть все' : 'Развернуть все'}
-                      </button>
+                      </PearlButton>
                     )}
                     {!isReadOnly && !isAddingDoc && (
-                      <button
+                      <PearlButton
+                        variant="primary"
+                        size="xs"
                         onClick={() => {
                           resetDocFormFields('');
                           setIsAddingDoc(true);
                         }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors"
+                        icon={<FilePlus className="w-3.5 h-3.5" />}
                       >
-                        <FilePlus className="w-3.5 h-3.5" />
-                        <span>Импорт / Прикрепить</span>
-                      </button>
+                        Импорт / Прикрепить
+                      </PearlButton>
                     )}
                   </div>
                 </div>
@@ -1895,22 +1916,23 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                     </div>
 
                     <div className="flex justify-end gap-2 pt-2">
-                      <button
-                        type="button"
+                      <PearlButton
+                        variant="secondary"
+                        size="xs"
                         onClick={() => {
                           setIsAddingDoc(false);
                           resetDocFormFields();
                         }}
-                        className="px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg"
                       >
                         Отмена
-                      </button>
-                      <button
+                      </PearlButton>
+                      <PearlButton
                         type="submit"
-                        className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg"
+                        variant="primary"
+                        size="xs"
                       >
                         Сохранить документ
-                      </button>
+                      </PearlButton>
                     </div>
                   </form>
                 )}
@@ -1994,10 +2016,10 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                                     resetDocFormFields(type);
                                     setIsAddingDoc(true);
                                   }}
-                                  className="p-1 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-md hover:bg-white dark:hover:bg-slate-800 transition-colors"
+                                  className="pearl-btn pearl-btn-secondary h-6 w-6 p-0 rounded-md hover:text-blue-600"
                                   title={`Импортировать документ типа «${type}»`}
                                 >
-                                  <Plus className="w-3.5 h-3.5" />
+                                  <Plus className="w-3.5 h-3.5 relative z-10" />
                                 </button>
                               )}
                             </div>
@@ -2070,7 +2092,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                                       </div>
                                     </div>
 
-                                    <div className="flex items-center gap-1 shrink-0">
+                                    <div className="flex items-center gap-1.5 shrink-0">
                                       {doc.fileDataUrl && isPng && (
                                         <button
                                           type="button"
@@ -2081,29 +2103,30 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                                               fileDataUrl: doc.fileDataUrl!,
                                             })
                                           }
-                                          className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                                          className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-blue-600"
                                           title="Просмотр PNG"
                                         >
-                                          <Eye className="w-4 h-4" />
+                                          <Eye className="w-3.5 h-3.5 relative z-10" />
                                         </button>
                                       )}
                                       {doc.fileDataUrl && (
                                         <a
                                           href={doc.fileDataUrl}
                                           download={doc.fileName}
-                                          className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                                          className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-emerald-600"
                                           title="Скачать файл"
                                         >
-                                          <Download className="w-4 h-4" />
+                                          <Download className="w-3.5 h-3.5 relative z-10" />
                                         </a>
                                       )}
                                       {!isReadOnly && (
                                         <button
+                                          type="button"
                                           onClick={() => deleteDoc(doc.id)}
-                                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                                          className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-rose-600"
                                           title="Удалить"
                                         >
-                                          <Trash2 className="w-4 h-4" />
+                                          <Trash2 className="w-3.5 h-3.5 relative z-10" />
                                         </button>
                                       )}
                                     </div>
@@ -2134,16 +2157,17 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   </p>
                 </div>
                 {!isReadOnly && (
-                  <button
+                  <PearlButton
+                    variant="primary"
+                    size="xs"
                     onClick={() => {
                       onClose();
                       setIsNewTaskOpen(true);
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors"
+                    icon={<Plus className="w-3.5 h-3.5" />}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Поставить задачу</span>
-                  </button>
+                    Поставить задачу
+                  </PearlButton>
                 )}
               </div>
 
@@ -2179,9 +2203,9 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                           )}
                         </div>
                       </div>
-                      <button className="px-3 py-1 bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 rounded-lg">
+                      <PearlButton variant="secondary" size="xs">
                         Открыть задачу →
-                      </button>
+                      </PearlButton>
                     </div>
                   ))}
                 </div>
@@ -2193,12 +2217,13 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
 
         {/* Footer */}
         <div className="px-6 py-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end">
-          <button
+          <PearlButton
+            variant="secondary"
+            size="md"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
           >
             Закрыть
-          </button>
+          </PearlButton>
         </div>
 
       </div>
@@ -2224,17 +2249,18 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                 <a
                   href={previewFile.fileDataUrl}
                   download={previewFile.fileName}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium flex items-center gap-1.5"
+                  className="pearl-btn pearl-btn-primary h-7 px-2.5 text-[11px] gap-1.5 rounded-lg"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Скачать</span>
+                  <Download className="w-3.5 h-3.5 relative z-10" />
+                  <span className="relative z-10">Скачать</span>
                 </a>
                 <button
                   type="button"
                   onClick={() => setPreviewFile(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg"
+                  aria-label="Закрыть предпросмотр"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4 relative z-10" />
                 </button>
               </div>
             </div>

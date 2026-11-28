@@ -8,6 +8,7 @@ import {
 } from '../../lib/storage';
 import { NomenclatureCounters } from '../../types';
 import { SectionColumnsManager } from './SectionColumnsManager';
+import { PearlButton } from '../ui/pearl-button';
 import {
   Settings,
   Hash,
@@ -132,33 +133,29 @@ export const SettingsView: React.FC = () => {
             { id: 'audit', label: 'Журнал аудита действий' },
             { id: 'database', label: 'Управление базой данных' },
           ].map((tab) => (
-            <button
+            <PearlButton
               key={tab.id}
-              type="button"
+              variant={activeSettingsTab === tab.id ? 'primary' : 'secondary'}
+              size="sm"
               onClick={() => {
                 setActiveSettingsTab(tab.id as any);
                 if (tab.id === 'audit') setAuditLogs(getAuditLogs());
               }}
-              className={`px-3.5 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                activeSettingsTab === tab.id
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
-              }`}
             >
               {tab.label}
-            </button>
+            </PearlButton>
           ))}
         </div>
 
         {activeSettingsTab === 'sections' && !isReadOnly && (
-          <button
-            type="button"
+          <PearlButton
+            variant="secondary"
+            size="sm"
             onClick={resetUiConfig}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
+            icon={<RotateCcw className="w-3.5 h-3.5" />}
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Сбросить всю конфигурацию</span>
-          </button>
+            Сбросить всю конфигурацию
+          </PearlButton>
         )}
       </div>
 
@@ -297,13 +294,14 @@ export const SettingsView: React.FC = () => {
 
           {!isReadOnly && (
             <div className="flex justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
-              <button
+              <PearlButton
                 type="submit"
-                className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors shadow-xs"
+                variant="primary"
+                size="sm"
+                icon={<Save className="w-3.5 h-3.5" />}
               >
-                <Save className="w-3.5 h-3.5" />
-                <span>Сохранить настройки нумерации</span>
-              </button>
+                Сохранить настройки нумерации
+              </PearlButton>
             </div>
           )}
         </form>
@@ -441,13 +439,14 @@ export const SettingsView: React.FC = () => {
               <p className="text-xs text-slate-400">
                 Сохраните файл базы данных на локальный компьютер для архивации или переноса.
               </p>
-              <button
+              <PearlButton
+                variant="emerald"
+                size="sm"
                 onClick={handleBackupExport}
-                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+                icon={<Download className="w-3.5 h-3.5" />}
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Скачать JSON бэкап</span>
-              </button>
+                Скачать JSON бэкап
+              </PearlButton>
             </div>
 
             {/* Import backup */}
@@ -459,9 +458,9 @@ export const SettingsView: React.FC = () => {
               <p className="text-xs text-slate-400">
                 Загрузите ранее сохранённый файл бэкапа для восстановления всех таблиц.
               </p>
-              <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer">
-                <Upload className="w-3.5 h-3.5" />
-                <span>Выбрать JSON файл</span>
+              <label className="pearl-btn pearl-btn-primary h-8 px-3 text-xs gap-1.5 rounded-lg cursor-pointer">
+                <Upload className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">Выбрать JSON файл</span>
                 <input
                   type="file"
                   accept=".json"
@@ -482,17 +481,18 @@ export const SettingsView: React.FC = () => {
             <p className="text-xs text-rose-700/80 dark:text-rose-400">
               Заполнит базу демонстрационными промышленными предприятиями (НефтеХимПром, СтальПром, СибТрансГаз), ОПО I–IV классов, заключениями экспертиз и задачами по регламенту Ростехнадзора.
             </p>
-            <button
+            <PearlButton
+              variant="danger"
+              size="sm"
               onClick={() => {
                 if (window.confirm('Сбросить базу данных к демонстрационному набору?')) {
                   resetData();
                 }
               }}
-              className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Восстановить демо-данные</span>
-            </button>
+              Восстановить демо-данные
+            </PearlButton>
           </div>
 
         </div>
