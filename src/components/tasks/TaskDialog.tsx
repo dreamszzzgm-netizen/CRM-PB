@@ -661,10 +661,11 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
                   Общий статус задачи
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
                   {[
                     { id: 'new', label: 'Новая', color: 'border-slate-300 text-slate-700' },
                     { id: 'in_progress', label: 'В работе', color: 'border-blue-500 text-blue-700 bg-blue-50' },
+                    { id: 'waiting', label: 'Ожидание', color: 'border-violet-500 text-violet-700 bg-violet-50' },
                     { id: 'review', label: 'На проверке', color: 'border-amber-500 text-amber-700 bg-amber-50' },
                     { id: 'done', label: 'Завершена', color: 'border-emerald-500 text-emerald-700 bg-emerald-50' },
                     { id: 'cancelled', label: 'Отменена', color: 'border-rose-300 text-rose-700' },

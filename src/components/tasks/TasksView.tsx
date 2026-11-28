@@ -7,6 +7,8 @@ import { exportTasksCSV } from '../../lib/export-csv';
 import { TaskList } from './TaskList';
 import { TaskKanban } from './TaskKanban';
 import { TaskDialog } from './TaskDialog';
+import { TasksAnalyticsDashboard } from './TasksAnalyticsDashboard';
+import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
 import { ProjectTemplateModal } from './ProjectTemplateModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
@@ -44,6 +46,7 @@ export const TasksView: React.FC = () => {
   const [assigneeFilter, setAssigneeFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [deadlineFilter, setDeadlineFilter] = useState<'all' | 'overdue' | 'soon48h'>('all');
 
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
@@ -77,9 +80,15 @@ export const TasksView: React.FC = () => {
       if (priorityFilter !== 'all' && task.priority !== priorityFilter) return false;
       if (statusFilter !== 'all' && task.status !== statusFilter) return false;
 
+      if (deadlineFilter !== 'all') {
+        const urgency = getTaskDeadlineUrgency(task.deadline, task.status);
+        if (deadlineFilter === 'overdue' && urgency.state !== 'overdue') return false;
+        if (deadlineFilter === 'soon48h' && urgency.state !== 'approaching') return false;
+      }
+
       return true;
     });
-  }, [tasks, organizations, globalSearch, localSearch, typeFilter, orgFilter, assigneeFilter, priorityFilter, statusFilter]);
+  }, [tasks, organizations, globalSearch, localSearch, typeFilter, orgFilter, assigneeFilter, priorityFilter, statusFilter, deadlineFilter]);
 
   const handleExportXLS = () => {
     exportTasksXLS(tasks, organizations, users);
@@ -320,6 +329,7 @@ export const TasksView: React.FC = () => {
               <option value="all">Все статусы</option>
               <option value="new">Новая</option>
               <option value="in_progress">В работе</option>
+              <option value="waiting">Ожидание</option>
               <option value="review">На проверке</option>
               <option value="done">Завершена</option>
               <option value="cancelled">Отменена</option>
@@ -329,6 +339,19 @@ export const TasksView: React.FC = () => {
         </div>
 
       </div>
+
+      {/* Analytics Dashboard (charts filter the task list) */}
+      <TasksAnalyticsDashboard
+        tasks={tasks}
+        activeStatusFilter={statusFilter}
+        activeDeadlineFilter={deadlineFilter}
+        onToggleStatusFilter={(status) =>
+          setStatusFilter((prev) => (prev === status ? 'all' : status))
+        }
+        onToggleDeadlineFilter={(filter) =>
+          setDeadlineFilter((prev) => (prev === filter ? 'all' : filter))
+        }
+      />
 
       {/* Main Content: Kanban or List */}
       {viewMode === 'kanban' ? (
