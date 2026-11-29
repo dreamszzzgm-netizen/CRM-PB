@@ -212,6 +212,8 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
       name: name.trim(),
       orgType,
       inn: inn.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
       kpp: isIp ? '' : kpp.trim(),
       ogrn: isIp || isBranch ? '' : ogrn.trim(),
       ogrnip: isIp ? ogrnip.trim() : '',
@@ -244,7 +246,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
     'text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 pt-1';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
 
         {/* Header */}

@@ -1092,7 +1092,7 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                       )}
                     </button>
                   </td>
-                  {visibleColumns.map((col) => renderCell(col.id))}
+                  {effectiveColumns.map((col) => renderCell(col.id))}
                 </tr>
 
                 {isExpanded && (
@@ -1900,6 +1900,10 @@ export const OrganizationsView: React.FC = () => {
   const handleStartEdit = (org: Organization, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setOpenMenuOrgId(null);
+    // Диалог редактирования и карточка обе z-50, и карточка позже в DOM — она
+    // перекрывает форму. Закрываем карточку, а диалогу поднимаем z-уровень,
+    // чтобы форма была видна в любом потоке
+    setSelectedOrgId(null);
     setOrgToEdit(org);
     setIsEditDialogOpen(true);
   };

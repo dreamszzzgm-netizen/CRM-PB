@@ -41,6 +41,16 @@ import {
   Sparkles,
 } from 'lucide-react';
 
+// Локализация статусов задач для вкладки «Задачи» (те же метки, что в канбане/поиске)
+const TASK_STATUS_LABELS: Record<string, string> = {
+  new: 'Новая',
+  in_progress: 'В работе',
+  waiting: 'Ожидание',
+  review: 'На проверке',
+  done: 'Выполнена',
+  cancelled: 'Отменена',
+};
+
 const DOC_TYPE_SUGGESTIONS = [
   'Лицензия Ростехнадзора на эксплуатацию ОПО',
   'Свидетельство о регистрации ОПО',
@@ -2362,7 +2372,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                           {t.title}
                         </div>
                         <div className="text-xs text-slate-500 flex items-center gap-3 mt-1">
-                          <span className="capitalize font-semibold">{t.status}</span>
+                          <span className="font-semibold">{TASK_STATUS_LABELS[t.status] || t.status}</span>
                           <span>•</span>
                           <span>Дедлайн: {t.deadline ? new Date(t.deadline).toLocaleDateString('ru-RU') : '—'}</span>
                           {t.expertiseNumber && (
