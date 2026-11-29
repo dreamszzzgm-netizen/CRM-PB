@@ -1,0 +1,453 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useApp } from '../../context/AppContext';
+import { Expertise, ExpertiseParticipant, HazardObject, Organization, Task } from '../../types';
+import { logAudit } from '../../lib/storage';
+import {
+  REGISTRY_APPLICATION_FIELDS,
+  buildRegistryApplicationTemplate,
+  buildRegistryApplicationValues,
+  getMissingRegistryApplicationFields,
+  registryApplicationFileName,
+} from '../../lib/registry-application';
+import { generateDocxBlob, triggerBlobDownload } from '../../lib/docx-engine';
+import { PearlButton } from '../ui/pearl-button';
+import { AlertCircle, Check, Download, FileText, X } from 'lucide-react';
+
+interface Props {
+  task: Task;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+interface Draft {
+  org: Partial<Organization>;
+  exp: Partial<Expertise>;
+  opo: Partial<HazardObject>;
+  participants: ExpertiseParticipant[];
+  opoId: string;
+}
+
+const NEW_OPO = '__new__';
+
+const isoDate = (value?: string) => (value ? value.split('T')[0] : '');
+
+export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClose }) => {
+  const {
+    organizations,
+    expertises,
+    hazardObjects,
+    nomenclatureItems,
+    currentUser,
+    createOrUpdateOrg,
+    createOrUpdateOpo,
+    createOrUpdateExp,
+    createOrUpdateTask,
+    addToast,
+  } = useApp();
+
+  const organization = organizations.find((o) => o.id === task.organizationId);
+  const linkedExpertiseId = task.expertiseId;
+  const expertise = expertises.find((e) => e.id === linkedExpertiseId);
+  const orgOpos = hazardObjects.filter((o) => o.organizationId === task.organizationId);
+  const nomenclature = nomenclatureItems.find((n) => n.id === task.nomenclatureId);
+
+  const [draft, setDraft] = useState<Draft>({
+    org: {},
+    exp: {},
+    opo: {},
+    participants: [],
+    opoId: '',
+  });
+  const [checked, setChecked] = useState(false);
+  const [generating, setGenerating] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const opoId = task.opoLinks?.[0]?.opoId || orgOpos[0]?.id || NEW_OPO;
+    setDraft({
+      org: {
+        name: organization?.name || '',
+        shortName: organization?.shortName || '',
+        inn: organization?.inn || '',
+        director: organization?.director || '',
+        phone: organization?.phone || '',
+        responsiblePhone: organization?.responsiblePhone || '',
+        email: organization?.email || '',
+        additionalEmail: organization?.additionalEmail || '',
+        legalAddress: organization?.legalAddress || organization?.address || '',
+      },
+      exp: {
+        name: expertise?.name || task.title,
+        conclusionNumber: expertise?.conclusionNumber || task.expertiseNumber || '',
+        date: isoDate(expertise?.date || task.expertiseDate) || isoDate(new Date().toISOString()),
+        endDate: isoDate(expertise?.endDate) || '',
+        verdict: expertise?.verdict || '',
+        expertiseObject: expertise?.expertiseObject || '',
+        objectPurpose: expertise?.objectPurpose || '',
+        expertOrgInn: expertise?.expertOrgInn || '',
+        regionalOffice: expertise?.regionalOffice || '',
+        attachedDocuments: expertise?.attachedDocuments || '',
+      },
+      opo: (() => {
+        const opo = hazardObjects.find((o) => o.id === opoId);
+        return {
+          name: opo?.name || task.opoLinks?.[0]?.opoName || '',
+          regNumber: opo?.regNumber || '',
+          factoryNumber: opo?.factoryNumber || '',
+        };
+      })(),
+      participants: expertise?.participants?.length
+        ? expertise.participants
+        : currentUser.fullName
+          ? [{ id: `part-${Date.now()}`, fullName: currentUser.fullName, role: 'Эксперт' }]
+          : [],
+      opoId: opoId || NEW_OPO,
+    });
+    setChecked(false);
+  }, [isOpen, task.id, linkedExpertiseId, organization?.id, expertise?.id, currentUser.fullName]);
+
+  const mergedExpertise = useMemo(
+    () =>
+      expertise
+        ? {
+            ...expertise,
+            ...draft.exp,
+            participants: draft.participants,
+          }
+        : undefined,
+    [expertise, draft.exp, draft.participants]
+  );
+
+  const mergedOrganization = useMemo(
+    () => (organization ? { ...organization, ...draft.org } : undefined),
+    [organization, draft.org]
+  );
+
+  const mergedOpo = useMemo(() => {
+    const base = hazardObjects.find((o) => o.id === draft.opoId);
+    return {
+      id: base?.id,
+      organizationId: task.organizationId,
+      name: draft.opo.name || '',
+      regNumber: draft.opo.regNumber || '',
+      factoryNumber: draft.opo.factoryNumber || '',
+      hazardClass: base?.hazardClass || 'III',
+    } as Partial<import('../../types').HazardObject> & { organizationId: string; name: string };
+  }, [draft.opoId, draft.opo, hazardObjects, task.organizationId]);
+
+  const values = useMemo(
+    () =>
+      buildRegistryApplicationValues({
+        task,
+        expertise: mergedExpertise,
+        organization: mergedOrganization,
+        opo: draft.opoId === NEW_OPO && !draft.opo.name ? undefined : (mergedOpo as any),
+        participants: draft.participants,
+        nomenclature,
+      }),
+    [task, mergedExpertise, mergedOrganization, mergedOpo, draft.opoId, draft.opo.name, draft.participants, nomenclature]
+  );
+
+  const missing = useMemo(() => getMissingRegistryApplicationFields(values), [values]);
+  const missingKeys = useMemo(() => new Set(missing.map((f) => f.key)), [missing]);
+
+  if (!isOpen) return null;
+
+  const setOrgField = (key: keyof Organization, value: string) =>
+    setDraft((d) => ({ ...d, org: { ...d.org, [key]: value } }));
+
+  const setExpField = (key: keyof Expertise, value: string) =>
+    setDraft((d) => ({ ...d, exp: { ...d.exp, [key]: value } }));
+
+  const setOpoField = (key: keyof HazardObject, value: string) =>
+    setDraft((d) => ({ ...d, opo: { ...d.opo, [key]: value } }));
+
+  const setParticipantField = (index: number, key: 'certificateType' | 'certificateNumber', value: string) =>
+    setDraft((d) => ({
+      ...d,
+      participants: d.participants.map((p, i) => (i === index ? { ...p, [key]: value } : p)),
+    }));
+
+  const handleCreateExpertise = () => {
+    const expires = new Date();
+    expires.setFullYear(expires.getFullYear() + 5);
+    const created = createOrUpdateExp({
+      organizationId: task.organizationId,
+      name: task.title || 'Экспертиза ПБ',
+      type: 'ТУ',
+      date: new Date().toISOString().split('T')[0],
+      term: 5,
+      endDate: expires.toISOString().split('T')[0],
+      expertName: currentUser.fullName,
+      status: 'in_progress',
+      participants: [
+        { id: `part-${Date.now()}`, fullName: currentUser.fullName, role: 'Эксперт' },
+      ],
+    });
+    createOrUpdateTask({ ...task, expertiseId: created.id });
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'linked_expertise_to_task',
+      entityType: 'task',
+      entityId: task.id,
+      details: `К задаче «${task.title}» привязана карточка экспертизы «${created.name}»`,
+    });
+    addToast({ type: 'success', title: 'Карточка экспертизы создана', message: created.name });
+  };
+
+  const handleSave = () => {
+    if (!mergedOrganization) {
+      addToast({ type: 'error', title: 'Нет организации', message: 'Задача должна быть привязана к организации' });
+      return;
+    }
+
+    createOrUpdateOrg(mergedOrganization);
+
+    if (draft.opo.name || draft.opo.regNumber || draft.opo.factoryNumber) {
+      const savedOpo = createOrUpdateOpo(mergedOpo as any);
+      if (!task.opoLinks?.some((l) => l.opoId === savedOpo.id)) {
+        createOrUpdateTask({
+          ...task,
+          opoLinks: [{ id: `lnk-${Date.now()}`, taskId: task.id, opoId: savedOpo.id }],
+        });
+      }
+    }
+
+    if (mergedExpertise) {
+      createOrUpdateExp(mergedExpertise);
+      if (!task.expertiseId) createOrUpdateTask({ ...task, expertiseId: mergedExpertise.id });
+    }
+
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'updated_registry_application',
+      entityType: 'task',
+      entityId: task.id,
+      details: `Обновлены данные заявления для реестра экспертиз; незаполненных полей: ${missing.length}`,
+    });
+    setChecked(true);
+    addToast({
+      type: missing.length ? 'info' : 'success',
+      title: 'Данные сохранены',
+      message: missing.length ? `Осталось заполнить полей: ${missing.length}` : 'Все поля заявления заполнены',
+    });
+  };
+
+  const handleDownload = async () => {
+    if (missing.length > 0) return;
+    setGenerating(true);
+    try {
+      const blob = await generateDocxBlob(buildRegistryApplicationTemplate(), values);
+      const fileName = registryApplicationFileName(values.conclusionRegNumber);
+      triggerBlobDownload(blob, fileName);
+      logAudit({
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'generated_registry_application',
+        entityType: 'task',
+        entityId: task.id,
+        details: `Сформировано и скачано заявление для внесения в реестр: ${fileName}`,
+      });
+      addToast({ type: 'success', title: 'Заявление скачано', message: fileName });
+    } catch (error) {
+      addToast({ type: 'error', title: 'Не удалось сформировать заявление', message: String(error) });
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const inputClass = (key: string) =>
+    `w-full h-8 px-2.5 rounded border bg-white dark:bg-slate-800 text-[12px] text-[#15324B] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0358A1]/20 ${
+      checked && missingKeys.has(key as any)
+        ? 'border-rose-400 bg-rose-50/50'
+        : 'border-[#DFE6ED] dark:border-slate-600'
+    }`;
+
+  const field = (key: any, label: string, value: string, onChange: (v: string) => void, type = 'text') => (
+    <label className="block">
+      <span className="mb-1 flex items-center gap-1 text-[11px] font-medium text-[#345064] dark:text-slate-400">
+        {label}
+        {checked && missingKeys.has(key) && <AlertCircle className="w-3 h-3 text-rose-500" />}
+      </span>
+      <input type={type} className={inputClass(key)} value={value || ''} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4" role="dialog" aria-modal="true">
+      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-[#DFE6ED] px-5 py-3.5 dark:border-slate-700">
+          <div>
+            <h2 className="text-[15px] font-semibold text-[#15324B] dark:text-slate-100">
+              Заявление для внесения в реестр экспертиз
+            </h2>
+            <p className="text-[11px] text-[#345064] dark:text-slate-400">Задача: {task.title}</p>
+          </div>
+          <button onClick={onClose} className="rounded p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Закрыть">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto px-5 py-4">
+          {!expertise && (
+            <div className="mb-4 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900 dark:bg-amber-950/30">
+              <span className="text-[12px] text-amber-800 dark:text-amber-200">
+                К задаче не привязана карточка экспертизы. Данные заявления будут браться из неё.
+              </span>
+              <PearlButton variant="amber" size="sm" onClick={handleCreateExpertise}>
+                Создать карточку экспертизы
+              </PearlButton>
+            </div>
+          )}
+
+          {checked && missing.length > 0 && (
+            <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 p-3 dark:border-rose-900 dark:bg-rose-950/30">
+              <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-rose-700 dark:text-rose-300">
+                <AlertCircle className="w-3.5 h-3.5" /> Незаполненные поля: {missing.length}
+              </div>
+              <ul className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-[11px] text-rose-700 dark:text-rose-300">
+                {missing.map((f) => (
+                  <li key={f.key}>
+                    {f.section}: {f.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="space-y-5">
+            <section>
+              <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[#0358A1] dark:text-sky-400">
+                3. Сведения об организации и руководителе
+              </h3>
+              <div className="grid grid-cols-2 gap-3">
+                {field('orgFullName', 'Полное наименование', draft.org.name || '', (v) => setOrgField('name', v))}
+                {field('orgShortName', 'Сокращённое наименование', draft.org.shortName || '', (v) => setOrgField('shortName', v))}
+                {field('orgInn', 'ИНН', draft.org.inn || '', (v) => setOrgField('inn', v))}
+                {field('orgDirector', 'ФИО руководителя', draft.org.director || '', (v) => setOrgField('director', v))}
+              </div>
+            </section>
+
+            <section>
+              <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[#0358A1] dark:text-sky-400">
+                4–5. Контакты и юридический адрес
+              </h3>
+              <div className="grid grid-cols-2 gap-3">
+                {field('orgPhone', 'Номер телефона', draft.org.phone || '', (v) => setOrgField('phone', v))}
+                {field('responsiblePhone', 'Номер ответственного сотрудника', draft.org.responsiblePhone || '', (v) => setOrgField('responsiblePhone', v))}
+                {field('orgEmail', 'Электронная почта', draft.org.email || '', (v) => setOrgField('email', v), 'email')}
+                {field('additionalEmail', 'Дополнительная почта', draft.org.additionalEmail || '', (v) => setOrgField('additionalEmail', v), 'email')}
+                <div className="col-span-2">
+                  {field('orgLegalAddress', 'Юридический адрес', draft.org.legalAddress || '', (v) => setOrgField('legalAddress', v))}
+                </div>
+              </div>
+            </section>
+
+            <section>
+              <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[#0358A1] dark:text-sky-400">
+                6–7. Экспертная организация и эксперты
+              </h3>
+              <div className="grid grid-cols-2 gap-3">
+                {field('expertOrgInn', 'ИНН экспертной организации', draft.exp.expertOrgInn || '', (v) => setExpField('expertOrgInn', v))}
+                {field('expertCertificateType', 'Тип номера', draft.participants[0]?.certificateType || '', (v) => setParticipantField(0, 'certificateType', v))}
+                {field('expertCertificateNumber', 'Номер квалификационного удостоверения', draft.participants[0]?.certificateNumber || '', (v) => setParticipantField(0, 'certificateNumber', v))}
+              </div>
+            </section>
+
+            <section>
+              <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[#0358A1] dark:text-sky-400">
+                8–9. Заключение и объект экспертизы
+              </h3>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="col-span-2 block">
+                  <span className="mb-1 block text-[11px] font-medium text-[#345064] dark:text-slate-400">ОПО</span>
+                  <select
+                    className={inputClass('opoRegNumber')}
+                    value={draft.opoId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      const opo = hazardObjects.find((o) => o.id === id);
+                      setDraft((d) => ({
+                        ...d,
+                        opoId: id,
+                        opo: {
+                          name: opo?.name || '',
+                          regNumber: opo?.regNumber || '',
+                          factoryNumber: opo?.factoryNumber || '',
+                        },
+                      }));
+                    }}
+                  >
+                    <option value={NEW_OPO}>Новое ОПО</option>
+                    {orgOpos.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name} ({o.regNumber})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {field('objectName', 'Наименование объекта', draft.opo.name || '', (v) => setOpoField('name', v))}
+                {field('opoRegNumber', 'Регистрационный номер ОПО', draft.opo.regNumber || '', (v) => setOpoField('regNumber', v))}
+                {field('factoryNumber', 'Заводской номер', draft.opo.factoryNumber || '', (v) => setOpoField('factoryNumber', v))}
+                <div className="col-span-2">
+                  {field('conclusionName', 'Наименование заключения экспертизы', draft.exp.name || '', (v) => setExpField('name', v))}
+                </div>
+                {field('expertiseObject', 'Объект экспертизы', draft.exp.expertiseObject || '', (v) => setExpField('expertiseObject', v))}
+                {field('objectPurpose', 'Назначение объекта', draft.exp.objectPurpose || '', (v) => setExpField('objectPurpose', v))}
+              </div>
+            </section>
+
+            <section>
+              <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[#0358A1] dark:text-sky-400">
+                10–12. Выводы, отделение и документы
+              </h3>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="col-span-2">
+                  {field('expertiseConclusion', 'Выводы из заключения', draft.exp.verdict || '', (v) => setExpField('verdict', v))}
+                </div>
+                {field('conclusionRegNumber', 'Регистрационный номер заключения', draft.exp.conclusionNumber || '', (v) => setExpField('conclusionNumber', v))}
+                {field('signDate', 'Дата подписания', draft.exp.date || '', (v) => setExpField('date', v), 'date')}
+                {field('safeOperationTerm', 'Срок безопасной эксплуатации', draft.exp.endDate || '', (v) => setExpField('endDate', v), 'date')}
+                {field('regionalOffice', 'Региональное отделение', draft.exp.regionalOffice || '', (v) => setExpField('regionalOffice', v))}
+                <div className="col-span-2">
+                  {field('attachedDocuments', 'Наименование файлов документов', draft.exp.attachedDocuments || '', (v) => setExpField('attachedDocuments', v))}
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-[#DFE6ED] px-5 py-3 dark:border-slate-700">
+          <span className="flex items-center gap-1.5 text-[11px] text-[#345064] dark:text-slate-400">
+            {missing.length === 0 ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600" /> Все поля заполнены
+              </>
+            ) : (
+              `Незаполнено полей: ${missing.length} из ${REGISTRY_APPLICATION_FIELDS.length}`
+            )}
+          </span>
+          <div className="flex gap-2">
+            <PearlButton variant="secondary" size="sm" onClick={onClose}>
+              Закрыть
+            </PearlButton>
+            <PearlButton variant="secondary" size="sm" onClick={handleSave} icon={<Check className="w-3.5 h-3.5" />}>
+              Сохранить и проверить
+            </PearlButton>
+            <PearlButton
+              variant="primary"
+              size="sm"
+              onClick={handleDownload}
+              disabled={missing.length > 0 || generating}
+              icon={<Download className="w-3.5 h-3.5" />}
+            >
+              {generating ? 'Формирование…' : 'Скачать заявление'}
+            </PearlButton>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

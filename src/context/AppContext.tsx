@@ -72,6 +72,10 @@ import {
 } from '../lib/storage';
 import { getDefaultUiConfig, getVisibleConfigItems } from '../lib/ui-config';
 import { ZepbParsedRow } from '../lib/zepb-import';
+import {
+  buildRegistryApplicationValues,
+  getMissingRegistryApplicationFields,
+} from '../lib/registry-application';
 
 export type ActiveTab = SectionId;
 export type OrgDetailSubTab = 'overview' | 'opos' | 'expertises' | 'documents' | 'tasks';
@@ -140,7 +144,7 @@ interface AppContextType {
   createOrUpdateOrgContact: (contact: Partial<OrgContact> & { organizationId: string; fullName: string }) => OrgContact;
   deleteOrgContact: (id: string) => void;
   setOrgArchived: (id: string, archived: boolean) => void;
-  createOrUpdateTask: (task: Partial<Task> & { title: string; organizationId: string }) => Task;
+  createOrUpdateTask: (task: Partial<Task> & { title: string; organizationId: string }) => Task | null;
   deleteTask: (id: string) => void;
   toggleChecklist: (taskId: string, itemId: string) => void;
   createOrUpdateOpo: (opo: Partial<HazardObject> & { organizationId: string; name: string }) => HazardObject;
@@ -333,6 +337,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createOrUpdateTask = (taskData: Partial<Task> & { title: string; organizationId: string }) => {
     const isNew = !taskData.id;
+
+    const taskTypeToCheck = taskData.taskType || tasks.find((t) => t.id === taskData.id)?.taskType;
+    if (taskData.status === 'done' && taskTypeToCheck === 'expertiza_pb') {
+      const linkedTask = tasks.find((t) => t.id === taskData.id);
+      const expertiseId = taskData.expertiseId || linkedTask?.expertiseId;
+      const expertise = expertises.find((e) => e.id === expertiseId);
+      const organization = organizations.find((o) => o.id === (taskData.organizationId || linkedTask?.organizationId));
+      const opo = hazardObjects.find((o) => o.id === linkedTask?.opoLinks?.[0]?.opoId);
+      const values = buildRegistryApplicationValues({
+        task: taskData as any,
+        expertise,
+        organization,
+        opo,
+        participants: expertise?.participants,
+        nomenclature: nomenclatureItems.find((n) => n.id === (taskData.nomenclatureId || linkedTask?.nomenclatureId)),
+      });
+      const missing = getMissingRegistryApplicationFields(values);
+      if (missing.length > 0) {
+        addToast({
+          type: 'error',
+          title: 'Задача не закрыта',
+          message: `Не заполнены поля заявления: ${missing.map((f) => f.label).slice(0, 3).join(', ')}${missing.length > 3 ? ` и ещё ${missing.length - 3}` : ''}`,
+        });
+        return null;
+      }
+    }
+
     const res = saveTask(taskData);
     addToast({
       type: 'success',

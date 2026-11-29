@@ -318,10 +318,13 @@ export const saveOrganization = (org: Partial<Organization> & { name: string; in
   const newOrg: Organization = {
     id: org.id || `org-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
     name: org.name,
+    shortName: org.shortName !== undefined ? org.shortName : existing?.shortName,
     legalForm: org.legalForm !== undefined ? org.legalForm : (existing?.legalForm || ''),
     inn: org.inn,
     phone: org.phone !== undefined ? org.phone : (existing?.phone || ''),
+    responsiblePhone: org.responsiblePhone !== undefined ? org.responsiblePhone : existing?.responsiblePhone,
     email: org.email !== undefined ? org.email : (existing?.email || ''),
+    additionalEmail: org.additionalEmail !== undefined ? org.additionalEmail : existing?.additionalEmail,
     address: org.address !== undefined ? org.address : (existing?.address || ''),
     contactPerson: org.contactPerson !== undefined ? org.contactPerson : (existing?.contactPerson || ''),
     orgType: org.orgType !== undefined ? org.orgType : (existing?.orgType || 'legal_entity'),
@@ -499,6 +502,7 @@ export const saveHazardObject = (opo: Partial<HazardObject> & { organizationId: 
   const list = getHazardObjects();
   const currentUser = getCurrentUser();
   const isNew = !opo.id;
+  const existing = !isNew ? list.find((o) => o.id === opo.id) : undefined;
 
   const item: HazardObject = {
     id: opo.id || `opo-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
@@ -506,6 +510,7 @@ export const saveHazardObject = (opo: Partial<HazardObject> & { organizationId: 
     name: opo.name,
     address: opo.address || '',
     regNumber: opo.regNumber || '',
+    factoryNumber: opo.factoryNumber !== undefined ? opo.factoryNumber : existing?.factoryNumber,
     hazardClass: opo.hazardClass || 'III',
     createdAt: opo.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -658,6 +663,11 @@ export const saveExpertise = (exp: Partial<Expertise> & { organizationId: string
     regDate: exp.regDate !== undefined ? exp.regDate : existing?.regDate,
     conclusionNumber: exp.conclusionNumber !== undefined ? exp.conclusionNumber : existing?.conclusionNumber,
     verdict: exp.verdict !== undefined ? exp.verdict : (existing?.verdict || ''),
+    expertiseObject: exp.expertiseObject !== undefined ? exp.expertiseObject : existing?.expertiseObject,
+    objectPurpose: exp.objectPurpose !== undefined ? exp.objectPurpose : existing?.objectPurpose,
+    expertOrgInn: exp.expertOrgInn !== undefined ? exp.expertOrgInn : existing?.expertOrgInn,
+    regionalOffice: exp.regionalOffice !== undefined ? exp.regionalOffice : existing?.regionalOffice,
+    attachedDocuments: exp.attachedDocuments !== undefined ? exp.attachedDocuments : existing?.attachedDocuments,
     applicantInn: exp.applicantInn !== undefined ? exp.applicantInn : existing?.applicantInn,
     applicantName: exp.applicantName !== undefined ? exp.applicantName : existing?.applicantName,
     objectCategory: exp.objectCategory !== undefined ? exp.objectCategory : existing?.objectCategory,
@@ -812,6 +822,7 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
   const list = getTasks();
   const currentUser = getCurrentUser();
   const isNew = !taskData.id;
+  const existingTask = !isNew ? list.find((t) => t.id === taskData.id) : undefined;
 
   let checklist = taskData.checklist;
   // If new task and checklist not provided, auto-load template
@@ -848,6 +859,7 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     priority: taskData.priority || 'medium',
     status: taskData.status || 'new',
     taskType: taskData.taskType || 'expertiza_pb',
+    expertiseId: taskData.expertiseId !== undefined ? taskData.expertiseId : existingTask?.expertiseId,
     tags: taskData.tags || [],
     templateTasks: taskData.templateTasks,
     isTemplateBased: taskData.isTemplateBased ?? false,

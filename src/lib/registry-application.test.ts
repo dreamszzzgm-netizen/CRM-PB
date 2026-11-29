@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import {
+  REGISTRY_APPLICATION_FIELDS,
+  buildRegistryApplicationTemplate,
+  buildRegistryApplicationValues,
+  canCloseExpertiseTask,
+  getMissingRegistryApplicationFields,
+  type RegistryApplicationInput,
+} from './registry-application';
+
+const completeInput: RegistryApplicationInput = {
+  task: {
+    id: 'task-1',
+    title: 'Провести экспертизу',
+    organizationId: 'org-1',
+    taskType: 'expertiza_pb',
+    status: 'in_progress',
+    expertiseNumber: '401/10-ТУ-2026',
+    expertiseDate: '2026-10-15',
+  },
+  expertise: {
+    id: 'exp-1',
+    organizationId: 'org-1',
+    name: 'ЗАКЛЮЧЕНИЕ № 401/10-ТУ-2026 ЭКСПЕРТИЗЫ ПРОМЫШЛЕННОЙ БЕЗОПАСНОСТИ',
+    type: 'ТУ',
+    date: '2026-10-15',
+    term: 5,
+    endDate: '2030-09-23',
+    expertName: 'Иванов Иван Иванович',
+    status: 'approved',
+    conclusionNumber: '401/10-ТУ-2026',
+    verdict: 'Объект экспертизы соответствует требованиям промышленной безопасности',
+    expertOrgInn: '7708123456',
+    expertiseObject: 'Технические устройства, применяемые на опасном производственном объекте',
+    objectPurpose: 'Для насыщения жидкости углекислым газом',
+    regionalOffice: 'Центральное территориальное управление Ростехнадзора',
+    attachedDocuments: 'Заключение 401 УДХ 8.pdf',
+    participants: [
+      {
+        id: 'p-1',
+        fullName: 'Иванов Иван Иванович',
+        role: 'Эксперт',
+        certificateType: 'Номер квалификационного удостоверения',
+        certificateNumber: 'АЭ.22.065514.001',
+      },
+    ],
+  },
+  organization: {
+    id: 'org-1',
+    name: 'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ "ВЕРТИКАЛЬ"',
+    shortName: 'ООО "ВЕРТИКАЛЬ"',
+    inn: '0001234567',
+    director: 'Иванов Иван Иванович',
+    phone: '+7(938)9166557',
+    responsiblePhone: '+7(938)9166558',
+    email: 'vb07@mail.ru',
+    additionalEmail: 'vr07@mail.ru',
+    legalAddress: 'г. Москва, ул. Промышленная, д. 10',
+  },
+  opo: {
+    id: 'opo-1',
+    organizationId: 'org-1',
+    name: 'Сосуд для хранения жидкой двуокиси углерода УДХ-8',
+    address: 'г. Москва, промплощадка №2',
+    regNumber: 'А34-00000-0001',
+    hazardClass: 'II',
+    factoryNumber: '148',
+  },
+  nomenclature: {
+    id: 'nom-1',
+    name: 'Заключение ЭПБ',
+    index: '03-01',
+    prefix: 'ЭПБ',
+  } as any,
+};
+
+describe('registry application fields', () => {
+  it('describes every section of the PDF sample', () => {
+    expect(REGISTRY_APPLICATION_FIELDS).toHaveLength(26);
+    expect(new Set(REGISTRY_APPLICATION_FIELDS.map((f) => f.section)).size).toBe(12);
+    expect(REGISTRY_APPLICATION_FIELDS[0].label).toBe('Цель обращения');
+  });
+
+  it('maps data from expertise, organization, OPO, participants and nomenclature', () => {
+    const values = buildRegistryApplicationValues(completeInput);
+    expect(values.purpose).toBe('Внесение заключения экспертизы промышленной безопасности в Реестр');
+    expect(values.agency).toBe('Ростехнадзор');
+    expect(values.orgInn).toBe('0001234567');
+    expect(values.orgShortName).toBe('ООО "ВЕРТИКАЛЬ"');
+    expect(values.expertCertificateNumber).toBe('АЭ.22.065514.001');
+    expect(values.opoRegNumber).toBe('А34-00000-0001');
+    expect(values.factoryNumber).toBe('148');
+    expect(values.conclusionRegNumber).toBe('401/10-ТУ-2026');
+  });
+
+  it('formats ISO dates for the registry application', () => {
+    const values = buildRegistryApplicationValues(completeInput);
+    expect(values.signDate).toBe('15.10.2026');
+    expect(values.safeOperationTerm).toBe('23.09.2030');
+  });
+
+  it('reports every missing field with its section and label', () => {
+    const input = structuredClone(completeInput);
+    input.organization!.inn = '';
+    input.organization!.director = '   ';
+    input.expertise!.participants = [];
+    const values = buildRegistryApplicationValues(input);
+    const missing = getMissingRegistryApplicationFields(values);
+    const keys = missing.map((f) => f.key);
+    expect(keys).toContain('orgInn');
+    expect(keys).toContain('orgDirector');
+    expect(keys).toContain('expertCertificateNumber');
+    expect(missing.every((f) => f.section && f.label)).toBe(true);
+  });
+
+  it('does not allow closing a task while fields are missing', () => {
+    const input = structuredClone(completeInput);
+    input.expertise!.regionalOffice = '';
+    const incomplete = buildRegistryApplicationValues(input);
+    expect(canCloseExpertiseTask(incomplete)).toBe(false);
+    expect(canCloseExpertiseTask(buildRegistryApplicationValues(completeInput))).toBe(true);
+  });
+
+  it('builds a DOCX template containing a placeholder for every field', () => {
+    const template = buildRegistryApplicationTemplate();
+    for (const field of REGISTRY_APPLICATION_FIELDS) {
+      expect(template.bodyTemplate).toContain(`{{${field.key}}}`);
+    }
+  });
+});

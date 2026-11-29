@@ -19,6 +19,7 @@ export interface HazardObject {
   name: string;
   address: string;
   regNumber: string;
+  factoryNumber?: string;
   hazardClass: HazardClass;
   createdAt: string;
   updatedAt: string;
@@ -61,6 +62,11 @@ export interface Expertise {
   regDate?: string;
   conclusionNumber?: string;
   verdict?: string;
+  expertiseObject?: string;
+  objectPurpose?: string;
+  expertOrgInn?: string;
+  regionalOffice?: string;
+  attachedDocuments?: string;
   applicantInn?: string;
   applicantName?: string;
   objectCategory?: string;
@@ -150,6 +156,7 @@ export interface OrgContact {
 export interface Organization {
   id: string;
   name: string;
+  shortName?: string;
   orgType?: OrgType;
   legalForm?: LegalForm | string;
   inn: string;
@@ -157,7 +164,9 @@ export interface Organization {
   ogrn?: string;
   ogrnip?: string;
   phone: string;
+  responsiblePhone?: string;
   email: string;
+  additionalEmail?: string;
   address?: string;
   legalAddress?: string;
   actualAddress?: string;
@@ -261,6 +270,7 @@ export interface Task {
   priority: TaskPriority;
   status: TaskStatus;
   taskType: TaskType;
+  expertiseId?: string;
   tags: string[];
   templateTasks?: string[];
   isTemplateBased?: boolean;
@@ -542,6 +552,8 @@ export interface ExpertiseParticipant {
   id: string;
   fullName: string;
   role: string;
+  certificateType?: string;
+  certificateNumber?: string;
 }
 
 

@@ -25,6 +25,7 @@ import {
 } from '../../lib/storage';
 import { exportTaskPassportPDF } from '../../lib/export-pdf';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
+import { RegistryApplicationModal } from './RegistryApplicationModal';
 import { PearlButton } from '../ui/pearl-button';
 import { FileDropZone, type UploadDropzoneItem } from '../ui/file-drop-zone';
 import {
@@ -158,6 +159,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
   const [nomenclatureId, setNomenclatureId] = useState('');
   const [nomenclatureIndex, setNomenclatureIndex] = useState('');
   const [isDocxModalOpen, setIsDocxModalOpen] = useState(false);
+  const [isRegistryModalOpen, setIsRegistryModalOpen] = useState(false);
 
   // Comments
   const [comments, setComments] = useState<ReturnType<typeof getTaskComments>>([]);
@@ -498,12 +500,13 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       ? overrideStatus || status
       : 'new';
 
-    createOrUpdateTask({
+    const savedTask = createOrUpdateTask({
       id: existingTask?.id,
       title: title.trim(),
       description: description.trim(),
       organizationId,
       taskType,
+      expertiseId: existingTask?.expertiseId,
       priority,
       status: finalStatus,
       assigneeId,
@@ -527,6 +530,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       opoLinks,
     });
 
+    if (!savedTask) return;
     onClose();
   };
 
@@ -587,6 +591,17 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
             >
               <span className="hidden sm:inline">DOCX</span>
             </PearlButton>
+            {existingTask && taskType === 'expertiza_pb' && (
+              <PearlButton
+                variant="secondary"
+                size="xs"
+                onClick={() => setIsRegistryModalOpen(true)}
+                icon={<FileCheck2 className="w-3.5 h-3.5" />}
+                title="Заявление для внесения в реестр экспертиз"
+              >
+                <span className="hidden sm:inline">Заявление в реестр</span>
+              </PearlButton>
+            )}
             {existingTask && (
               <PearlButton
                 variant="secondary"
@@ -1632,6 +1647,14 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
             currentUser.fullName
           }
           onClose={() => setIsDocxModalOpen(false)}
+        />
+      )}
+
+      {isRegistryModalOpen && existingTask && (
+        <RegistryApplicationModal
+          task={existingTask}
+          isOpen={isRegistryModalOpen}
+          onClose={() => setIsRegistryModalOpen(false)}
         />
       )}
     </div>
