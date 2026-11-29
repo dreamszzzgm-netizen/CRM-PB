@@ -6,8 +6,10 @@ import {
   REGISTRY_APPLICATION_FIELDS,
   buildRegistryApplicationTemplate,
   buildRegistryApplicationValues,
+  buildRegistryExpertisePayload,
   getMissingRegistryApplicationFields,
   registryApplicationFileName,
+  upsertPrimaryOpoLink,
   type RegistryApplicationValues,
 } from '../../lib/registry-application';
 import { generateDocxBlob, triggerBlobDownload } from '../../lib/docx-engine';
@@ -110,14 +112,14 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
 
   const mergedExpertise = useMemo(
     () =>
-      expertise
-        ? {
-            ...expertise,
-            ...draft.exp,
-            participants: draft.participants,
-          }
-        : undefined,
-    [expertise, draft.exp, draft.participants]
+      buildRegistryExpertisePayload({
+        task,
+        expertise,
+        draft: draft.exp,
+        participants: draft.participants,
+        expertName: currentUser.fullName,
+      }),
+    [task, expertise, draft.exp, draft.participants, currentUser.fullName]
   );
 
   const mergedOrganization = useMemo(
@@ -181,21 +183,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
   };
 
   const handleCreateExpertise = () => {
-    const expires = new Date();
-    expires.setFullYear(expires.getFullYear() + 5);
-    const created = createOrUpdateExp({
-      organizationId: task.organizationId,
-      name: task.title || 'Экспертиза ПБ',
-      type: 'ТУ',
-      date: new Date().toISOString().split('T')[0],
-      term: 5,
-      endDate: expires.toISOString().split('T')[0],
-      expertName: currentUser.fullName,
-      status: 'in_progress',
-      participants: [
-        { id: `part-${Date.now()}`, fullName: currentUser.fullName, role: 'Эксперт' },
-      ],
-    });
+    const created = createOrUpdateExp(mergedExpertise);
     const linked = createOrUpdateTask({ ...task, expertiseId: created.id });
     if (!linked) {
       addToast({ type: 'error', title: 'Не удалось привязать экспертизу', message: 'Проверьте данные задачи' });
@@ -233,6 +221,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
 
     let linkFailed = false;
     let linkedOpoId: string | undefined;
+    const taskPatch: Partial<Task> = {};
 
     createOrUpdateOrg(mergedOrganization);
 
@@ -240,24 +229,19 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
       const savedOpo = createOrUpdateOpo(mergedOpo as any);
       const existingLinks = task.opoLinks || [];
       linkedOpoId = savedOpo.id;
-      if (!existingLinks.some((l) => l.opoId === savedOpo.id)) {
-        const linked = createOrUpdateTask({
-          ...task,
-          opoLinks: [
-            ...existingLinks,
-            { id: `lnk-${Date.now()}`, taskId: task.id, opoId: savedOpo.id },
-          ],
-        });
-        if (!linked) linkFailed = true;
-      }
+      const desiredLinks = upsertPrimaryOpoLink(existingLinks, task.id, savedOpo.id);
+      const alreadyPrimary =
+        existingLinks[0]?.opoId === savedOpo.id &&
+        existingLinks.filter((link) => link.opoId === savedOpo.id).length === 1;
+      if (!alreadyPrimary) taskPatch.opoLinks = desiredLinks;
     }
 
-    if (mergedExpertise) {
-      createOrUpdateExp(mergedExpertise);
-      if (!task.expertiseId) {
-        const linked = createOrUpdateTask({ ...task, expertiseId: mergedExpertise.id });
-        if (!linked) linkFailed = true;
-      }
+    const savedExpertise = createOrUpdateExp(mergedExpertise);
+    if (!task.expertiseId) taskPatch.expertiseId = savedExpertise.id;
+
+    if (Object.keys(taskPatch).length > 0) {
+      const linked = createOrUpdateTask({ ...task, ...taskPatch });
+      if (!linked) linkFailed = true;
     }
 
     logAudit({
@@ -343,7 +327,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
           {!expertise && (
             <div className="mb-4 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900 dark:bg-amber-950/30">
               <span className="text-[12px] text-amber-800 dark:text-amber-200">
-                К задаче не привязана карточка экспертизы. Данные заявления будут браться из неё.
+                К задаче не привязана карточка экспертизы. При сохранении введённые данные будут записаны в новую карточку и привязаны к задаче.
               </span>
               <PearlButton variant="amber" size="sm" onClick={handleCreateExpertise}>
                 Создать карточку экспертизы

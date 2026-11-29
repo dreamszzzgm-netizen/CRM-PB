@@ -3,9 +3,11 @@ import {
   REGISTRY_APPLICATION_FIELDS,
   buildRegistryApplicationTemplate,
   buildRegistryApplicationValues,
+  buildRegistryExpertisePayload,
   canCloseExpertiseTask,
   getMissingRegistryApplicationFields,
   isClosedTaskStatus,
+  upsertPrimaryOpoLink,
   type RegistryApplicationInput,
 } from './registry-application';
 
@@ -155,6 +157,81 @@ describe('registry application fields', () => {
     expect(buildRegistryApplicationValues(input).conclusionRegNumber).toBe('');
     input.nomenclature = { id: 'nom-1', prefix: 'ЭПБ', index: '03-01' } as any;
     expect(buildRegistryApplicationValues(input).conclusionRegNumber).toBe('ЭПБ-03-01');
+  });
+
+  it('builds expertise payload from values entered manually without a linked card', () => {
+    const now = new Date('2026-11-29T10:00:00.000Z');
+    const payload = buildRegistryExpertisePayload({
+      task: { organizationId: 'org-1', title: 'Провести экспертизу' },
+      draft: {
+        name: 'ЗАКЛЮЧЕНИЕ № TEST-401',
+        conclusionNumber: 'TEST-401/10-ТУ-2026',
+        verdict: 'Тестовое заключение: соответствует',
+        expertiseObject: 'Тестовый объект экспертизы',
+        objectPurpose: 'Тестовое назначение объекта',
+        expertOrgInn: '7708123499',
+        regionalOffice: 'Тестовое территориальное управление Ростехнадзора',
+        attachedDocuments: 'Заключение_TEST.pdf',
+      },
+      participants: [
+        {
+          id: 'p-1',
+          fullName: 'Тестов Эксперт',
+          role: 'Эксперт',
+          certificateType: 'Номер квалификационного удостоверения',
+          certificateNumber: 'АЭ.22.065514.TEST',
+        },
+      ],
+      expertName: 'Тестов Руководитель',
+      now,
+    });
+
+    expect(payload.organizationId).toBe('org-1');
+    expect(payload.name).toBe('ЗАКЛЮЧЕНИЕ № TEST-401');
+    expect(payload.conclusionNumber).toBe('TEST-401/10-ТУ-2026');
+    expect(payload.verdict).toBe('Тестовое заключение: соответствует');
+    expect(payload.expertiseObject).toBe('Тестовый объект экспертизы');
+    expect(payload.objectPurpose).toBe('Тестовое назначение объекта');
+    expect(payload.expertOrgInn).toBe('7708123499');
+    expect(payload.regionalOffice).toBe('Тестовое территориальное управление Ростехнадзора');
+    expect(payload.attachedDocuments).toBe('Заключение_TEST.pdf');
+    expect(payload.participants?.[0].certificateNumber).toBe('АЭ.22.065514.TEST');
+    expect(payload.date).toBe('2026-11-29');
+    expect(payload.endDate).toBe('2031-11-29');
+    expect(payload.expertName).toBe('Тестов Руководитель');
+  });
+
+  it('uses safe defaults for a new expertise card created from the registry modal', () => {
+    const payload = buildRegistryExpertisePayload({
+      task: { organizationId: 'org-1', title: 'Провести экспертизу' },
+      draft: {},
+      participants: [],
+      expertName: 'Тестов Руководитель',
+      now: new Date('2026-11-29T10:00:00.000Z'),
+    });
+
+    expect(payload.name).toBe('Провести экспертизу');
+    expect(payload.type).toBe('ТУ');
+    expect(payload.date).toBe('2026-11-29');
+    expect(payload.endDate).toBe('2031-11-29');
+    expect(payload.status).toBe('in_progress');
+    expect(payload.term).toBe(5);
+  });
+
+  it('keeps the selected OPO as the primary task link', () => {
+    const links = [
+      { id: 'lnk-old', taskId: 'task-1', opoId: 'opo-old', opoName: 'Старое ОПО' },
+      { id: 'lnk-other', taskId: 'task-1', opoId: 'opo-other' },
+    ];
+
+    const added = upsertPrimaryOpoLink(links, 'task-1', 'opo-new');
+    expect(added[0].opoId).toBe('opo-new');
+    expect(added[0].taskId).toBe('task-1');
+    expect(added.slice(1).map((l) => l.opoId)).toEqual(['opo-old', 'opo-other']);
+
+    const promoted = upsertPrimaryOpoLink(links, 'task-1', 'opo-other');
+    expect(promoted[0].id).toBe('lnk-other');
+    expect(promoted.slice(1).map((l) => l.opoId)).toEqual(['opo-old']);
   });
 
   it('builds a DOCX template containing a placeholder for every field', () => {

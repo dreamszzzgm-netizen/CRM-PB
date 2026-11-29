@@ -6,6 +6,7 @@ import type {
   NomenclatureItem,
   Organization,
   Task,
+  TaskOpoLink,
   TaskStatus,
 } from '../types';
 
@@ -168,6 +169,65 @@ export function getMissingRegistryApplicationFields(
 
 export function canCloseExpertiseTask(values: RegistryApplicationValues): boolean {
   return getMissingRegistryApplicationFields(values).length === 0;
+}
+
+export interface BuildRegistryExpertiseInput {
+  task: Partial<Task>;
+  draft: Partial<Expertise>;
+  participants: ExpertiseParticipant[];
+  expertName: string;
+  expertise?: Partial<Expertise>;
+  now?: Date;
+}
+
+export type RegistryExpertisePayload = Partial<Expertise> & { organizationId: string; name: string };
+
+const isoDay = (date: Date): string => date.toISOString().split('T')[0];
+
+export function buildRegistryExpertisePayload({
+  task,
+  draft,
+  participants,
+  expertName,
+  expertise,
+  now = new Date(),
+}: BuildRegistryExpertiseInput): RegistryExpertisePayload {
+  const expiresAt = new Date(now);
+  expiresAt.setFullYear(expiresAt.getFullYear() + 5);
+
+  const fallback: RegistryExpertisePayload = {
+    organizationId: expertise?.organizationId || task.organizationId || '',
+    name: task.title || 'Экспертиза ПБ',
+    type: 'ТУ',
+    date: isoDay(now),
+    term: 5,
+    endDate: isoDay(expiresAt),
+    expertName,
+    status: 'in_progress',
+  };
+  const base: RegistryExpertisePayload = expertise ? { ...fallback, ...expertise } : fallback;
+
+  return {
+    ...base,
+    ...draft,
+    organizationId: task.organizationId || base.organizationId,
+    name: draft.name || base.name,
+    participants,
+  };
+}
+
+export function upsertPrimaryOpoLink(
+  links: TaskOpoLink[] | undefined,
+  taskId: string,
+  opoId: string
+): TaskOpoLink[] {
+  const existing = links || [];
+  const current = existing.find((link) => link.opoId === opoId);
+  const primary: TaskOpoLink = current
+    ? { ...current, taskId, opoId }
+    : { id: `lnk-${Date.now()}`, taskId, opoId };
+
+  return [primary, ...existing.filter((link) => link.opoId !== opoId)];
 }
 
 export function buildRegistryApplicationTemplate(): DocxTemplate {
