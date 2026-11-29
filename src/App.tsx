@@ -3,14 +3,29 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/layout/Header';
 import { TopHeader } from './components/layout/TopHeader';
 import { DashboardView } from './components/dashboard/DashboardView';
-import { OrganizationsView } from './components/organizations/OrganizationsView';
-import { TasksView } from './components/tasks/TasksView';
-import { ExpertisesView } from './components/expertises/ExpertisesView';
-import { CalendarView } from './components/calendar/CalendarView';
-import { ReportsView } from './components/reports/ReportsView';
-import { SettingsView } from './components/settings/SettingsView';
-import { NpaView } from './components/npa/NpaView';
 import { ToastContainer } from './components/common/Toast';
+
+const OrganizationsView = React.lazy(() =>
+  import('./components/organizations/OrganizationsView').then((m) => ({ default: m.OrganizationsView })),
+);
+const TasksView = React.lazy(() =>
+  import('./components/tasks/TasksView').then((m) => ({ default: m.TasksView })),
+);
+const ExpertisesView = React.lazy(() =>
+  import('./components/expertises/ExpertisesView').then((m) => ({ default: m.ExpertisesView })),
+);
+const CalendarView = React.lazy(() =>
+  import('./components/calendar/CalendarView').then((m) => ({ default: m.CalendarView })),
+);
+const ReportsView = React.lazy(() =>
+  import('./components/reports/ReportsView').then((m) => ({ default: m.ReportsView })),
+);
+const SettingsView = React.lazy(() =>
+  import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
+const NpaView = React.lazy(() =>
+  import('./components/npa/NpaView').then((m) => ({ default: m.NpaView })),
+);
 
 const MainContent: React.FC = () => {
   const { activeTab, toasts, removeToast } = useApp();
@@ -27,13 +42,21 @@ const MainContent: React.FC = () => {
           <div className="max-w-[1440px] mx-auto mb-5">
             <DashboardView />
           </div>
-          {activeTab === 'organizations' && <OrganizationsView />}
-          {activeTab === 'tasks' && <TasksView />}
-          {activeTab === 'expertises' && <ExpertisesView />}
-          {activeTab === 'npa' && <NpaView />}
-          {activeTab === 'calendar' && <CalendarView />}
-          {activeTab === 'reports' && <ReportsView />}
-          {activeTab === 'settings' && <SettingsView />}
+          <React.Suspense
+            fallback={
+              <div className="py-10 text-center text-[13px] text-[#345064] dark:text-slate-400">
+                Загрузка раздела…
+              </div>
+            }
+          >
+            {activeTab === 'organizations' && <OrganizationsView />}
+            {activeTab === 'tasks' && <TasksView />}
+            {activeTab === 'expertises' && <ExpertisesView />}
+            {activeTab === 'npa' && <NpaView />}
+            {activeTab === 'calendar' && <CalendarView />}
+            {activeTab === 'reports' && <ReportsView />}
+            {activeTab === 'settings' && <SettingsView />}
+          </React.Suspense>
         </main>
 
         {/* Footer */}

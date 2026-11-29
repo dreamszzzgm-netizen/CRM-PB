@@ -117,7 +117,6 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
     if (current === 'in_progress') return 'waiting';
     if (current === 'waiting') return 'review';
     if (current === 'review') return 'done';
-    if (current === 'waiting') return 'review';
     return null;
   };
 
@@ -126,7 +125,6 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
     if (current === 'review') return 'waiting';
     if (current === 'waiting') return 'in_progress';
     if (current === 'in_progress') return 'new';
-    if (current === 'waiting') return 'in_progress';
     return null;
   };
 

@@ -12,8 +12,6 @@ import { TasksAnalyticsDashboard } from './TasksAnalyticsDashboard';
 import { TaskList, TaskSortField } from './TaskList';
 import { TaskKanban } from './TaskKanban';
 import { TaskDialog } from './TaskDialog';
-import { TasksAnalyticsDashboard } from './TasksAnalyticsDashboard';
-import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
 import { ProjectTemplateModal } from './ProjectTemplateModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
@@ -204,12 +202,6 @@ export const TasksView: React.FC = () => {
         } else if (deadlineFilter === 'none') {
           if (dateStr !== null) return false;
         }
-      }
-
-      if (deadlineFilter !== 'all') {
-        const urgency = getTaskDeadlineUrgency(task.deadline, task.status);
-        if (deadlineFilter === 'overdue' && urgency.state !== 'overdue') return false;
-        if (deadlineFilter === 'soon48h' && urgency.state !== 'approaching') return false;
       }
 
       return true;
