@@ -5,6 +5,7 @@ import {
   buildRegistryApplicationValues,
   canCloseExpertiseTask,
   getMissingRegistryApplicationFields,
+  isClosedTaskStatus,
   type RegistryApplicationInput,
 } from './registry-application';
 
@@ -119,6 +120,41 @@ describe('registry application fields', () => {
     const incomplete = buildRegistryApplicationValues(input);
     expect(canCloseExpertiseTask(incomplete)).toBe(false);
     expect(canCloseExpertiseTask(buildRegistryApplicationValues(completeInput))).toBe(true);
+  });
+
+  it('treats both done and cancelled as closed task statuses', () => {
+    expect(isClosedTaskStatus('done')).toBe(true);
+    expect(isClosedTaskStatus('cancelled')).toBe(true);
+    expect(isClosedTaskStatus('in_progress')).toBe(false);
+    expect(isClosedTaskStatus(undefined)).toBe(false);
+  });
+
+  it('maps certificate data from the first participant edited in the UI', () => {
+    const input = structuredClone(completeInput);
+    input.participants = [
+      { id: 'p-0', fullName: 'Первый', role: 'Эксперт' },
+      {
+        id: 'p-1',
+        fullName: 'Второй',
+        role: 'Эксперт',
+        certificateType: 'Номер квалификационного удостоверения',
+        certificateNumber: 'АЭ.22.065514.001',
+      },
+    ];
+    const values = buildRegistryApplicationValues(input);
+    expect(values.expertCertificateNumber).toBe('');
+  });
+
+  it('does not build a partial nomenclature number', () => {
+    const input = structuredClone(completeInput);
+    input.expertise!.conclusionNumber = '';
+    input.task!.expertiseNumber = '';
+    input.nomenclature = { id: 'nom-1', prefix: 'ЭПБ' } as any;
+    expect(buildRegistryApplicationValues(input).conclusionRegNumber).toBe('');
+    input.nomenclature = { id: 'nom-1', index: '03-01' } as any;
+    expect(buildRegistryApplicationValues(input).conclusionRegNumber).toBe('');
+    input.nomenclature = { id: 'nom-1', prefix: 'ЭПБ', index: '03-01' } as any;
+    expect(buildRegistryApplicationValues(input).conclusionRegNumber).toBe('ЭПБ-03-01');
   });
 
   it('builds a DOCX template containing a placeholder for every field', () => {

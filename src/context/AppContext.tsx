@@ -69,12 +69,14 @@ import {
   saveDocxTemplate as saveStorageDocxTemplate,
   deleteDocxTemplate as deleteStorageDocxTemplate,
   resetToDemoData as resetStorageDemoData,
+  logAudit,
 } from '../lib/storage';
 import { getDefaultUiConfig, getVisibleConfigItems } from '../lib/ui-config';
 import { ZepbParsedRow } from '../lib/zepb-import';
 import {
   buildRegistryApplicationValues,
   getMissingRegistryApplicationFields,
+  isClosedTaskStatus,
 } from '../lib/registry-application';
 
 export type ActiveTab = SectionId;
@@ -339,12 +341,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const isNew = !taskData.id;
 
     const taskTypeToCheck = taskData.taskType || tasks.find((t) => t.id === taskData.id)?.taskType;
-    if (taskData.status === 'done' && taskTypeToCheck === 'expertiza_pb') {
+    if (isClosedTaskStatus(taskData.status) && taskTypeToCheck === 'expertiza_pb') {
       const linkedTask = tasks.find((t) => t.id === taskData.id);
       const expertiseId = taskData.expertiseId || linkedTask?.expertiseId;
       const expertise = expertises.find((e) => e.id === expertiseId);
       const organization = organizations.find((o) => o.id === (taskData.organizationId || linkedTask?.organizationId));
-      const opo = hazardObjects.find((o) => o.id === linkedTask?.opoLinks?.[0]?.opoId);
+      const opoId = taskData.opoLinks?.[0]?.opoId || linkedTask?.opoLinks?.[0]?.opoId;
+      const opo = hazardObjects.find((o) => o.id === opoId);
       const values = buildRegistryApplicationValues({
         task: taskData as any,
         expertise,
@@ -355,6 +358,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       const missing = getMissingRegistryApplicationFields(values);
       if (missing.length > 0) {
+        logAudit({
+          userId: currentUser.id,
+          username: currentUser.username,
+          action: 'blocked_task_close',
+          entityType: 'task',
+          entityId: taskData.id || '',
+          details: `Попытка закрыть задачу «${taskData.title}» заблокирована: незаполнены поля заявления (${missing.map((f) => f.key).join(', ')})`,
+        });
         addToast({
           type: 'error',
           title: 'Задача не закрыта',

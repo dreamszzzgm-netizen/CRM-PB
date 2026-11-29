@@ -6,6 +6,7 @@ import type {
   NomenclatureItem,
   Organization,
   Task,
+  TaskStatus,
 } from '../types';
 
 export type RegistryApplicationFieldKey =
@@ -110,12 +111,14 @@ export function formatDateRu(value?: string): string {
 const text = (value?: string | number | null): string =>
   value === undefined || value === null ? '' : String(value).trim();
 
+export function isClosedTaskStatus(status?: TaskStatus): boolean {
+  return status === 'done' || status === 'cancelled';
+}
+
 export function buildRegistryApplicationValues(input: RegistryApplicationInput): RegistryApplicationValues {
   const { task, expertise, organization, opo, participants = [], nomenclature } = input;
 
-  const allParticipants = participants.length > 0 ? participants : expertise?.participants || [];
-  const firstParticipant =
-    allParticipants.find((p) => p.certificateNumber || p.certificateType) || allParticipants[0];
+  const firstParticipant = participants[0] || expertise?.participants?.[0];
 
   return {
     purpose: 'Внесение заключения экспертизы промышленной безопасности в Реестр',
@@ -142,7 +145,9 @@ export function buildRegistryApplicationValues(input: RegistryApplicationInput):
     conclusionRegNumber: text(
       expertise?.conclusionNumber ||
         task?.expertiseNumber ||
-        (nomenclature ? `${nomenclature.prefix || ''}-${nomenclature.index || ''}` : '')
+        (nomenclature?.prefix && nomenclature?.index
+          ? `${nomenclature.prefix}-${nomenclature.index}`
+          : '')
     ),
     signDate: formatDateRu(expertise?.date || task?.expertiseDate),
     safeOperationTerm: formatDateRu(expertise?.endDate),

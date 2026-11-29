@@ -8,6 +8,7 @@ import {
   buildRegistryApplicationValues,
   getMissingRegistryApplicationFields,
   registryApplicationFileName,
+  type RegistryApplicationValues,
 } from '../../lib/registry-application';
 import { generateDocxBlob, triggerBlobDownload } from '../../lib/docx-engine';
 import { PearlButton } from '../ui/pearl-button';
@@ -17,6 +18,7 @@ interface Props {
   task: Task;
   isOpen: boolean;
   onClose: () => void;
+  onSaved?: (opoId?: string) => void;
 }
 
 interface Draft {
@@ -31,7 +33,7 @@ const NEW_OPO = '__new__';
 
 const isoDate = (value?: string) => (value ? value.split('T')[0] : '');
 
-export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClose }) => {
+export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClose, onSaved }) => {
   const {
     organizations,
     expertises,
@@ -60,6 +62,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
   });
   const [checked, setChecked] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState<RegistryApplicationValues | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -98,13 +101,12 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
       })(),
       participants: expertise?.participants?.length
         ? expertise.participants
-        : currentUser.fullName
-          ? [{ id: `part-${Date.now()}`, fullName: currentUser.fullName, role: 'Эксперт' }]
-          : [],
+        : [{ id: `part-${Date.now()}`, fullName: currentUser.fullName || 'Эксперт', role: 'Эксперт' }],
       opoId: opoId || NEW_OPO,
     });
     setChecked(false);
-  }, [isOpen, task.id, linkedExpertiseId, organization?.id, expertise?.id, currentUser.fullName]);
+    setSavedSnapshot(null);
+  }, [isOpen, task.id]);
 
   const mergedExpertise = useMemo(
     () =>
@@ -153,20 +155,30 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
 
   if (!isOpen) return null;
 
-  const setOrgField = (key: keyof Organization, value: string) =>
+  const invalidateSnapshot = () => setSavedSnapshot(null);
+
+  const setOrgField = (key: keyof Organization, value: string) => {
+    invalidateSnapshot();
     setDraft((d) => ({ ...d, org: { ...d.org, [key]: value } }));
+  };
 
-  const setExpField = (key: keyof Expertise, value: string) =>
+  const setExpField = (key: keyof Expertise, value: string) => {
+    invalidateSnapshot();
     setDraft((d) => ({ ...d, exp: { ...d.exp, [key]: value } }));
+  };
 
-  const setOpoField = (key: keyof HazardObject, value: string) =>
+  const setOpoField = (key: keyof HazardObject, value: string) => {
+    invalidateSnapshot();
     setDraft((d) => ({ ...d, opo: { ...d.opo, [key]: value } }));
+  };
 
-  const setParticipantField = (index: number, key: 'certificateType' | 'certificateNumber', value: string) =>
+  const setParticipantField = (index: number, key: 'certificateType' | 'certificateNumber', value: string) => {
+    invalidateSnapshot();
     setDraft((d) => ({
       ...d,
       participants: d.participants.map((p, i) => (i === index ? { ...p, [key]: value } : p)),
     }));
+  };
 
   const handleCreateExpertise = () => {
     const expires = new Date();
@@ -184,7 +196,24 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
         { id: `part-${Date.now()}`, fullName: currentUser.fullName, role: 'Эксперт' },
       ],
     });
-    createOrUpdateTask({ ...task, expertiseId: created.id });
+    const linked = createOrUpdateTask({ ...task, expertiseId: created.id });
+    if (!linked) {
+      addToast({ type: 'error', title: 'Не удалось привязать экспертизу', message: 'Проверьте данные задачи' });
+      return;
+    }
+
+    setDraft((d) => ({
+      ...d,
+      exp: {
+        ...d.exp,
+        name: d.exp.name || created.name,
+        conclusionNumber: d.exp.conclusionNumber || created.conclusionNumber || '',
+        date: d.exp.date || created.date,
+        endDate: d.exp.endDate || created.endDate,
+      },
+      participants: created.participants || d.participants,
+    }));
+    invalidateSnapshot();
     logAudit({
       userId: currentUser.id,
       username: currentUser.username,
@@ -202,21 +231,33 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
       return;
     }
 
+    let linkFailed = false;
+    let linkedOpoId: string | undefined;
+
     createOrUpdateOrg(mergedOrganization);
 
     if (draft.opo.name || draft.opo.regNumber || draft.opo.factoryNumber) {
       const savedOpo = createOrUpdateOpo(mergedOpo as any);
-      if (!task.opoLinks?.some((l) => l.opoId === savedOpo.id)) {
-        createOrUpdateTask({
+      const existingLinks = task.opoLinks || [];
+      linkedOpoId = savedOpo.id;
+      if (!existingLinks.some((l) => l.opoId === savedOpo.id)) {
+        const linked = createOrUpdateTask({
           ...task,
-          opoLinks: [{ id: `lnk-${Date.now()}`, taskId: task.id, opoId: savedOpo.id }],
+          opoLinks: [
+            ...existingLinks,
+            { id: `lnk-${Date.now()}`, taskId: task.id, opoId: savedOpo.id },
+          ],
         });
+        if (!linked) linkFailed = true;
       }
     }
 
     if (mergedExpertise) {
       createOrUpdateExp(mergedExpertise);
-      if (!task.expertiseId) createOrUpdateTask({ ...task, expertiseId: mergedExpertise.id });
+      if (!task.expertiseId) {
+        const linked = createOrUpdateTask({ ...task, expertiseId: mergedExpertise.id });
+        if (!linked) linkFailed = true;
+      }
     }
 
     logAudit({
@@ -225,9 +266,17 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
       action: 'updated_registry_application',
       entityType: 'task',
       entityId: task.id,
-      details: `Обновлены данные заявления для реестра экспертиз; незаполненных полей: ${missing.length}`,
+      details: `Обновлены данные заявления для реестра экспертиз; незаполненных полей: ${missing.length}${linkFailed ? '; связь с задачей не сохранена' : ''}`,
     });
     setChecked(true);
+
+    if (linkFailed) {
+      addToast({ type: 'error', title: 'Связь с задачей не сохранена', message: 'Проверьте статус и данные задачи' });
+      return;
+    }
+
+    setSavedSnapshot(values);
+    onSaved?.(linkedOpoId);
     addToast({
       type: missing.length ? 'info' : 'success',
       title: 'Данные сохранены',
@@ -236,11 +285,11 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
   };
 
   const handleDownload = async () => {
-    if (missing.length > 0) return;
+    if (missing.length > 0 || !savedSnapshot) return;
     setGenerating(true);
     try {
-      const blob = await generateDocxBlob(buildRegistryApplicationTemplate(), values);
-      const fileName = registryApplicationFileName(values.conclusionRegNumber);
+      const blob = await generateDocxBlob(buildRegistryApplicationTemplate(), savedSnapshot);
+      const fileName = registryApplicationFileName(savedSnapshot.conclusionRegNumber);
       triggerBlobDownload(blob, fileName);
       logAudit({
         userId: currentUser.id,
@@ -369,6 +418,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
                     onChange={(e) => {
                       const id = e.target.value;
                       const opo = hazardObjects.find((o) => o.id === id);
+                      invalidateSnapshot();
                       setDraft((d) => ({
                         ...d,
                         opoId: id,
@@ -440,7 +490,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
               variant="primary"
               size="sm"
               onClick={handleDownload}
-              disabled={missing.length > 0 || generating}
+              disabled={missing.length > 0 || !savedSnapshot || generating}
               icon={<Download className="w-3.5 h-3.5" />}
             >
               {generating ? 'Формирование…' : 'Скачать заявление'}

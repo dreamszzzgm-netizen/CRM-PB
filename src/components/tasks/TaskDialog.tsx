@@ -1655,6 +1655,9 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
           task={existingTask}
           isOpen={isRegistryModalOpen}
           onClose={() => setIsRegistryModalOpen(false)}
+          onSaved={(opoId) => {
+            if (opoId) setSelectedOpoId(opoId);
+          }}
         />
       )}
     </div>
