@@ -13,6 +13,11 @@ import {
   UiConfigState,
   OrgContact,
   ORG_CONTACT_TYPE_LABELS,
+  SectionId,
+  NpaDocument,
+  NpaDictionaries,
+  NomenclatureItem,
+  DocxTemplate,
 } from '../types';
 import {
   initStorage,
@@ -31,6 +36,10 @@ import {
   getZepbRegistry,
   getImportReports,
   getUiConfig,
+  getNpaDocuments,
+  getNpaDictionaries,
+  getNomenclatureItems,
+  getDocxTemplates,
   saveOrganization,
   deleteOrganization as deleteStorageOrganization,
   saveOrgContact,
@@ -52,12 +61,21 @@ import {
   importZepbRegistry as importStorageZepbRegistry,
   linkZepbRegistryRecord as linkStorageZepbRegistryRecord,
   deleteZepbRegistryRecord as deleteStorageZepbRegistryRecord,
+  saveNpaDocument as saveStorageNpaDocument,
+  saveNpaDictionaries as saveStorageNpaDictionaries,
+  saveNomenclatureItem as saveStorageNomenclatureItem,
+  archiveNomenclatureItem as archiveStorageNomenclatureItem,
+  generateNomenclatureNumber as generateStorageNomenclatureNumber,
+  saveDocxTemplate as saveStorageDocxTemplate,
+  deleteDocxTemplate as deleteStorageDocxTemplate,
   resetToDemoData as resetStorageDemoData,
 } from '../lib/storage';
 import { getDefaultUiConfig, getVisibleConfigItems } from '../lib/ui-config';
 import { ZepbParsedRow } from '../lib/zepb-import';
 
-export type ActiveTab = 'organizations' | 'tasks' | 'expertises' | 'calendar' | 'reports' | 'settings';
+export type ActiveTab = SectionId;
+export type OrgDetailSubTab = 'overview' | 'opos' | 'expertises' | 'documents' | 'tasks';
+export type OrgQuickViewFilter = 'all' | 'attention' | 'archived';
 
 export interface ToastMessage {
   id: string;
@@ -82,10 +100,17 @@ interface AppContextType {
   auditLogs: AuditLog[];
   notificationSettings: NotificationSettings;
   uiConfig: UiConfigState;
+  npaDocuments: NpaDocument[];
+  npaDictionaries: NpaDictionaries;
+  nomenclatureItems: NomenclatureItem[];
+  docxTemplates: DocxTemplate[];
   
   // Selected items for modals
   selectedOrgId: string | null;
   setSelectedOrgId: (id: string | null) => void;
+  selectedOrgSubTab: OrgDetailSubTab;
+  setSelectedOrgSubTab: (tab: OrgDetailSubTab) => void;
+  openOrganizationDetail: (orgId: string, subTab?: OrgDetailSubTab) => void;
   selectedTaskId: string | null;
   setSelectedTaskId: (id: string | null) => void;
   
@@ -97,9 +122,11 @@ interface AppContextType {
   isProjectTemplateOpen: boolean;
   setIsProjectTemplateOpen: (open: boolean) => void;
 
-  // Global search
+  // Global search & organization quick view filter
   globalSearch: string;
   setGlobalSearch: (s: string) => void;
+  orgQuickViewFilter: OrgQuickViewFilter;
+  setOrgQuickViewFilter: (view: OrgQuickViewFilter) => void;
 
   // Toast
   toasts: ToastMessage[];
@@ -132,6 +159,18 @@ interface AppContextType {
   updateSettings: (settings: NotificationSettings) => void;
   updateUiConfig: (config: UiConfigState) => void;
   resetUiConfig: () => void;
+  createOrUpdateNpa: (
+    doc: Partial<NpaDocument> & { docType: string; number: string; fullTitle: string; shortTitle: string },
+    options?: { replaceFileId?: string }
+  ) => NpaDocument;
+  updateNpaDictionaries: (dict: NpaDictionaries) => NpaDictionaries;
+  createOrUpdateNomenclature: (
+    item: Partial<NomenclatureItem> & { index: string; title: string; docType: string; prefix: string }
+  ) => NomenclatureItem;
+  toggleArchiveNomenclature: (id: string, archive: boolean) => void;
+  issueNomenclatureNumber: (nomenclatureId: string) => { number: string; item: NomenclatureItem };
+  createOrUpdateDocxTemplate: (tpl: Partial<DocxTemplate> & { name: string; bodyTemplate: string }) => DocxTemplate;
+  deleteDocxTemplate: (id: string) => void;
   resetData: () => void;
 }
 
@@ -152,13 +191,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [notificationSettings, setNotificationSettingsState] = useState<NotificationSettings>(getNotificationSettings());
   const [uiConfig, setUiConfigState] = useState<UiConfigState>(() => getDefaultUiConfig());
+  const [npaDocuments, setNpaDocuments] = useState<NpaDocument[]>([]);
+  const [npaDictionaries, setNpaDictionaries] = useState<NpaDictionaries>(() => getNpaDictionaries());
+  const [nomenclatureItems, setNomenclatureItems] = useState<NomenclatureItem[]>([]);
+  const [docxTemplates, setDocxTemplates] = useState<DocxTemplate[]>([]);
 
-  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
+  const [selectedOrgId, setSelectedOrgIdState] = useState<string | null>(null);
+  const [selectedOrgSubTab, setSelectedOrgSubTab] = useState<OrgDetailSubTab>('overview');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+
+  const setSelectedOrgId = useCallback((id: string | null) => {
+    setSelectedOrgIdState(id);
+    if (!id) {
+      setSelectedOrgSubTab('overview');
+    }
+  }, []);
+
+  const openOrganizationDetail = useCallback((orgId: string, subTab: OrgDetailSubTab = 'overview') => {
+    setSelectedOrgSubTab(subTab);
+    setSelectedOrgIdState(orgId);
+  }, []);
   const [isNewOrgOpen, setIsNewOrgOpen] = useState<boolean>(false);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState<boolean>(false);
   const [isProjectTemplateOpen, setIsProjectTemplateOpen] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
+  const [orgQuickViewFilter, setOrgQuickViewFilter] = useState<OrgQuickViewFilter>('all');
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -187,6 +244,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditLogs(getAuditLogs());
     setNotificationSettingsState(getNotificationSettings());
     setUiConfigState(getUiConfig());
+    setNpaDocuments(getNpaDocuments());
+    setNpaDictionaries(getNpaDictionaries());
+    setNomenclatureItems(getNomenclatureItems());
+    setDocxTemplates(getDocxTemplates());
     setCurUser(getCurrentUser());
   }, []);
 
@@ -411,6 +472,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const createOrUpdateNpa = (
+    doc: Partial<NpaDocument> & { docType: string; number: string; fullTitle: string; shortTitle: string },
+    options?: { replaceFileId?: string }
+  ) => {
+    const res = saveStorageNpaDocument(doc, options);
+    addToast({
+      type: 'success',
+      title: doc.id ? 'Карточка НПА обновлена' : 'НПА добавлен в справочник',
+      message: `${res.shortTitle} (№ ${res.number})`,
+    });
+    return res;
+  };
+
+  const updateNpaDictionaries = (dict: NpaDictionaries) => {
+    const saved = saveStorageNpaDictionaries(dict);
+    addToast({
+      type: 'success',
+      title: 'Справочники НПА сохранены',
+      message: `Типов: ${saved.docTypes.length}, тематик: ${saved.topics.length}`,
+    });
+    return saved;
+  };
+
+  const createOrUpdateNomenclature = (
+    item: Partial<NomenclatureItem> & { index: string; title: string; docType: string; prefix: string }
+  ) => {
+    const saved = saveStorageNomenclatureItem(item);
+    addToast({
+      type: 'success',
+      title: item.id ? 'Позиция номенклатуры обновлена' : 'Позиция номенклатуры создана',
+      message: `${saved.index} — ${saved.title}`,
+    });
+    return saved;
+  };
+
+  const toggleArchiveNomenclature = (id: string, archive: boolean) => {
+    const updated = archiveStorageNomenclatureItem(id, archive);
+    if (updated) {
+      addToast({
+        type: 'info',
+        title: archive ? 'Позиция переведена в архив' : 'Позиция возвращена в работу',
+        message: `${updated.index} — ${updated.title}`,
+      });
+    }
+  };
+
+  const issueNomenclatureNumber = (nomenclatureId: string) => {
+    const res = generateStorageNomenclatureNumber(nomenclatureId);
+    addToast({
+      type: 'success',
+      title: 'Присвоен регистрационный номер',
+      message: res.number,
+    });
+    return res;
+  };
+
+  const createOrUpdateDocxTemplate = (
+    tpl: Partial<DocxTemplate> & { name: string; bodyTemplate: string }
+  ) => {
+    const saved = saveStorageDocxTemplate(tpl);
+    addToast({
+      type: 'success',
+      title: tpl.id ? 'Шаблон DOCX обновлён' : 'Шаблон DOCX добавлен',
+      message: saved.name,
+    });
+    return saved;
+  };
+
+  const deleteDocxTemplate = (id: string) => {
+    deleteStorageDocxTemplate(id);
+    addToast({
+      type: 'info',
+      title: 'Шаблон DOCX удалён',
+    });
+  };
+
   const resetData = () => {
     resetStorageDemoData();
     addToast({
@@ -438,8 +575,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auditLogs,
         notificationSettings,
         uiConfig,
+        npaDocuments,
+        npaDictionaries,
+        nomenclatureItems,
+        docxTemplates,
         selectedOrgId,
         setSelectedOrgId,
+        selectedOrgSubTab,
+        setSelectedOrgSubTab,
+        openOrganizationDetail,
         selectedTaskId,
         setSelectedTaskId,
         isNewOrgOpen,
@@ -450,6 +594,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsProjectTemplateOpen,
         globalSearch,
         setGlobalSearch,
+        orgQuickViewFilter,
+        setOrgQuickViewFilter,
         toasts,
         addToast,
         removeToast,
@@ -475,6 +621,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateSettings,
         updateUiConfig,
         resetUiConfig,
+        createOrUpdateNpa,
+        updateNpaDictionaries,
+        createOrUpdateNomenclature,
+        toggleArchiveNomenclature,
+        issueNomenclatureNumber,
+        createOrUpdateDocxTemplate,
+        deleteDocxTemplate,
         resetData,
       }}
     >

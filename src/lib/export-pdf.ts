@@ -1,4 +1,5 @@
-import { Organization, HazardObject, Expertise, DocumentItem, Task } from '../types';
+import { jsPDF } from 'jspdf';
+import { Organization, HazardObject, Expertise, DocumentItem, Task, User } from '../types';
 import { TASK_TYPE_LABELS, EXPERTISE_LIFECYCLE_LABELS } from './checklist-templates';
 
 /**
@@ -300,4 +301,227 @@ export function exportTaskPassportPDF(task: Task, org?: Organization) {
   printWindow.document.open();
   printWindow.document.write(html);
   printWindow.document.close();
+}
+
+export interface TaskAnalyticsReportInput {
+  periodLabel: string;
+  activeViewLabel: string;
+  totalOrgs: number;
+  totalOpos: number;
+  totalExps: number;
+  tasks: Task[];
+  users: User[];
+  comparisonRows?: Array<{ label: string; current: number; previous: number }>;
+}
+
+/**
+ * Generates and downloads a real A4 PDF summary of task analytics & KPI state
+ * via off-screen high-DPI canvas rendering + jsPDF so Cyrillic typography renders crisply.
+ */
+export function exportTaskAnalyticsReportPDF(input: TaskAnalyticsReportInput) {
+  const {
+    periodLabel,
+    activeViewLabel,
+    totalOrgs,
+    totalOpos,
+    totalExps,
+    tasks,
+    users,
+    comparisonRows = [],
+  } = input;
+
+  const now = new Date();
+  const totalTasks = tasks.length;
+  const doneTasks = tasks.filter((t) => t.status === 'done').length;
+  const cancelledTasks = tasks.filter((t) => t.status === 'cancelled').length;
+  const overdueTasks = tasks.filter((t) => {
+    if (t.status === 'done' || t.status === 'cancelled' || !t.deadline) return false;
+    return new Date(t.deadline) < now;
+  }).length;
+  const overdueShare = totalTasks > 0 ? Math.round((overdueTasks / totalTasks) * 100) : 0;
+  const completionRate = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+
+  const statusCounts: Array<{ label: string; count: number; color: string }> = [
+    { label: 'Новые', count: tasks.filter((t) => t.status === 'new').length, color: '#3b82f6' },
+    { label: 'В работе', count: tasks.filter((t) => t.status === 'in_progress').length, color: '#f59e0b' },
+    { label: 'Ожидание', count: tasks.filter((t) => t.status === 'waiting').length, color: '#8b5cf6' },
+    { label: 'На проверке', count: tasks.filter((t) => t.status === 'review').length, color: '#06b6d4' },
+    { label: 'Выполнено', count: doneTasks, color: '#10b981' },
+    { label: 'Отменено', count: cancelledTasks, color: '#94a3b8' },
+  ];
+
+  // Build A4 canvas (1240 x 1754 px at ~150 DPI)
+  const W = 1240;
+  const H = 1754;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  // Background
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  // Header band
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, W, 150);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+  ctx.fillText('АНАЛИТИЧЕСКИЙ ОТЧЁТ ПО ЗАДАЧАМ И ПБ', 56, 68);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '20px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+  ctx.fillText(
+    `ПБ-Эксперт CRM • Раздел: ${activeViewLabel} • Период: ${periodLabel} • Сформировано: ${now.toLocaleString('ru-RU')}`,
+    56,
+    110
+  );
+
+  // KPI Cards Row
+  const kpis = [
+    { title: 'Всего задач', val: String(totalTasks), sub: `Выполнено: ${completionRate}%`, accent: '#2563eb' },
+    { title: 'Просрочено задач', val: String(overdueTasks), sub: `Доля просрочки: ${overdueShare}%`, accent: overdueTasks > 0 ? '#dc2626' : '#059669' },
+    { title: 'Организаций / ОПО', val: `${totalOrgs} / ${totalOpos}`, sub: `Экспертиз ПБ: ${totalExps}`, accent: '#0f766e' },
+    { title: 'Сотрудников в работе', val: String(users.length), sub: 'Исполнители и эксперты', accent: '#7c3aed' },
+  ];
+
+  const cardW = 266;
+  const cardH = 128;
+  kpis.forEach((k, idx) => {
+    const x = 56 + idx * (cardW + 21);
+    const y = 185;
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.fillRect(x, y, cardW, cardH);
+    ctx.strokeRect(x, y, cardW, cardH);
+
+    ctx.fillStyle = k.accent;
+    ctx.fillRect(x, y, 8, cardH);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 17px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+    ctx.fillText(k.title, x + 22, y + 36);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 36px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+    ctx.fillText(k.val, x + 22, y + 84);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '15px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+    ctx.fillText(k.sub, x + 22, y + 112);
+  });
+
+  // Section 1: Task Status Bar Chart
+  let curY = 365;
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 24px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+  ctx.fillText('1. Распределение задач по статусам', 56, curY);
+  curY += 24;
+
+  const maxCount = Math.max(1, ...statusCounts.map((s) => s.count));
+  statusCounts.forEach((s, idx) => {
+    const rowY = curY + idx * 54;
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 18px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+    ctx.fillText(s.label, 56, rowY + 26);
+
+    const barX = 240;
+    const maxBarW = 820;
+    const barW = Math.max(6, Math.round((s.count / maxCount) * maxBarW));
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(barX, rowY + 6, maxBarW, 28);
+    ctx.fillStyle = s.color;
+    ctx.fillRect(barX, rowY + 6, barW, 28);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 18px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+    const pct = totalTasks > 0 ? Math.round((s.count / totalTasks) * 100) : 0;
+    ctx.fillText(`${s.count} (${pct}%)`, barX + maxBarW + 18, rowY + 26);
+  });
+
+  // Section 2: Period comparison metrics if provided
+  curY = 740;
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 24px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+  ctx.fillText(`2. Динамика показателей за период (${periodLabel})`, 56, curY);
+  curY += 20;
+
+  if (comparisonRows.length > 0) {
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(56, curY + 12, W - 112, 42);
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 17px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+    ctx.fillText('Показатель', 76, curY + 39);
+    ctx.fillText('Текущий период', 680, curY + 39);
+    ctx.fillText('Предыдущий период', 920, curY + 39);
+
+    comparisonRows.slice(0, 6).forEach((row, idx) => {
+      const ry = curY + 54 + idx * 46;
+      ctx.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+      ctx.fillRect(56, ry, W - 112, 46);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.strokeRect(56, ry, W - 112, 46);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '18px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+      ctx.fillText(row.label, 76, ry + 29);
+      ctx.font = 'bold 18px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+      ctx.fillText(String(row.current), 720, ry + 29);
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(String(row.previous), 980, ry + 29);
+    });
+    curY += 54 + comparisonRows.slice(0, 6).length * 46 + 44;
+  } else {
+    curY += 40;
+  }
+
+  // Section 3: Workload by Assignee
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 24px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+  ctx.fillText('3. Нагрузка по исполнителям', 56, curY);
+  curY += 18;
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(56, curY + 12, W - 112, 42);
+  ctx.fillStyle = '#334155';
+  ctx.font = 'bold 17px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+  ctx.fillText('Сотрудник', 76, curY + 39);
+  ctx.fillText('Активные', 660, curY + 39);
+  ctx.fillText('Выполнено', 820, curY + 39);
+  ctx.fillText('Просрочено', 990, curY + 39);
+
+  users.slice(0, 8).forEach((u, idx) => {
+    const uTasks = tasks.filter((t) => t.assigneeId === u.id || (t.assigneeIds || []).includes(u.id));
+    const uDone = uTasks.filter((t) => t.status === 'done').length;
+    const uActive = uTasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
+    const uOverdue = uTasks.filter(
+      (t) => t.status !== 'done' && t.status !== 'cancelled' && t.deadline && new Date(t.deadline) < now
+    ).length;
+
+    const ry = curY + 54 + idx * 44;
+    ctx.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+    ctx.fillRect(56, ry, W - 112, 44);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.strokeRect(56, ry, W - 112, 44);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '17px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+    ctx.fillText(u.fullName, 76, ry + 28);
+    ctx.fillText(String(uActive), 690, ry + 28);
+    ctx.fillStyle = '#059669';
+    ctx.fillText(String(uDone), 855, ry + 28);
+    ctx.fillStyle = uOverdue > 0 ? '#dc2626' : '#64748b';
+    ctx.fillText(String(uOverdue), 1030, ry + 28);
+  });
+
+  // Footer
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '15px system-ui, -apple-system, Segoe UI, Arial, sans-serif';
+  ctx.fillText('Сформировано в программном комплексе ПБ-Эксперт CRM', 56, H - 48);
+
+  const imgData = canvas.toDataURL('image/png');
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
+  pdf.save(`PB_Task_Analytics_Report_${now.toISOString().split('T')[0]}.pdf`);
 }

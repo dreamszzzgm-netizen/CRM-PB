@@ -8,6 +8,7 @@ import {
   downloadSyntheticZepbSampleXLS,
   formatZepbDate,
 } from '../../lib/zepb-import';
+import { PearlButton } from '@/components/ui/pearl-button';
 import {
   Upload,
   FileSpreadsheet,
@@ -122,38 +123,35 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({ isOpen, onCl
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs">
+            <div className="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
               <button
                 type="button"
                 onClick={() => setActiveMode('upload')}
-                className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                  activeMode === 'upload'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300'
+                className={`pearl-btn h-7 px-2.5 rounded-lg text-xs ${
+                  activeMode === 'upload' ? 'pearl-btn-primary' : 'pearl-btn-secondary'
                 }`}
               >
-                Импорт файла
+                <span className="relative z-10">Импорт файла</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveMode('history')}
-                className={`px-3 py-1 rounded-md font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                  activeMode === 'history'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300'
+                className={`pearl-btn h-7 px-2.5 rounded-lg text-xs gap-1.5 ${
+                  activeMode === 'history' ? 'pearl-btn-primary' : 'pearl-btn-secondary'
                 }`}
               >
-                <History className="w-3.5 h-3.5" />
-                <span>Журнал ({importReports.length})</span>
+                <History className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">Журнал ({importReports.length})</span>
               </button>
             </div>
 
             <button
               type="button"
               onClick={handleClose}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg"
+              aria-label="Закрыть"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4 relative z-10" />
             </button>
           </div>
         </div>
@@ -183,14 +181,14 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({ isOpen, onCl
                   </div>
                 </div>
 
-                <button
-                  type="button"
+                <PearlButton
+                  variant="secondary"
+                  size="sm"
                   onClick={downloadSyntheticZepbSampleXLS}
-                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-blue-200 dark:border-slate-700 text-blue-700 dark:text-blue-300 rounded-lg font-medium transition-colors cursor-pointer"
+                  icon={<Download className="w-3.5 h-3.5 text-blue-600" />}
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Синтетический образец XLSX</span>
-                </button>
+                  Синтетический образец XLSX
+                </PearlButton>
               </div>
 
               {/* Dropzone */}
@@ -489,32 +487,28 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({ isOpen, onCl
           </div>
           <div className="flex items-center gap-2">
             {parseResult && activeMode === 'upload' && (
-              <button
-                type="button"
+              <PearlButton
+                variant="ghost"
+                size="sm"
                 onClick={resetState}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                icon={<RefreshCw className="w-3.5 h-3.5" />}
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Сбросить</span>
-              </button>
+                Сбросить
+              </PearlButton>
             )}
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-4 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg cursor-pointer"
-            >
+            <PearlButton variant="secondary" size="sm" onClick={handleClose}>
               Закрыть
-            </button>
+            </PearlButton>
             {activeMode === 'upload' && parseResult && canImport && (
-              <button
-                type="button"
+              <PearlButton
+                variant="primary"
+                size="sm"
                 disabled={applicableCount === 0}
                 onClick={handleApplyImport}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg shadow-xs cursor-pointer"
+                icon={<CheckCircle2 className="w-3.5 h-3.5" />}
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Импортировать в реестр ЗЭПБ ({applicableCount})</span>
-              </button>
+                Импортировать в реестр ЗЭПБ ({applicableCount})
+              </PearlButton>
             )}
           </div>
         </div>

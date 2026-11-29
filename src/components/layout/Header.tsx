@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useApp, ActiveTab } from '../../context/AppContext';
-import { SectionId } from '../../types';
+import { SectionId, UserRole } from '../../types';
 import { getVisibleConfigItems } from '../../lib/ui-config';
+import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
+import { PearlButton } from '@/components/ui/pearl-button';
+import { GlobalSearch } from './GlobalSearch';
 import {
   Building2,
   CheckSquare,
@@ -11,12 +14,20 @@ import {
   Plus,
   Search,
   RotateCcw,
-  Sparkles,
   ChevronDown,
   FileCheck2,
   Menu,
   X,
+  Scale,
+  ShieldAlert,
+  FilePlus2,
 } from 'lucide-react';
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  admin: 'Администратор',
+  operator: 'Оператор',
+  viewer: 'Наблюдатель',
+};
 
 export const Header: React.FC = () => {
   const {
@@ -27,46 +38,51 @@ export const Header: React.FC = () => {
     users,
     organizations,
     tasks,
-    expertises,
-    zepbRegistry,
     uiConfig,
-    globalSearch,
-    setGlobalSearch,
+    selectedOrgId,
+    openOrganizationDetail,
     setIsNewTaskOpen,
     setIsNewOrgOpen,
-    setIsProjectTemplateOpen,
     resetData,
+    addToast,
   } = useApp();
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
 
-  const activeTasksCount = tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
-  const expiredDocsCount = organizations.reduce((acc, o) => acc + (o.expiredDocs || 0), 0);
+  const overdueTasksCount = useMemo(() => {
+    const now = new Date();
+    return tasks.filter(
+      (t) => getTaskDeadlineUrgency(t.deadline, t.status, now).state === 'overdue'
+    ).length;
+  }, [tasks]);
 
   const navItemsById: Record<
     SectionId,
-    { id: ActiveTab; label: string; icon: React.ReactNode; badge?: number | string; badgeColor?: string }
+    { id: ActiveTab; label: string; icon: React.ReactNode; alertBadge?: number }
   > = {
     organizations: {
       id: 'organizations',
       label: 'Организации',
       icon: <Building2 className="w-4 h-4 shrink-0" />,
-      badge: organizations.length,
     },
     tasks: {
       id: 'tasks',
       label: 'Задачи',
       icon: <CheckSquare className="w-4 h-4 shrink-0" />,
-      badge: activeTasksCount,
-      badgeColor: 'bg-blue-500 text-white',
+      alertBadge: overdueTasksCount > 0 ? overdueTasksCount : undefined,
     },
     expertises: {
       id: 'expertises',
       label: 'Экспертизы ПБ',
       icon: <FileCheck2 className="w-4 h-4 shrink-0" />,
-      badge: expertises.length + zepbRegistry.length,
+    },
+    npa: {
+      id: 'npa',
+      label: 'Справочник НПА',
+      icon: <Scale className="w-4 h-4 shrink-0" />,
     },
     calendar: {
       id: 'calendar',
@@ -77,8 +93,6 @@ export const Header: React.FC = () => {
       id: 'reports',
       label: 'Отчёты',
       icon: <BarChart3 className="w-4 h-4 shrink-0" />,
-      badge: expiredDocsCount > 0 ? `! ${expiredDocsCount}` : undefined,
-      badgeColor: 'bg-rose-500 text-white',
     },
     settings: {
       id: 'settings',
@@ -92,27 +106,82 @@ export const Header: React.FC = () => {
       protectAdminSettingsId: 'settings',
     });
     return visible.map((cfg) => navItemsById[cfg.id]).filter(Boolean);
-  }, [uiConfig.sections, currentUser.role, organizations.length, activeTasksCount, expertises.length, zepbRegistry.length, expiredDocsCount]);
+  }, [uiConfig.sections, currentUser.role, overdueTasksCount]);
 
   const handleSelectTab = (tabId: ActiveTab) => {
     setActiveTab(tabId);
     setIsMobileMenuOpen(false);
   };
 
+  const handleQuickCreateAction = (action: 'org' | 'task' | 'exp' | 'opo' | 'doc') => {
+    setIsQuickAddOpen(false);
+    setIsMobileMenuOpen(false);
+
+    if (action === 'org') {
+      setActiveTab('organizations');
+      setIsNewOrgOpen(true);
+      return;
+    }
+
+    if (action === 'task') {
+      setActiveTab('tasks');
+      setIsNewTaskOpen(true);
+      return;
+    }
+
+    if (action === 'exp') {
+      const targetOrgId = selectedOrgId || organizations.find((o) => !o.archived)?.id;
+      if (targetOrgId) {
+        setActiveTab('organizations');
+        openOrganizationDetail(targetOrgId, 'expertises');
+      } else {
+        setActiveTab('expertises');
+        addToast({
+          type: 'info',
+          title: 'Сначала добавьте организацию',
+          message: 'Экспертиза ПБ привязывается к организации-заказчику',
+        });
+      }
+      return;
+    }
+
+    if (action === 'opo') {
+      const targetOrgId = selectedOrgId || organizations.find((o) => !o.archived)?.id;
+      if (targetOrgId) {
+        setActiveTab('organizations');
+        openOrganizationDetail(targetOrgId, 'opos');
+      } else {
+        setActiveTab('organizations');
+        setIsNewOrgOpen(true);
+      }
+      return;
+    }
+
+    if (action === 'doc') {
+      const targetOrgId = selectedOrgId || organizations.find((o) => !o.archived)?.id;
+      if (targetOrgId) {
+        setActiveTab('organizations');
+        openOrganizationDetail(targetOrgId, 'documents');
+      } else {
+        setActiveTab('npa');
+      }
+    }
+  };
+
   const renderSidebarBody = (isMobile = false) => (
     <>
       {/* Logo */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-slate-800 shrink-0">
+      <div className="h-16 px-4 flex items-center justify-between border-b border-slate-800/80 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center shadow-xs shrink-0">
+          <div className="w-8 h-8 bg-[#0358A1] rounded-lg flex items-center justify-center shrink-0">
             <span className="text-white font-bold text-xs tracking-tight">ПБ</span>
           </div>
           <div className="min-w-0">
             <div className="text-white font-semibold text-sm tracking-tight truncate">
               ПБ-Эксперт CRM
             </div>
-            <div className="text-[10px] text-slate-400 truncate">
-              Промбезопасность 116-ФЗ
+            <div className="text-[11px] text-slate-400 truncate">
+              Промышленная безопасность
             </div>
           </div>
         </div>
@@ -128,104 +197,81 @@ export const Header: React.FC = () => {
         )}
       </div>
 
-      {/* Search & Quick Create */}
-      <div className="p-3 space-y-2.5 border-b border-slate-800/80 shrink-0">
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            value={globalSearch}
-            onChange={(e) => setGlobalSearch(e.target.value)}
-            placeholder="Поиск по ИНН, ОПО, ЭПБ..."
-            className="w-full pl-8 pr-7 py-1.5 bg-slate-800/90 hover:bg-slate-800 focus:bg-slate-800 border border-slate-700 focus:border-blue-500 rounded-md text-xs text-slate-200 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 transition-colors"
-          />
-          {globalSearch && (
-            <button
-              type="button"
-              onClick={() => setGlobalSearch('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 hover:text-slate-200 cursor-pointer"
+      {/* Quick Create */}
+      {currentUser.role !== 'viewer' && (
+        <div className="p-3 border-b border-slate-800/80 shrink-0">
+          <div className="relative">
+            <PearlButton
+              variant="primary"
+              size="sm"
+              fullWidth
+              onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
+              id={isMobile ? undefined : 'btn-quick-add'}
+              icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />}
+              trailingIcon={
+                <ChevronDown
+                  className={`w-3.5 h-3.5 opacity-80 transition-transform ${
+                    isQuickAddOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              }
             >
-              ✕
-            </button>
-          )}
-        </div>
+              Создать
+            </PearlButton>
 
-        {/* Quick Add Button */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
-            className="w-full flex items-center justify-between px-3 py-2 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white rounded-lg text-xs font-medium shadow-xs transition-colors cursor-pointer"
-            id={isMobile ? undefined : 'btn-quick-add'}
-          >
-            <span className="flex items-center gap-1.5">
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Создать</span>
-            </span>
-            <ChevronDown className={`w-3.5 h-3.5 opacity-80 transition-transform ${isQuickAddOpen ? 'rotate-180' : ''}`} />
-          </button>
-
-          {isQuickAddOpen && (
-            <>
-              <div className="fixed inset-0 z-20" onClick={() => setIsQuickAddOpen(false)} />
-              <div className="absolute left-0 right-0 mt-1.5 bg-slate-800 border border-slate-700 rounded-lg shadow-xl py-1.5 z-30 animate-in fade-in zoom-in-95">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsQuickAddOpen(false);
-                    setIsMobileMenuOpen(false);
-                    setIsNewTaskOpen(true);
-                  }}
-                  className="w-full px-3 py-2 text-left text-xs hover:bg-slate-700/80 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
-                >
-                  <CheckSquare className="w-4 h-4 text-sky-400 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">Новая задача / ЭПБ</div>
-                    <div className="text-[10px] text-slate-400 truncate">С чек-листом и ОПО</div>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsQuickAddOpen(false);
-                    setIsMobileMenuOpen(false);
-                    setIsProjectTemplateOpen(true);
-                  }}
-                  className="w-full px-3 py-2 text-left text-xs hover:bg-slate-700/80 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">Из шаблона проекта</div>
-                    <div className="text-[10px] text-slate-400 truncate">Пакет задач РТН</div>
-                  </div>
-                </button>
-                <div className="my-1 border-t border-slate-700" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsQuickAddOpen(false);
-                    setIsMobileMenuOpen(false);
-                    setIsNewOrgOpen(true);
-                  }}
-                  className="w-full px-3 py-2 text-left text-xs hover:bg-slate-700/80 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
-                >
-                  <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">Добавить организацию</div>
-                    <div className="text-[10px] text-slate-400 truncate">Клиент, ИНН, ОПО</div>
-                  </div>
-                </button>
-              </div>
-            </>
-          )}
+            {isQuickAddOpen && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setIsQuickAddOpen(false)} />
+                <div className="absolute left-0 right-0 mt-1.5 bg-slate-900 border border-slate-700 rounded-lg shadow-xl py-1.5 z-30">
+                  <button
+                    type="button"
+                    onClick={() => handleQuickCreateAction('org')}
+                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Building2 className="w-4 h-4 text-sky-400 shrink-0" />
+                    <span className="font-medium truncate">Организацию</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickCreateAction('task')}
+                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <CheckSquare className="w-4 h-4 text-sky-400 shrink-0" />
+                    <span className="font-medium truncate">Задачу</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickCreateAction('exp')}
+                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <FileCheck2 className="w-4 h-4 text-sky-400 shrink-0" />
+                    <span className="font-medium truncate">Экспертизу ПБ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickCreateAction('opo')}
+                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-sky-400 shrink-0" />
+                    <span className="font-medium truncate">Объект ОПО</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleQuickCreateAction('doc')}
+                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <FilePlus2 className="w-4 h-4 text-sky-400 shrink-0" />
+                    <span className="font-medium truncate">Документ</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Vertical Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
-        <div className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-          Разделы
-        </div>
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-0.5" aria-label="Основная навигация">
         {navItems.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -234,25 +280,22 @@ export const Header: React.FC = () => {
               type="button"
               onClick={() => handleSelectTab(tab.id)}
               id={isMobile ? undefined : `tab-${tab.id}`}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+              className={`relative w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 isActive
-                  ? 'bg-blue-600/15 text-blue-400 border border-blue-500/25 shadow-xs'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800/60 border border-transparent'
+                  ? 'bg-[#0358A1]/25 text-white before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r before:bg-[#38BDF8]'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800/55'
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
-                {tab.icon}
+                <span className={isActive ? 'text-[#7DD3FC]' : 'text-slate-400'}>{tab.icon}</span>
                 <span className="truncate">{tab.label}</span>
               </span>
-              {tab.badge !== undefined && (
+              {tab.alertBadge !== undefined && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded font-bold leading-tight shrink-0 ${
-                    isActive
-                      ? 'bg-blue-500/25 text-blue-300'
-                      : tab.badgeColor || 'bg-slate-800 text-slate-300 border border-slate-700'
-                  }`}
+                  title={`Просрочено задач: ${tab.alertBadge}`}
+                  className="text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded bg-[#D9364F] text-white leading-none shrink-0"
                 >
-                  {tab.badge}
+                  {tab.alertBadge}
                 </span>
               )}
             </button>
@@ -261,17 +304,22 @@ export const Header: React.FC = () => {
       </nav>
 
       {/* Bottom User Profile Switcher */}
-      <div className="p-3 border-t border-slate-800 shrink-0 relative">
+      <div className="p-3 border-t border-slate-800/80 shrink-0 relative">
         <button
           type="button"
           onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-          className="w-full flex items-center justify-between gap-2.5 text-slate-300 hover:text-white p-1.5 rounded-lg hover:bg-slate-800/60 transition-colors cursor-pointer text-left"
+          className="w-full flex items-center justify-between gap-2.5 text-slate-300 hover:text-white p-1.5 rounded-md hover:bg-slate-800/60 transition-colors cursor-pointer text-left"
           id={isMobile ? undefined : 'btn-user-profile'}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 bg-slate-700 rounded-full flex items-center justify-center border border-slate-600 font-bold text-slate-300 text-xs overflow-hidden shrink-0">
+            <div className="w-8 h-8 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700 font-semibold text-slate-200 text-xs overflow-hidden shrink-0">
               {currentUser.avatar ? (
-                <img src={currentUser.avatar} alt={currentUser.fullName} className="w-full h-full object-cover" />
+                <img
+                  src={currentUser.avatar}
+                  alt={currentUser.fullName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
               ) : (
                 <span>{currentUser.fullName.charAt(0)}</span>
               )}
@@ -280,32 +328,36 @@ export const Header: React.FC = () => {
               <p className="text-xs font-semibold text-white leading-tight truncate">
                 {currentUser.fullName.split(' ')[0]} {currentUser.fullName.split(' ')[1]?.[0] || ''}.
               </p>
-              <p className="text-[10px] text-slate-400 opacity-80 leading-tight truncate">
-                Роль: {currentUser.role}
+              <p className="text-[11px] text-slate-400 leading-tight truncate mt-0.5">
+                {ROLE_LABELS[currentUser.role]}
               </p>
             </div>
           </div>
-          <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${isUserMenuOpen ? 'rotate-180' : ''}`} />
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+              isUserMenuOpen ? 'rotate-180' : ''
+            }`}
+          />
         </button>
 
         {isUserMenuOpen && (
           <>
             <div className="fixed inset-0 z-20" onClick={() => setIsUserMenuOpen(false)} />
-            <div className="absolute bottom-full left-3 right-3 mb-2 bg-slate-800 border border-slate-700 rounded-lg shadow-xl py-2 z-30 animate-in fade-in zoom-in-95">
-              <div className="px-3.5 py-2 border-b border-slate-700">
-                <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
-                  Текущий пользователь
+            <div className="absolute bottom-full left-3 right-3 mb-2 bg-slate-900 border border-slate-700 rounded-lg shadow-xl py-2 z-30">
+              <div className="px-3.5 py-2 border-b border-slate-800">
+                <div className="text-[11px] text-slate-400 font-medium">
+                  Аккаунт
                 </div>
                 <div className="font-semibold text-xs text-white mt-0.5 truncate">
                   {currentUser.fullName}
                 </div>
-                <div className="text-[11px] text-slate-300 truncate">
+                <div className="text-[11px] text-slate-400 truncate">
                   {currentUser.specialization || currentUser.email}
                 </div>
               </div>
 
-              <div className="px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Сменить роль:
+              <div className="px-3.5 py-1.5 text-[11px] font-medium text-slate-400">
+                Переключить профиль
               </div>
               <div className="max-h-48 overflow-y-auto">
                 {users.map((u) => (
@@ -316,29 +368,31 @@ export const Header: React.FC = () => {
                       setCurrentUser(u);
                       setIsUserMenuOpen(false);
                     }}
-                    className={`w-full px-3.5 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-700 transition-colors cursor-pointer ${
-                      u.id === currentUser.id ? 'bg-slate-700/60 font-semibold text-blue-400' : 'text-slate-300'
+                    className={`w-full px-3.5 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-800 transition-colors cursor-pointer ${
+                      u.id === currentUser.id ? 'bg-[#0358A1]/20 font-semibold text-sky-300' : 'text-slate-300'
                     }`}
                   >
                     <div className="min-w-0 pr-2">
                       <div className="truncate">{u.fullName}</div>
-                      <div className="text-[10px] text-slate-400 capitalize truncate">
-                        {u.role} • {u.specialization?.split('/')[0]}
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {ROLE_LABELS[u.role]}
                       </div>
                     </div>
-                    {u.id === currentUser.id && <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />}
+                    {u.id === currentUser.id && (
+                      <span className="text-[11px] font-semibold text-sky-400 shrink-0">Активен</span>
+                    )}
                   </button>
                 ))}
               </div>
 
-              <div className="my-1.5 border-t border-slate-700" />
+              <div className="my-1.5 border-t border-slate-800" />
               <button
                 type="button"
                 onClick={() => {
                   resetData();
                   setIsUserMenuOpen(false);
                 }}
-                className="w-full px-3.5 py-2 text-left text-xs text-amber-300 hover:bg-slate-700/80 flex items-center gap-2 transition-colors cursor-pointer"
+                className="w-full px-3.5 py-2 text-left text-xs text-amber-300 hover:bg-slate-800 flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 <span>Восстановить демо-базу</span>
@@ -353,23 +407,23 @@ export const Header: React.FC = () => {
   return (
     <>
       {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex md:flex-col md:w-64 md:shrink-0 md:sticky md:top-0 md:h-screen bg-[#0f172a] border-r border-slate-800 text-slate-100 shadow-md z-40">
+      <aside className="hidden md:flex md:flex-col md:w-64 md:shrink-0 md:sticky md:top-0 md:h-screen bg-[#0F1E2E] border-r border-slate-800/90 text-slate-100 z-40">
         {renderSidebarBody(false)}
       </aside>
 
       {/* Mobile Compact Header + Slide-over Sidebar */}
-      <header className="md:hidden sticky top-0 z-40 bg-[#0f172a] border-b border-slate-800 text-slate-100 shadow-md">
+      <header className="md:hidden sticky top-0 z-40 bg-[#0F1E2E] border-b border-slate-800 text-slate-100">
         <div className="h-14 px-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(true)}
               className="p-1.5 -ml-1.5 text-slate-300 hover:text-white rounded-md hover:bg-slate-800"
-              aria-label="Открыть боковую панель"
+              aria-label="Открыть меню"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="w-7 h-7 bg-blue-600 rounded-lg flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 bg-[#0358A1] rounded-md flex items-center justify-center shrink-0">
               <span className="text-white font-bold text-[11px]">ПБ</span>
             </div>
             <span className="text-white font-semibold text-sm tracking-tight truncate">
@@ -377,15 +431,39 @@ export const Header: React.FC = () => {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsNewTaskOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-md text-xs font-medium"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Создать</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsMobileSearchOpen((prev) => !prev)}
+              aria-label="Глобальный поиск"
+              aria-expanded={isMobileSearchOpen}
+              className="p-2 text-slate-300 hover:text-white rounded-md hover:bg-slate-800 transition-colors"
+            >
+              {isMobileSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+            </button>
+
+            {currentUser.role !== 'viewer' && (
+              <PearlButton
+                variant="primary"
+                size="xs"
+                onClick={() => setIsNewTaskOpen(true)}
+                icon={<Plus className="w-3.5 h-3.5" />}
+              >
+                Создать
+              </PearlButton>
+            )}
+          </div>
         </div>
+
+        {isMobileSearchOpen && (
+          <div className="px-4 pb-3 pt-1 border-t border-slate-800/80 bg-[#0F1E2E]">
+            <GlobalSearch
+              autoFocus
+              enableShortcut={false}
+              onNavigate={() => setIsMobileSearchOpen(false)}
+            />
+          </div>
+        )}
 
         {isMobileMenuOpen && (
           <div className="fixed inset-0 z-50 flex">
@@ -393,7 +471,7 @@ export const Header: React.FC = () => {
               className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
               onClick={() => setIsMobileMenuOpen(false)}
             />
-            <aside className="relative w-72 max-w-[85vw] h-full bg-[#0f172a] border-r border-slate-800 text-slate-100 flex flex-col z-10 shadow-2xl">
+            <aside className="relative w-72 max-w-[85vw] h-full bg-[#0F1E2E] border-r border-slate-800 text-slate-100 flex flex-col z-10 shadow-2xl">
               {renderSidebarBody(true)}
             </aside>
           </div>

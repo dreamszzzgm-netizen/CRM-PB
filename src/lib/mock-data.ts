@@ -425,12 +425,10 @@ export const INITIAL_TASKS: Task[] = [
     checklist: [
       { id: 'cl-1-1', taskId: 'task-1', text: 'Сбор и анализ технической и эксплуатационной документации', isChecked: true, checkedAt: '2026-08-03T10:00:00Z', sortOrder: 1 },
       { id: 'cl-1-2', taskId: 'task-1', text: 'Выезд эксперта на ОПО, визуальный и измерительный контроль (ВИК)', isChecked: true, checkedAt: '2026-08-10T16:00:00Z', sortOrder: 2 },
-      { id: 'cl-1-3', taskId: 'task-1', text: 'Неразрушающий контроль (УЗК, МК, ПВК)', isChecked: true, checkedAt: '2026-08-12T14:30:00Z', sortOrder: 3 },
-      { id: 'cl-1-4', taskId: 'task-1', text: 'Поверочные прочностные расчеты и оценка остаточного ресурса', isChecked: false, sortOrder: 4 },
-      { id: 'cl-1-5', taskId: 'task-1', text: 'Составление и оформление заключения экспертизы ПБ', isChecked: false, sortOrder: 5 },
-      { id: 'cl-1-6', taskId: 'task-1', text: 'Внутренний нормоконтроль и подписание ЭЦП эксперта', isChecked: false, sortOrder: 6 },
-      { id: 'cl-1-7', taskId: 'task-1', text: 'Подготовка заявления и подача в территориальный орган Ростехнадзора', isChecked: false, sortOrder: 7 },
-      { id: 'cl-1-8', taskId: 'task-1', text: 'Получение уведомления о внесении заключения в реестр РТН', isChecked: false, sortOrder: 8 },
+      { id: 'cl-1-5', taskId: 'task-1', text: 'Составление и оформление заключения экспертизы ПБ', isChecked: false, sortOrder: 3 },
+      { id: 'cl-1-6', taskId: 'task-1', text: 'Внутренний нормоконтроль и подписание ЭЦП эксперта', isChecked: false, sortOrder: 4 },
+      { id: 'cl-1-7', taskId: 'task-1', text: 'Подготовка заявления и подача в территориальный орган Ростехнадзора', isChecked: false, sortOrder: 5 },
+      { id: 'cl-1-8', taskId: 'task-1', text: 'Получение уведомления о внесении заключения в реестр РТН', isChecked: false, sortOrder: 6 },
     ],
     opoLinks: [
       { id: 'lnk-1', taskId: 'task-1', opoId: 'opo-4', opoName: 'Сеть газопотребления производственной котельной и термических печей' }
@@ -457,12 +455,11 @@ export const INITIAL_TASKS: Task[] = [
     plannedVisitDate: '2026-08-08',
     updatedAt: '2026-08-16T11:00:00Z',
     checklist: [
-      { id: 'cl-2-1', taskId: 'task-2', text: 'Определение сценариев возможных аварий и зон действия поражающих факторов', isChecked: true, checkedAt: '2026-08-10T11:00:00Z', sortOrder: 1 },
-      { id: 'cl-2-2', taskId: 'task-2', text: 'Расчет количества сил и средств для локализации аварий', isChecked: true, checkedAt: '2026-08-14T15:00:00Z', sortOrder: 2 },
-      { id: 'cl-2-3', taskId: 'task-2', text: 'Разработка порядка оповещения и взаимодействия оперативных служб', isChecked: false, sortOrder: 3 },
-      { id: 'cl-2-4', taskId: 'task-2', text: 'Согласование проекта ПМЛА с профессиональным аварийно-спасательным формированием (ПАСФ)', isChecked: false, sortOrder: 4 },
-      { id: 'cl-2-5', taskId: 'task-2', text: 'Утверждение руководителем эксплуатирующей организации', isChecked: false, sortOrder: 5 },
-      { id: 'cl-2-6', taskId: 'task-2', text: 'Ввод в действие и передача на ОПО', isChecked: false, sortOrder: 6 },
+      { id: 'cl-2-1', taskId: 'task-2', text: 'Ожидание документов от заказчика', isChecked: true, checkedAt: '2026-08-10T11:00:00Z', sortOrder: 1 },
+      { id: 'cl-2-2', taskId: 'task-2', text: 'В работе', isChecked: true, checkedAt: '2026-08-14T15:00:00Z', sortOrder: 2 },
+      { id: 'cl-2-3', taskId: 'task-2', text: 'На согласовании', isChecked: false, sortOrder: 3 },
+      { id: 'cl-2-4', taskId: 'task-2', text: 'Подготовлен', isChecked: false, sortOrder: 4 },
+      { id: 'cl-2-5', taskId: 'task-2', text: 'Завершён: отчёт сдан / направлен / передан заказчику', isChecked: false, sortOrder: 5 },
     ],
     opoLinks: [
       { id: 'lnk-2', taskId: 'task-2', opoId: 'opo-2', opoName: 'Склад хранения сжиженных углеводородных газов (СУГ) 1500 м³' }
@@ -488,12 +485,11 @@ export const INITIAL_TASKS: Task[] = [
     plannedVisitDate: '2026-08-25',
     updatedAt: '2026-08-10T08:30:00Z',
     checklist: [
-      { id: 'cl-3-1', taskId: 'task-3', text: 'Аудит системы управления промышленной безопасностью (СУПБ)', isChecked: false, sortOrder: 1 },
-      { id: 'cl-3-2', taskId: 'task-3', text: 'Проверка наличия и сроков действия разрешительной документации', isChecked: false, sortOrder: 2 },
-      { id: 'cl-3-3', taskId: 'task-3', text: 'Проверка аттестации ИТР и рабочего персонала по правилам безопасности', isChecked: false, sortOrder: 3 },
-      { id: 'cl-3-4', taskId: 'task-3', text: 'Осмотр технического состояния оборудования и предохранительных устройств', isChecked: false, sortOrder: 4 },
-      { id: 'cl-3-5', taskId: 'task-3', text: 'Формирование отчета с перечнем выявленных нарушений и рекомендаций', isChecked: false, sortOrder: 5 },
-      { id: 'cl-3-6', taskId: 'task-3', text: 'Составление плана корректирующих мероприятий', isChecked: false, sortOrder: 6 },
+      { id: 'cl-3-1', taskId: 'task-3', text: 'Ожидание документов от заказчика', isChecked: false, sortOrder: 1 },
+      { id: 'cl-3-2', taskId: 'task-3', text: 'В работе', isChecked: false, sortOrder: 2 },
+      { id: 'cl-3-3', taskId: 'task-3', text: 'На согласовании', isChecked: false, sortOrder: 3 },
+      { id: 'cl-3-4', taskId: 'task-3', text: 'Подготовлен', isChecked: false, sortOrder: 4 },
+      { id: 'cl-3-5', taskId: 'task-3', text: 'Завершён: отчёт сдан / направлен / передан заказчику', isChecked: false, sortOrder: 5 },
     ],
     opoLinks: [
       { id: 'lnk-3', taskId: 'task-3', opoId: 'opo-6', opoName: 'Площадка производства синтетических смол и пластификаторов' }
@@ -517,11 +513,11 @@ export const INITIAL_TASKS: Task[] = [
     isTemplateBased: false,
     updatedAt: '2026-08-14T09:00:00Z',
     checklist: [
-      { id: 'cl-4-1', taskId: 'task-4', text: 'Получение реквизитов и ТЗ от заказчика', isChecked: true, checkedAt: '2026-08-13T10:00:00Z', sortOrder: 1 },
-      { id: 'cl-4-2', taskId: 'task-4', text: 'Расчет сметной стоимости и сроков выполнения работ', isChecked: true, checkedAt: '2026-08-14T16:00:00Z', sortOrder: 2 },
-      { id: 'cl-4-3', taskId: 'task-4', text: 'Составление проекта договора и приложений', isChecked: false, sortOrder: 3 },
-      { id: 'cl-4-4', taskId: 'task-4', text: 'Юридическое согласование', isChecked: false, sortOrder: 4 },
-      { id: 'cl-4-5', taskId: 'task-4', text: 'Подписание со стороны исполнителя и заказчика', isChecked: false, sortOrder: 5 },
+      { id: 'cl-4-1', taskId: 'task-4', text: 'Ожидание документов от заказчика', isChecked: true, checkedAt: '2026-08-13T10:00:00Z', sortOrder: 1 },
+      { id: 'cl-4-2', taskId: 'task-4', text: 'В работе', isChecked: true, checkedAt: '2026-08-14T16:00:00Z', sortOrder: 2 },
+      { id: 'cl-4-3', taskId: 'task-4', text: 'На согласовании', isChecked: false, sortOrder: 3 },
+      { id: 'cl-4-4', taskId: 'task-4', text: 'Подготовлен', isChecked: false, sortOrder: 4 },
+      { id: 'cl-4-5', taskId: 'task-4', text: 'Завершён: отчёт сдан / направлен / передан заказчику', isChecked: false, sortOrder: 5 },
     ]
   },
   {
@@ -549,12 +545,10 @@ export const INITIAL_TASKS: Task[] = [
     checklist: [
       { id: 'cl-5-1', taskId: 'task-5', text: 'Сбор и анализ технической и эксплуатационной документации', isChecked: true, checkedAt: '2026-01-20T10:00:00Z', sortOrder: 1 },
       { id: 'cl-5-2', taskId: 'task-5', text: 'Выезд эксперта на ОПО, визуальный и измерительный контроль (ВИК)', isChecked: true, checkedAt: '2026-01-28T16:00:00Z', sortOrder: 2 },
-      { id: 'cl-5-3', taskId: 'task-5', text: 'Неразрушающий контроль (УЗК, МК, ПВК)', isChecked: true, checkedAt: '2026-02-05T14:30:00Z', sortOrder: 3 },
-      { id: 'cl-5-4', taskId: 'task-5', text: 'Поверочные прочностные расчеты и оценка остаточного ресурса', isChecked: true, checkedAt: '2026-02-12T11:00:00Z', sortOrder: 4 },
-      { id: 'cl-5-5', taskId: 'task-5', text: 'Составление и оформление заключения экспертизы ПБ', isChecked: true, checkedAt: '2026-02-15T18:00:00Z', sortOrder: 5 },
-      { id: 'cl-5-6', taskId: 'task-5', text: 'Внутренний нормоконтроль и подписание ЭЦП эксперта', isChecked: true, checkedAt: '2026-02-18T12:00:00Z', sortOrder: 6 },
-      { id: 'cl-5-7', taskId: 'task-5', text: 'Подготовка заявления и подача в территориальный орган Ростехнадзора', isChecked: true, checkedAt: '2026-02-20T10:00:00Z', sortOrder: 7 },
-      { id: 'cl-5-8', taskId: 'task-5', text: 'Получение уведомления о внесении заключения в реестр РТН', isChecked: true, checkedAt: '2026-03-02T15:00:00Z', sortOrder: 8 },
+      { id: 'cl-5-5', taskId: 'task-5', text: 'Составление и оформление заключения экспертизы ПБ', isChecked: true, checkedAt: '2026-02-15T18:00:00Z', sortOrder: 3 },
+      { id: 'cl-5-6', taskId: 'task-5', text: 'Внутренний нормоконтроль и подписание ЭЦП эксперта', isChecked: true, checkedAt: '2026-02-18T12:00:00Z', sortOrder: 4 },
+      { id: 'cl-5-7', taskId: 'task-5', text: 'Подготовка заявления и подача в территориальный орган Ростехнадзора', isChecked: true, checkedAt: '2026-02-20T10:00:00Z', sortOrder: 5 },
+      { id: 'cl-5-8', taskId: 'task-5', text: 'Получение уведомления о внесении заключения в реестр РТН', isChecked: true, checkedAt: '2026-03-02T15:00:00Z', sortOrder: 6 },
     ],
     opoLinks: [
       { id: 'lnk-5', taskId: 'task-5', opoId: 'opo-1', opoName: 'Участок магистрального нефтепродуктопровода с насосной станцией НПС-4' }

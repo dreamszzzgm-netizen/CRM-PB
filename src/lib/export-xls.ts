@@ -1,41 +1,24 @@
 import * as XLSX from 'xlsx';
-import { Organization, Task, Expertise, HazardObject, User } from '../types';
+import { Organization, Task, Expertise, HazardObject, User, DocumentItem, OrgContact } from '../types';
 import { TASK_TYPE_LABELS } from './checklist-templates';
+import { exportOrganizations } from './export-organizations';
 
-export function exportOrganizationsXLS(organizations: Organization[], hazardObjects: HazardObject[], expertises: Expertise[]) {
-  const data = organizations.map((org, index) => {
-    const orgOpos = hazardObjects.filter((o) => o.organizationId === org.id);
-    const orgExps = expertises.filter((e) => e.organizationId === org.id);
-
-    return {
-      '№ п/п': index + 1,
-      'Наименование организации': org.name,
-      'Организационно-правовая форма': org.legalForm || '—',
-      'ИНН': org.inn,
-      'Контактный телефон': org.phone || '—',
-      'Электронная почта': org.email || '—',
-      'Юридический / фактический адрес': org.address || '—',
-      'Контактное лицо': org.contactPerson || '—',
-      'Дата добавления в систему': org.addedDate || '—',
-      'Количество ОПО': orgOpos.length,
-      'Классы опасности ОПО': orgOpos.map((o) => `${o.hazardClass} кл.`).join(', ') || '—',
-      'Количество экспертиз': orgExps.length,
-      'Уведомления': org.allowNotifications ? 'Включены' : 'Отключены',
-    };
+export function exportOrganizationsXLS(
+  organizations: Organization[],
+  hazardObjects: HazardObject[],
+  expertises: Expertise[],
+  documents?: DocumentItem[],
+  orgContacts?: OrgContact[]
+) {
+  return exportOrganizations({
+    organizations,
+    hazardObjects,
+    expertises,
+    documents,
+    orgContacts,
+    format: 'xlsx',
+    columnsMode: 'full',
   });
-
-  const worksheet = XLSX.utils.json_to_sheet(data);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Организации');
-
-  // Auto-width columns
-  const maxWidths = Object.keys(data[0] || {}).map((key) => ({
-    wch: Math.max(key.length, 18),
-  }));
-  worksheet['!cols'] = maxWidths;
-
-  const fileName = `Реестр_организаций_ПБ_${new Date().toISOString().split('T')[0]}.xlsx`;
-  XLSX.writeFile(workbook, fileName);
 }
 
 export function exportTasksXLS(tasks: Task[], organizations: Organization[], users: User[]) {
@@ -47,6 +30,7 @@ export function exportTasksXLS(tasks: Task[], organizations: Organization[], use
     const statusMap: Record<string, string> = {
       new: 'Новая',
       in_progress: 'В работе',
+      waiting: 'Ожидание',
       review: 'На проверке',
       done: 'Завершена',
       cancelled: 'Отменена',

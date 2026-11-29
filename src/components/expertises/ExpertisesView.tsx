@@ -6,6 +6,7 @@ import { getVisibleConfigItems } from '../../lib/ui-config';
 import { SmartImportModal } from './SmartImportModal';
 import { ZepbRegistrySection } from './ZepbRegistrySection';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
+import { PearlButton } from '@/components/ui/pearl-button';
 import {
   Award,
   FileSpreadsheet,
@@ -86,138 +87,141 @@ export const ExpertisesView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Top Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+    <div className="space-y-5 max-w-[1440px] mx-auto">
+      {/* Page Title & Unified 4-Card KPI Strip */}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
+              Экспертизы промышленной безопасности
+            </h1>
+            <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
+              Учёт заключений ЭПБ организаций и отдельный реестр импортированных записей ЗЭПБ.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <PearlButton
+              variant="secondary"
+              size="sm"
+              onClick={() => exportExpertisesXLS(expertises, organizations, hazardObjects)}
+              icon={<FileSpreadsheet className="w-3.5 h-3.5 text-[#159B72]" />}
+            >
+              Экспорт ЭПБ XLS
+            </PearlButton>
+
+            {canImport && (
+              <PearlButton
+                variant="primary"
+                size="sm"
+                onClick={() => setIsSmartImportOpen(true)}
+                icon={<Upload className="w-3.5 h-3.5" />}
+              >
+                Smart Import (ЗЭПБ XLSX)
+              </PearlButton>
+            )}
+          </div>
+        </div>
+
+        {/* Connected Compact KPI Group */}
+        <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#DFE6ED] dark:divide-slate-800">
+          <button
+            type="button"
+            onClick={() => setSectionMode('crm')}
+            className="p-4 text-left hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex flex-col justify-between min-h-[104px]"
+          >
+            <div className="text-[13px] font-medium text-[#345064] dark:text-slate-400">
               Экспертизы ПБ (CRM)
-            </p>
-            <span className="text-[10px] text-blue-600 font-mono">ЭПБ</span>
-          </div>
-          <p className="text-2xl font-bold mt-1 text-slate-800 dark:text-slate-100">
-            {expertises.length}
-          </p>
-          <div className="mt-2.5 h-1 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-            <div className="h-full bg-blue-500 w-full rounded-full" />
-          </div>
-        </div>
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#15324B] dark:text-slate-100">
+                {expertises.length}
+              </span>
+              <span className="text-[12px] text-[#345064] dark:text-slate-400">
+                Заключения ЭПБ
+              </span>
+            </div>
+          </button>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          <button
+            type="button"
+            onClick={() => setSectionMode('zepb')}
+            className="p-4 text-left hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex flex-col justify-between min-h-[104px]"
+          >
+            <div className="text-[13px] font-medium text-[#345064] dark:text-slate-400">
               Записи реестра ЗЭПБ
-            </p>
-            <span className="text-[10px] text-slate-400 font-mono">XLSX A–O</span>
-          </div>
-          <p className="text-2xl font-bold mt-1 text-slate-800 dark:text-slate-100">
-            {zepbRegistry.length}
-          </p>
-          <div className="mt-2.5 h-1 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-            <div className="h-full bg-slate-700 dark:bg-slate-300 w-3/4 rounded-full" />
-          </div>
-        </div>
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#15324B] dark:text-slate-100">
+                {zepbRegistry.length}
+              </span>
+              <span className="text-[12px] text-[#345064] dark:text-slate-400">
+                Импорт XLSX A–O
+              </span>
+            </div>
+          </button>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          <div className="p-4 flex flex-col justify-between min-h-[104px]">
+            <div className="text-[13px] font-medium text-[#345064] dark:text-slate-400">
               Привязано к ЭПБ
-            </p>
-            <span className="text-[10px] text-emerald-600 font-mono">Вручную</span>
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#159B72] dark:text-emerald-400">
+                {linkedCount}
+              </span>
+              <span className="text-[12px] text-[#345064] dark:text-slate-400 tabular-nums">
+                {zepbRegistry.length > 0 ? `${Math.round((linkedCount / zepbRegistry.length) * 100)}% реестра` : 'Нет записей'}
+              </span>
+            </div>
           </div>
-          <p className="text-2xl font-bold mt-1 text-emerald-600 dark:text-emerald-400">
-            {linkedCount}
-          </p>
-          <div className="mt-2.5 h-1 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-emerald-500 rounded-full"
-              style={{
-                width: `${zepbRegistry.length > 0 ? Math.round((linkedCount / zepbRegistry.length) * 100) : 0}%`,
-              }}
-            />
-          </div>
-        </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+          <div className="p-4 flex flex-col justify-between min-h-[104px]">
+            <div className="text-[13px] font-medium text-[#345064] dark:text-slate-400">
               Ожидают привязки
-            </p>
-            <span className="text-[10px] text-amber-600 font-mono">ЗЭПБ</span>
-          </div>
-          <p className="text-2xl font-bold mt-1 text-amber-600 dark:text-amber-400">
-            {unlinkedCount}
-          </p>
-          <div className="mt-2.5 h-1 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-amber-500 rounded-full"
-              style={{
-                width: `${zepbRegistry.length > 0 ? Math.round((unlinkedCount / zepbRegistry.length) * 100) : 0}%`,
-              }}
-            />
+            </div>
+            <div className="mt-2 flex items-baseline justify-between gap-2">
+              <span
+                className={`text-[28px] leading-none font-semibold tabular-nums ${
+                  unlinkedCount > 0
+                    ? 'text-[#D98B25] dark:text-amber-400'
+                    : 'text-[#15324B] dark:text-slate-100'
+                }`}
+              >
+                {unlinkedCount}
+              </span>
+              <span className="text-[12px] text-[#345064] dark:text-slate-400">
+                Несвязанные ЗЭПБ
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Header / Action Toolbar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900">
-            <Award className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Экспертизы промышленной безопасности
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Учёт заключений ЭПБ организаций и отдельный реестр импортированных записей ЗЭПБ
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs">
-            {[
-              { id: 'all', label: 'Оба списка' },
-              { id: 'zepb', label: `Реестр ЗЭПБ (${zepbRegistry.length})` },
-              { id: 'crm', label: `Экспертизы CRM (${expertises.length})` },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSectionMode(tab.id as any)}
-                className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                  sectionMode === tab.id
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => exportExpertisesXLS(expertises, organizations, hazardObjects)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-md text-xs font-medium transition-colors cursor-pointer"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Экспорт ЭПБ XLS</span>
-          </button>
-
-          {canImport && (
+      {/* Section Mode Bar */}
+      <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800/80 p-1 rounded-lg border border-[#DFE6ED] dark:border-slate-700 text-xs">
+          {[
+            { id: 'all', label: 'Оба списка' },
+            { id: 'zepb', label: `Реестр ЗЭПБ (${zepbRegistry.length})` },
+            { id: 'crm', label: `Экспертизы CRM (${expertises.length})` },
+          ].map((tab) => (
             <button
+              key={tab.id}
               type="button"
-              onClick={() => setIsSmartImportOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white rounded-md text-xs font-medium shadow-xs transition-colors cursor-pointer"
+              onClick={() => setSectionMode(tab.id as any)}
+              className={`h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                sectionMode === tab.id
+                  ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-xs border border-[#DFE6ED] dark:border-slate-700'
+                  : 'text-[#345064] dark:text-slate-300 hover:text-[#15324B]'
+              }`}
             >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Smart Import (ЗЭПБ XLSX)</span>
+              {tab.label}
             </button>
-          )}
+          ))}
         </div>
+
+        <span className="text-[12px] text-[#345064] dark:text-slate-400">
+          Отображение: <strong className="font-semibold text-[#15324B] dark:text-slate-200">{sectionMode === 'all' ? 'ЗЭПБ + CRM' : sectionMode === 'zepb' ? 'Только ЗЭПБ' : 'Только CRM'}</strong>
+        </span>
       </div>
 
       {/* Separate List: Imported ZEPB Registry */}
@@ -227,38 +231,38 @@ export const ExpertisesView: React.FC = () => {
 
       {/* Existing CRM Expertises List */}
       {(sectionMode === 'all' || sectionMode === 'crm') && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="p-4 border-b border-[#DFE6ED] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                <h3 className="font-semibold text-[16px] text-[#15324B] dark:text-slate-100">
                   Экспертизы промышленной безопасности (CRM)
                 </h3>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
+                <span className="text-[12px] font-semibold tabular-nums px-2 py-0.5 rounded bg-[#E8EFF3] dark:bg-blue-950/60 text-[#0358A1] dark:text-blue-300">
                   {filteredExpertises.length}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-[13px] text-[#345064] dark:text-slate-400 mt-0.5">
                 Действующие экспертизы организаций; создание и редактирование выполняются в карточке организации
               </p>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#345064]/70" />
                 <input
                   type="text"
                   value={expSearch}
                   onChange={(e) => setExpSearch(e.target.value)}
                   placeholder="Поиск по №, названию, эксперту..."
-                  className="pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                  className="h-9 pl-8 pr-3 bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 rounded-md text-[13px] text-[#15324B] dark:text-slate-100 focus:outline-none focus:border-[#0358A1]"
                 />
               </div>
 
               <select
                 value={expStatusFilter}
                 onChange={(e) => setExpStatusFilter(e.target.value)}
-                className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-700 dark:text-slate-300 focus:outline-none"
+                className="h-9 px-2.5 bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 rounded-md text-[13px] text-[#15324B] dark:text-slate-300 focus:outline-none focus:border-[#0358A1]"
               >
                 <option value="all">Все статусы</option>
                 <option value="in_progress">На оформлении</option>
@@ -267,41 +271,41 @@ export const ExpertisesView: React.FC = () => {
                 <option value="expired">Истёк срок</option>
               </select>
 
-              <button
-                type="button"
+              <PearlButton
+                variant="secondary"
+                size="sm"
                 onClick={() => setIsCrmColumnsOpen(true)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-md text-xs font-medium transition-colors cursor-pointer"
+                icon={<SlidersHorizontal className="w-3.5 h-3.5 text-[#0358A1]" />}
                 title="Настроить порядок, включение и скрытие столбцов по ролям"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
-                <span>Столбцы</span>
-              </button>
+                Столбцы
+              </PearlButton>
             </div>
           </div>
 
           {visibleCrmColumns.length === 0 ? (
             <div className="p-10 text-center space-y-2.5">
               <SlidersHorizontal className="w-7 h-7 mx-auto text-slate-300" />
-              <div className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              <div className="text-sm font-medium text-[#15324B] dark:text-slate-300">
                 Все столбцы таблицы скрыты или отключены для текущей роли
               </div>
-              <button
-                type="button"
+              <PearlButton
+                variant="primary"
+                size="sm"
                 onClick={() => setIsCrmColumnsOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer"
+                icon={<SlidersHorizontal className="w-3.5 h-3.5" />}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Настроить столбцы</span>
-              </button>
+                Настроить столбцы
+              </PearlButton>
             </div>
           ) : filteredExpertises.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-400">
+            <div className="p-10 text-center text-[13px] text-[#345064] dark:text-slate-400">
               Экспертизы промышленной безопасности не найдены
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-800 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <table className="w-full text-left text-[13px]">
+                <thead className="bg-[#F5F7FA] dark:bg-slate-800/80 border-b border-[#DFE6ED] dark:border-slate-800 text-[12px] font-semibold uppercase tracking-wider text-[#345064] dark:text-slate-400">
                   <tr>
                     {visibleCrmColumns.map((col) => (
                       <th
@@ -315,7 +319,7 @@ export const ExpertisesView: React.FC = () => {
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                <tbody className="divide-y divide-[#DFE6ED] dark:divide-slate-800/80">
                   {filteredExpertises.map((exp) => {
                     const org = organizations.find((o) => o.id === exp.organizationId);
                     const opo = hazardObjects.find((h) => h.id === exp.hazardObjectId);

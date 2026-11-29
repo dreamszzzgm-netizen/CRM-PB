@@ -68,6 +68,9 @@ export interface Expertise {
   fileSize?: number;
   fileType?: string;
   fileDataUrl?: string;
+  nomenclatureId?: string;
+  nomenclatureIndex?: string;
+  participants?: ExpertiseParticipant[];
   createdAt: string;
   updatedAt: string;
 }
@@ -175,7 +178,7 @@ export interface Organization {
 }
 
 export type TaskPriority = 'high' | 'medium' | 'low';
-export type TaskStatus = 'new' | 'in_progress' | 'review' | 'waiting' | 'done' | 'cancelled';
+export type TaskStatus = 'new' | 'in_progress' | 'waiting' | 'review' | 'done' | 'cancelled';
 
 export type TaskType =
   | 'expertiza_pb'
@@ -233,6 +236,16 @@ export interface TaskHistoryItem {
   timestamp: string;
 }
 
+export interface TaskAttachment {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  dataUrl?: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -259,8 +272,11 @@ export interface Task {
   registryDate?: string;
   fileUrl?: string;
   fileName?: string;
+  attachments?: TaskAttachment[];
   predecessorId?: string;
   projectTemplateId?: string;
+  nomenclatureId?: string;
+  nomenclatureIndex?: string;
   updatedAt: string;
   checklist?: TaskChecklistItem[];
   opoLinks?: TaskOpoLink[];
@@ -374,6 +390,7 @@ export type SectionId =
   | 'organizations'
   | 'tasks'
   | 'expertises'
+  | 'npa'
   | 'calendar'
   | 'reports'
   | 'settings';
@@ -406,4 +423,125 @@ export interface UiConfigState {
   reportViews: AccessConfigItem<ReportViewConfigId>[];
   tables: Record<TableConfigId, AccessConfigItem<string>[]>;
 }
+
+// ==================== СПРАВОЧНИК НПА (Раздел 2) ====================
+export type NpaStatus = 'active' | 'repealed' | 'replaced';
+
+export type NpaRelationType = 'prev_edition' | 'new_edition' | 'replaced_by' | 'repeals';
+
+export interface NpaFile {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  dataUrl?: string;
+  uploadedAt: string;
+  uploadedBy: string;
+  roleLabel?: string; // Основная редакция / Приложение / Доп. материал
+  isArchived?: boolean;
+  replacedAt?: string;
+}
+
+export interface NpaRelation {
+  id: string;
+  type: NpaRelationType;
+  targetNpaId: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface NpaHistoryEntry {
+  id: string;
+  timestamp: string;
+  userId: string;
+  userName: string;
+  action: string;
+  details: string;
+}
+
+export interface NpaDocument {
+  id: string;
+  docType: string;
+  number: string;
+  adoptedDate: string;
+  fullTitle: string;
+  shortTitle: string;
+  issuingBody: string;
+  topic: string;
+  effectiveDate: string;
+  expiryDate?: string;
+  status: NpaStatus;
+  statusManualOverride?: boolean;
+  officialSourceUrl?: string;
+  files: NpaFile[];
+  comment?: string;
+  relations: NpaRelation[];
+  history: NpaHistoryEntry[];
+  createdAt: string;
+  authorId: string;
+  authorName: string;
+  updatedAt: string;
+}
+
+export interface NpaDictionaries {
+  docTypes: string[];
+  topics: string[];
+  operatorCanEditNpa: boolean;
+}
+
+// ==================== НОМЕНКЛАТУРА ДЕЛ И ДОКУМЕНТОВ (Раздел 3) ====================
+export type NomenclatureStatus = 'active' | 'archived';
+
+export interface NomenclatureHistoryEntry {
+  id: string;
+  timestamp: string;
+  userId: string;
+  userName: string;
+  action: string;
+  details: string;
+}
+
+export interface NomenclatureItem {
+  id: string;
+  index: string;
+  title: string;
+  docType: string;
+  taskType?: TaskType;
+  prefix: string;
+  nextSequence: number;
+  retentionPeriod: string;
+  note?: string;
+  status: NomenclatureStatus;
+  usedCount: number;
+  createdAt: string;
+  authorId: string;
+  authorName: string;
+  updatedAt: string;
+  history: NomenclatureHistoryEntry[];
+}
+
+// ==================== ГЕНЕРАЦИЯ ДОКУМЕНТОВ DOCX (Раздел 4) ====================
+export type DocxTemplateScope = 'expertise' | 'task' | 'both';
+
+export interface DocxTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  scope: DocxTemplateScope;
+  taskTypes: TaskType[];
+  fileName?: string;
+  fileDataUrl?: string;
+  bodyTemplate: string;
+  placeholders: string[];
+  createdAt: string;
+  updatedAt: string;
+  authorName: string;
+}
+
+export interface ExpertiseParticipant {
+  id: string;
+  fullName: string;
+  role: string;
+}
+
 

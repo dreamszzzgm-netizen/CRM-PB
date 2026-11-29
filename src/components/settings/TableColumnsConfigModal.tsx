@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, SlidersHorizontal } from 'lucide-react';
 import { ConfigScope, SectionColumnsManager } from './SectionColumnsManager';
+import { PearlButton } from '@/components/ui/pearl-button';
 
 interface TableColumnsConfigModalProps {
   isOpen: boolean;
@@ -38,10 +39,10 @@ export const TableColumnsConfigModal: React.FC<TableColumnsConfigModalProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg"
             aria-label="Закрыть окно настройки столбцов"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4 relative z-10" />
           </button>
         </div>
 
@@ -50,13 +51,9 @@ export const TableColumnsConfigModal: React.FC<TableColumnsConfigModalProps> = (
         </div>
 
         <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex justify-end bg-white dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white rounded-lg text-xs font-medium cursor-pointer"
-          >
+          <PearlButton variant="dark" size="sm" onClick={onClose}>
             Готово
-          </button>
+          </PearlButton>
         </div>
       </div>
     </div>
