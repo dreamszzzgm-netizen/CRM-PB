@@ -17,6 +17,7 @@ import {
   reorderItemsByDrag,
   reorderItemsByIndex,
 } from '../../lib/ui-config';
+import { PearlButton } from '../ui/pearl-button';
 import {
   ArrowDown,
   ArrowUp,
@@ -248,26 +249,24 @@ export const SectionColumnsManager: React.FC<SectionColumnsManagerProps> = ({
             {SCOPE_OPTIONS.map((opt) => {
               const isSelected = selectedScopeKey === opt.key;
               return (
-                <button
+                <PearlButton
                   key={opt.key}
-                  type="button"
+                  variant={isSelected ? 'primary' : 'secondary'}
+                  size="xs"
                   onClick={() => {
                     setSelectedScopeKey(opt.key);
                     setEditingOrders({});
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-                  }`}
+                  icon={
+                    opt.kind === 'section' ? (
+                      <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Table2 className="w-3.5 h-3.5 shrink-0" />
+                    )
+                  }
                 >
-                  {opt.kind === 'section' ? (
-                    <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <Table2 className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>{opt.label}</span>
-                </button>
+                  {opt.label}
+                </PearlButton>
               );
             })}
           </div>
@@ -297,22 +296,22 @@ export const SectionColumnsManager: React.FC<SectionColumnsManagerProps> = ({
 
           {!isReadOnly && (
             <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
+              <PearlButton
+                variant="emerald"
+                size="xs"
                 onClick={handleEnableAllInScope}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800/60 transition-colors cursor-pointer"
+                icon={<CheckCircle2 className="w-3.5 h-3.5" />}
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Показать все</span>
-              </button>
-              <button
-                type="button"
+                Показать все
+              </PearlButton>
+              <PearlButton
+                variant="secondary"
+                size="xs"
                 onClick={handleResetCurrentScope}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                icon={<RotateCcw className="w-3.5 h-3.5" />}
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Сбросить</span>
-              </button>
+                Сбросить
+              </PearlButton>
             </div>
           )}
         </div>
@@ -430,26 +429,26 @@ export const SectionColumnsManager: React.FC<SectionColumnsManagerProps> = ({
                     title="Индекс сортировки (введите число и нажмите Enter)"
                     className="w-12 px-1.5 py-1 text-center font-mono text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:opacity-50"
                   />
-                  <div className="flex flex-col">
+                  <div className="flex flex-col gap-0.5">
                     <button
                       type="button"
                       disabled={isReadOnly || idx === 0}
                       onClick={() => handleMoveStep(item.id, -1)}
-                      className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-25 cursor-pointer disabled:cursor-not-allowed"
+                      className="pearl-btn pearl-btn-secondary h-4 w-5 p-0 rounded"
                       title="Выше"
                       aria-label={`Переместить ${item.label} выше`}
                     >
-                      <ArrowUp className="w-3 h-3" />
+                      <ArrowUp className="w-2.5 h-2.5 relative z-10" />
                     </button>
                     <button
                       type="button"
                       disabled={isReadOnly || idx === items.length - 1}
                       onClick={() => handleMoveStep(item.id, 1)}
-                      className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-25 cursor-pointer disabled:cursor-not-allowed"
+                      className="pearl-btn pearl-btn-secondary h-4 w-5 p-0 rounded"
                       title="Ниже"
                       aria-label={`Переместить ${item.label} ниже`}
                     >
-                      <ArrowDown className="w-3 h-3" />
+                      <ArrowDown className="w-2.5 h-2.5 relative z-10" />
                     </button>
                   </div>
                 </div>
@@ -537,22 +536,18 @@ export const SectionColumnsManager: React.FC<SectionColumnsManagerProps> = ({
                             ? `Скрыто для роли «${ROLE_LABELS[role]}» — нажмите, чтобы показать`
                             : `Видно для роли «${ROLE_LABELS[role]}» — нажмите, чтобы скрыть`
                         }
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                        className={`pearl-btn h-6 px-2 rounded-md text-[11px] gap-1 ${
                           isHidden
-                            ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/70'
-                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-                        } ${
-                          isReadOnly || isLockedAdminSettings
-                            ? 'opacity-50 cursor-not-allowed'
-                            : 'cursor-pointer'
+                            ? 'pearl-btn-secondary text-rose-600 dark:text-rose-400 border-rose-300 dark:border-rose-800'
+                            : 'pearl-btn-secondary'
                         }`}
                       >
                         {isHidden ? (
-                          <EyeOff className="w-3 h-3 text-rose-500 shrink-0" />
+                          <EyeOff className="w-3 h-3 text-rose-500 shrink-0 relative z-10" />
                         ) : (
-                          <Eye className="w-3 h-3 text-slate-400 shrink-0" />
+                          <Eye className="w-3 h-3 text-slate-400 shrink-0 relative z-10" />
                         )}
-                        <span>{ROLE_LABELS[role]}</span>
+                        <span className="relative z-10">{ROLE_LABELS[role]}</span>
                       </button>
                     );
                   })}

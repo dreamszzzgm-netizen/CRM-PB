@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { PearlButton } from '@/components/ui/pearl-button';
 import {
-  Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -134,88 +134,87 @@ export const CalendarView: React.FC = () => {
     : [];
 
   return (
-    <div className="space-y-5">
-      
-      {/* Calendar Header Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
-        
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/50">
-            <CalendarIcon className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 capitalize">
-              {monthNames[month]} {year}
-            </h2>
-            <p className="text-xs text-slate-400">График выездов, дедлайнов и контрольных сроков по 116-ФЗ</p>
-          </div>
+    <div className="space-y-5 max-w-[1440px] mx-auto">
+      {/* Page Header & Month Controls */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100 capitalize">
+            {monthNames[month]} {year}
+          </h1>
+          <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
+            График выездов на ОПО, дедлайнов задач и контрольных сроков по 116-ФЗ.
+          </p>
         </div>
 
-        {/* Month Navigation */}
         <div className="flex items-center gap-2">
-          <button
-            onClick={goToday}
-            className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors"
-          >
+          <PearlButton variant="secondary" size="sm" onClick={goToday}>
             Сегодня
-          </button>
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5 border border-slate-200 dark:border-slate-700">
+          </PearlButton>
+          <div className="flex items-center gap-1 bg-white dark:bg-slate-900 rounded-lg p-1 border border-[#DFE6ED] dark:border-slate-700">
             <button
+              type="button"
               onClick={prevMonth}
-              className="p-1 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded transition-colors"
+              className="h-7 w-7 inline-flex items-center justify-center rounded-md text-[#345064] hover:text-[#15324B] hover:bg-[#F5F7FA] dark:text-slate-300 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               title="Предыдущий месяц"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
+              type="button"
               onClick={nextMonth}
-              className="p-1 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded transition-colors"
+              className="h-7 w-7 inline-flex items-center justify-center rounded-md text-[#345064] hover:text-[#15324B] hover:bg-[#F5F7FA] dark:text-slate-300 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               title="Следующий месяц"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
-
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto text-xs pb-1">
-        {[
-          { id: 'all', label: 'Все события' },
-          { id: 'visit', label: 'Выезды на ОПО' },
-          { id: 'deadline', label: 'Дедлайны задач' },
-          { id: 'doc_expiry', label: 'Сроки документов' },
-          { id: 'exp_expiry', label: 'Сроки ЭПБ' },
-        ].map((f) => (
-          <button
-            key={f.id}
-            onClick={() => setFilterType(f.id)}
-            className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors ${
-              filterType === f.id
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
+      {/* Filter Bar */}
+      <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg p-2.5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800/80 p-1 rounded-lg border border-[#DFE6ED] dark:border-slate-700 overflow-x-auto text-xs">
+          {[
+            { id: 'all', label: 'Все события' },
+            { id: 'visit', label: 'Выезды на ОПО' },
+            { id: 'deadline', label: 'Дедлайны задач' },
+            { id: 'doc_expiry', label: 'Сроки документов' },
+            { id: 'exp_expiry', label: 'Сроки ЭПБ' },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilterType(f.id)}
+              className={`h-7 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                filterType === f.id
+                  ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-xs border border-[#DFE6ED] dark:border-slate-700'
+                  : 'text-[#345064] dark:text-slate-300 hover:text-[#15324B]'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <span className="text-[12px] text-[#345064] dark:text-slate-400 tabular-nums px-1">
+          Событий в графике: <strong className="font-semibold text-[#15324B] dark:text-slate-200">{filteredEvents.length}</strong>
+        </span>
       </div>
 
       {/* Main Calendar Grid */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg overflow-hidden">
         
         {/* Day of Week Headers */}
-        <div className="grid grid-cols-7 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/80 text-center py-2 text-[11px] font-semibold uppercase text-slate-500">
+        <div className="grid grid-cols-7 border-b border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA] dark:bg-slate-800/80 text-center py-2.5 text-[12px] font-semibold uppercase text-[#345064] dark:text-slate-400">
           {weekDayNames.map((d, i) => (
-            <div key={d} className={i >= 5 ? 'text-rose-500' : ''}>
+            <div key={d} className={i >= 5 ? 'text-[#D9364F]' : ''}>
               {d}
             </div>
           ))}
         </div>
 
         {/* Days Matrix */}
-        <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-slate-100 dark:divide-slate-800/80">
+        <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-[#DFE6ED] dark:divide-slate-800/80">
           
           {/* Empty prefix cells for previous month */}
           {Array.from({ length: startDayOfWeek }).map((_, idx) => (
@@ -305,10 +304,11 @@ export const CalendarView: React.FC = () => {
               </p>
             </div>
             <button
+              type="button"
               onClick={() => setSelectedDay(null)}
-              className="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 font-medium"
+              className="pearl-btn pearl-btn-secondary h-7 px-2.5 rounded-lg text-xs"
             >
-              Скрыть
+              <span className="relative z-10">Скрыть</span>
             </button>
           </div>
 

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Organization, OrgType, ORG_TYPE_LABELS, LEGAL_FORM_OPTIONS } from '../../types';
 import { Building2, X, AlertCircle, Landmark } from 'lucide-react';
+import { PearlButton } from '@/components/ui/pearl-button';
 
 interface OrganizationDialogProps {
   isOpen: boolean;
@@ -262,10 +263,12 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg"
+            aria-label="Закрыть"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4 relative z-10" />
           </button>
         </div>
 
@@ -288,13 +291,11 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
                   type="button"
                   disabled={isReadOnly}
                   onClick={() => setOrgType(t)}
-                  className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all ${
-                    orgType === t
-                      ? 'bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-400 ring-offset-1'
-                      : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  className={`pearl-btn h-9 px-3 rounded-xl text-xs font-semibold ${
+                    orgType === t ? 'pearl-btn-primary' : 'pearl-btn-secondary'
                   }`}
                 >
-                  {ORG_TYPE_LABELS[t]}
+                  <span className="relative z-10">{ORG_TYPE_LABELS[t]}</span>
                 </button>
               ))}
             </div>
@@ -609,21 +610,14 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors"
-            >
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <PearlButton variant="secondary" size="md" onClick={onClose}>
               Отмена
-            </button>
+            </PearlButton>
             {!isReadOnly && (
-              <button
-                type="submit"
-                className="px-5 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-sm transition-colors"
-              >
+              <PearlButton type="submit" variant="primary" size="md">
                 {orgToEdit ? 'Сохранить' : 'Добавить организацию'}
-              </button>
+              </PearlButton>
             )}
           </div>
         </form>

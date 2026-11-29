@@ -17,6 +17,14 @@ import {
   ZepbRegistryRecord,
   UiConfigState,
   OrgContact,
+  NpaDocument,
+  NpaDictionaries,
+  NpaFile,
+  NpaHistoryEntry,
+  NpaStatus,
+  NomenclatureItem,
+  NomenclatureHistoryEntry,
+  DocxTemplate,
 } from '../types';
 import {
   INITIAL_USERS,
@@ -32,6 +40,12 @@ import {
 import { PREDEFINED_PROJECT_TEMPLATES } from './project-templates';
 import { DEFAULT_CHECKLIST_TEMPLATES } from './checklist-templates';
 import { getDefaultUiConfig, mergeUiConfig } from './ui-config';
+import {
+  INITIAL_NPA_DICTIONARIES,
+  INITIAL_NPA_DOCS,
+  INITIAL_NOMENCLATURE_ITEMS,
+  INITIAL_DOCX_TEMPLATES,
+} from './npa-nomenclature-seed';
 
 export const STORAGE_KEYS = {
   USERS: 'pb_users_v1',
@@ -51,6 +65,10 @@ export const STORAGE_KEYS = {
   ZEPB_REGISTRY: 'pb_zepb_registry_v1',
   UI_CONFIG: 'pb_ui_config_v1',
   CURRENT_USER: 'pb_current_user_v1',
+  NPA_DOCS: 'pb_npa_docs_v1',
+  NPA_DICTIONARIES: 'pb_npa_dictionaries_v1',
+  NOMENCLATURE_ITEMS: 'pb_nomenclature_items_v1',
+  DOCX_TEMPLATES: 'pb_docx_templates_v1',
 };
 
 // Event emitter for storage updates
@@ -125,6 +143,126 @@ export function initStorage() {
   }
   if (!localStorage.getItem(STORAGE_KEYS.UI_CONFIG)) {
     localStorage.setItem(STORAGE_KEYS.UI_CONFIG, JSON.stringify(getDefaultUiConfig()));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.NPA_DICTIONARIES)) {
+    localStorage.setItem(STORAGE_KEYS.NPA_DICTIONARIES, JSON.stringify(INITIAL_NPA_DICTIONARIES));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.NPA_DOCS)) {
+    localStorage.setItem(STORAGE_KEYS.NPA_DOCS, JSON.stringify(INITIAL_NPA_DOCS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.NOMENCLATURE_ITEMS)) {
+    localStorage.setItem(STORAGE_KEYS.NOMENCLATURE_ITEMS, JSON.stringify(INITIAL_NOMENCLATURE_ITEMS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.DOCX_TEMPLATES)) {
+    localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(INITIAL_DOCX_TEMPLATES));
+  }
+
+  const migrationKey = 'pb_migration_checklist_epb_v1';
+  if (!localStorage.getItem(migrationKey)) {
+    try {
+      const rawTasks = localStorage.getItem(STORAGE_KEYS.TASKS);
+      if (rawTasks) {
+        const parsedTasks = JSON.parse(rawTasks) as Task[];
+        const removedTexts = new Set([
+          'Неразрушающий контроль (УЗК, МК, ПВК)',
+          'Поверочные прочностные расчеты и оценка остаточного ресурса',
+        ]);
+        const updatedTasks = parsedTasks.map((task) => {
+          if (task.taskType !== 'expertiza_pb' || !Array.isArray(task.checklist)) {
+            return task;
+          }
+          const filteredChecklist = task.checklist
+            .filter((item) => !removedTexts.has(item.text))
+            .map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
+          return { ...task, checklist: filteredChecklist };
+        });
+        localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(updatedTasks));
+      }
+      localStorage.setItem(migrationKey, '1');
+    } catch {
+      // Ignore malformed stored tasks
+    }
+  }
+
+  const otherMigrationKey = 'pb_migration_checklist_other_v1';
+  if (!localStorage.getItem(otherMigrationKey)) {
+    try {
+      const rawTasks = localStorage.getItem(STORAGE_KEYS.TASKS);
+      if (rawTasks) {
+        const parsedTasks = JSON.parse(rawTasks) as Task[];
+        const legacyOtherTexts = new Set([
+          'Определение сценариев возможных аварий и зон действия поражающих факторов',
+          'Расчет количества сил и средств для локализации аварий',
+          'Разработка порядка оповещения и взаимодействия оперативных служб',
+          'Согласование проекта ПМЛА с профессиональным аварийно-спасательным формированием (ПАСФ)',
+          'Утверждение руководителем эксплуатирующей организации',
+          'Ввод в действие и передача на ОПО',
+          'Аудит системы управления промышленной безопасностью (СУПБ)',
+          'Проверка наличия и сроков действия разрешительной документации',
+          'Проверка аттестации ИТР и рабочего персонала по правилам безопасности',
+          'Осмотр технического состояния оборудования и предохранительных устройств',
+          'Формирование отчета с перечнем выявленных нарушений и рекомендаций',
+          'Составление плана корректирующих мероприятий',
+          'Идентификация ОПО и сбор исходных данных по технологии',
+          'Анализ опасностей и оценка риска аварий на ОПО',
+          'Разработка расчетно-пояснительной записки и информационного листа',
+          'Оформление проекта Декларации ПБ по установленной форме',
+          'Проведение экспертизы промышленной безопасности Декларации',
+          'Направление в Федеральную службу по экологическому, технологическому и атомному надзору',
+          'Сбор сведений об объекте и прилегающих территориях',
+          'Оценка показателей степени риска ЧС для персонала и населения',
+          'Разработка структурных разделов паспорта безопасности',
+          'Разработка ситуационных планов и схем эвакуации',
+          'Согласование с территориальными органами МЧС России',
+          'Анализ структуры предприятия и действующих локальных актов',
+          'Определение обязанностей и прав службы производственного контроля',
+          'Разработка регламента проведения внутренних проверок',
+          'Разработка формы отчетности в территориальный орган Ростехнадзора',
+          'Утверждение генеральным директором и введение в действие',
+          'Определение максимально возможных объемов разливов нефти и нефтепродуктов',
+          'Моделирование динамики растекания нефтепродуктов',
+          'Определение состава собственных и привлекаемых сил спасателей',
+          'Разработка тактических планов ликвидации последствий разливов',
+          'Согласование в органах МЧС и Росприроднадзора',
+          'Получение реквизитов и ТЗ от заказчика',
+          'Расчет сметной стоимости и сроков выполнения работ',
+          'Составление проекта договора и приложений',
+          'Юридическое согласование',
+          'Подписание со стороны исполнителя и заказчика',
+          'Контроль внесения предоплаты',
+          'Анализ запроса заказчика по требованиям Ростехнадзора',
+          'Подбор нормативно-правовых актов (ФНП, 116-ФЗ)',
+          'Проведение консультации / ВКС',
+          'Подготовка письменного ответа со ссылками на нормативы',
+          'Постановка задачи и определение ответственных',
+          'Выполнение основных работ',
+          'Контроль качества результата',
+          'Финальное согласование и закрытие задачи',
+        ]);
+        const updatedTasks = parsedTasks.map((task) => {
+          if (task.taskType === 'expertiza_pb') return task;
+          const current = Array.isArray(task.checklist) ? task.checklist : [];
+          const usesLegacy =
+            current.length === 0 || current.every((item) => legacyOtherTexts.has(item.text));
+          if (!usesLegacy) return task;
+
+          const checkedCount = current.filter((item) => item.isChecked).length;
+          const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[task.taskType] || DEFAULT_CHECKLIST_TEMPLATES.other;
+          const nextChecklist: TaskChecklistItem[] = templateSteps.map((text, idx) => ({
+            id: `cl-${task.id}-${idx + 1}`,
+            taskId: task.id,
+            text,
+            isChecked: idx < checkedCount,
+            sortOrder: idx + 1,
+          }));
+          return { ...task, checklist: nextChecklist };
+        });
+        localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(updatedTasks));
+      }
+      localStorage.setItem(otherMigrationKey, '1');
+    } catch {
+      // Ignore malformed stored tasks
+    }
   }
 }
 
@@ -527,6 +665,9 @@ export const saveExpertise = (exp: Partial<Expertise> & { organizationId: string
     fileSize: exp.fileSize !== undefined ? exp.fileSize : existing?.fileSize,
     fileType: exp.fileType !== undefined ? exp.fileType : existing?.fileType,
     fileDataUrl: exp.fileDataUrl !== undefined ? exp.fileDataUrl : existing?.fileDataUrl,
+    nomenclatureId: exp.nomenclatureId !== undefined ? exp.nomenclatureId : existing?.nomenclatureId,
+    nomenclatureIndex: exp.nomenclatureIndex !== undefined ? exp.nomenclatureIndex : existing?.nomenclatureIndex,
+    participants: exp.participants !== undefined ? exp.participants : existing?.participants,
     createdAt: exp.createdAt || existing?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -718,8 +859,11 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     registryDate: taskData.registryDate,
     fileUrl: taskData.fileUrl,
     fileName: taskData.fileName,
+    attachments: taskData.attachments || [],
     predecessorId: taskData.predecessorId,
     projectTemplateId: taskData.projectTemplateId,
+    nomenclatureId: taskData.nomenclatureId,
+    nomenclatureIndex: taskData.nomenclatureIndex,
     updatedAt: new Date().toISOString(),
     checklist,
     opoLinks: taskData.opoLinks || [],
@@ -729,7 +873,22 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     ? [item, ...list]
     : list.map((t) => (t.id === item.id ? item : t));
 
-  setStored(STORAGE_KEYS.TASKS, updatedList);
+  try {
+    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    const itemWithoutFileData: Task = {
+      ...item,
+      attachments: (item.attachments || []).map((att) => ({
+        ...att,
+        dataUrl: undefined,
+      })),
+    };
+    const fallbackList = isNew
+      ? [itemWithoutFileData, ...list]
+      : list.map((t) => (t.id === itemWithoutFileData.id ? itemWithoutFileData : t));
+    setStored(STORAGE_KEYS.TASKS, fallbackList);
+  }
 
   logAudit({
     userId: currentUser.id,
@@ -783,6 +942,29 @@ export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | 
     ...task,
     checklist: updatedChecklist,
     updatedAt: new Date().toISOString(),
+  };
+
+  const updatedList = list.map((t) => (t.id === taskId ? updatedTask : t));
+  setStored(STORAGE_KEYS.TASKS, updatedList);
+  return updatedTask;
+};
+
+export const setAllTaskChecklistItems = (taskId: string, isChecked: boolean): Task | undefined => {
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist) return undefined;
+
+  const nowIso = new Date().toISOString();
+  const updatedChecklist = task.checklist.map((item) => ({
+    ...item,
+    isChecked,
+    checkedAt: isChecked ? item.checkedAt || nowIso : undefined,
+  }));
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: updatedChecklist,
+    updatedAt: nowIso,
   };
 
   const updatedList = list.map((t) => (t.id === taskId ? updatedTask : t));
@@ -1193,5 +1375,501 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.NUMBERING, JSON.stringify(INITIAL_EXPERTISE_NUMBERING));
   localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(INITIAL_AUDIT_LOGS));
   localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(INITIAL_NOTIFICATION_SETTINGS));
+  localStorage.setItem(STORAGE_KEYS.NPA_DICTIONARIES, JSON.stringify(INITIAL_NPA_DICTIONARIES));
+  localStorage.setItem(STORAGE_KEYS.NPA_DOCS, JSON.stringify(INITIAL_NPA_DOCS));
+  localStorage.setItem(STORAGE_KEYS.NOMENCLATURE_ITEMS, JSON.stringify(INITIAL_NOMENCLATURE_ITEMS));
+  localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(INITIAL_DOCX_TEMPLATES));
   notifyListeners();
+};
+
+// ==================== СПРАВОЧНИК НПА (Раздел 2) ====================
+export const getNpaDictionaries = (): NpaDictionaries => {
+  return getStored<NpaDictionaries>(STORAGE_KEYS.NPA_DICTIONARIES, INITIAL_NPA_DICTIONARIES);
+};
+
+export const saveNpaDictionaries = (dict: NpaDictionaries): NpaDictionaries => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role !== 'admin') {
+    throw new Error('Только администратор может изменять справочники НПА');
+  }
+  const normalized: NpaDictionaries = {
+    docTypes: Array.from(new Set(dict.docTypes.map((s) => s.trim()).filter(Boolean))),
+    topics: Array.from(new Set(dict.topics.map((s) => s.trim()).filter(Boolean))),
+    operatorCanEditNpa: Boolean(dict.operatorCanEditNpa),
+  };
+  setStored(STORAGE_KEYS.NPA_DICTIONARIES, normalized);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'npa_dictionaries',
+    entityId: 'npa_dict',
+    details: `Обновлены справочники НПА (типов: ${normalized.docTypes.length}, тематик: ${normalized.topics.length}, право редактирования оператором: ${normalized.operatorCanEditNpa ? 'вкл' : 'выкл'})`,
+  });
+  return normalized;
+};
+
+export const getNpaDocuments = (): NpaDocument[] => {
+  return getStored<NpaDocument[]>(STORAGE_KEYS.NPA_DOCS, INITIAL_NPA_DOCS);
+};
+
+export const resolveEffectiveNpaStatus = (doc: Pick<NpaDocument, 'status' | 'statusManualOverride' | 'effectiveDate' | 'expiryDate' | 'relations'>): NpaStatus => {
+  if (doc.statusManualOverride) {
+    return doc.status;
+  }
+  const hasReplacedBy = (doc.relations || []).some((r) => r.type === 'replaced_by');
+  if (hasReplacedBy) {
+    return 'replaced';
+  }
+  const today = new Date().toISOString().split('T')[0];
+  if (doc.expiryDate && doc.expiryDate < today) {
+    return doc.status === 'replaced' ? 'replaced' : 'repealed';
+  }
+  // Важно (п. 2.5): наличие прикреплённых файлов никогда не делает документ автоматически актуальным
+  return doc.status;
+};
+
+export const isNpaRelevantOnDate = (doc: NpaDocument, targetDate: string): boolean => {
+  if (!targetDate) return true;
+  if (doc.effectiveDate && targetDate < doc.effectiveDate) return false;
+  if (doc.expiryDate && targetDate > doc.expiryDate) return false;
+  if (!doc.expiryDate && (doc.status === 'repealed' || doc.status === 'replaced') && !doc.effectiveDate) {
+    return false;
+  }
+  // If no expiryDate specified, repealed/replaced document is not active after updatedAt date or generally inactive if manually marked
+  if (!doc.expiryDate && doc.status !== 'active') {
+    return false;
+  }
+  return true;
+};
+
+export const saveNpaDocument = (
+  docInput: Partial<NpaDocument> & {
+    docType: string;
+    number: string;
+    fullTitle: string;
+    shortTitle: string;
+  },
+  options?: { replaceFileId?: string }
+): NpaDocument => {
+  const currentUser = getCurrentUser();
+  const dict = getNpaDictionaries();
+  const canEdit =
+    currentUser.role === 'admin' || (currentUser.role === 'operator' && dict.operatorCanEditNpa);
+
+  if (!canEdit) {
+    throw new Error('Недостаточно прав для добавления или изменения записей НПА');
+  }
+
+  const list = getNpaDocuments();
+  const isNew = !docInput.id;
+  const existing = !isNew ? list.find((d) => d.id === docInput.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  // Preserve file edition history if a file is replaced (Section 2.3)
+  let nextFiles: NpaFile[] = docInput.files !== undefined ? [...docInput.files] : existing ? [...existing.files] : [];
+  const changeDetails: string[] = [];
+
+  if (options?.replaceFileId && existing) {
+    nextFiles = nextFiles.map((f) =>
+      f.id === options.replaceFileId && !f.isArchived
+        ? { ...f, isArchived: true, replacedAt: nowIso }
+        : f
+    );
+    changeDetails.push('архивирована предыдущая редакция файла при обновлении');
+  }
+
+  const draftForStatus: Pick<NpaDocument, 'status' | 'statusManualOverride' | 'effectiveDate' | 'expiryDate' | 'relations'> = {
+    status: docInput.status || existing?.status || 'active',
+    statusManualOverride: docInput.statusManualOverride ?? existing?.statusManualOverride ?? false,
+    effectiveDate: docInput.effectiveDate ?? existing?.effectiveDate ?? nowIso.split('T')[0],
+    expiryDate: docInput.expiryDate !== undefined ? docInput.expiryDate : existing?.expiryDate,
+    relations: docInput.relations !== undefined ? docInput.relations : existing?.relations || [],
+  };
+
+  const computedStatus = resolveEffectiveNpaStatus(draftForStatus);
+
+  if (!isNew && existing) {
+    if (existing.status !== computedStatus) {
+      changeDetails.push(`изменён статус: ${existing.status} → ${computedStatus}`);
+    }
+    if (existing.fullTitle !== docInput.fullTitle || existing.shortTitle !== docInput.shortTitle || existing.number !== docInput.number) {
+      changeDetails.push('обновлены реквизиты/наименование');
+    }
+    if ((docInput.files?.length || 0) > existing.files.length) {
+      changeDetails.push('добавлен файл документа');
+    }
+    if ((docInput.relations?.length || 0) !== existing.relations.length) {
+      changeDetails.push('обновлены связи и редакции НПА');
+    }
+    if (changeDetails.length === 0) {
+      changeDetails.push('обновлена карточка документа');
+    }
+  }
+
+  const historyEntry: NpaHistoryEntry = {
+    id: `npah-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: nowIso,
+    userId: currentUser.id,
+    userName: currentUser.fullName,
+    action: isNew ? 'created' : existing?.status !== computedStatus ? 'status_changed' : 'updated',
+    details: isNew
+      ? `Добавлена карточка НПА «${docInput.shortTitle}» (№ ${docInput.number})`
+      : changeDetails.join('; '),
+  };
+
+  const prevHistory = docInput.history || existing?.history || [];
+
+  const item: NpaDocument = {
+    id: docInput.id || `npa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    docType: docInput.docType,
+    number: docInput.number,
+    adoptedDate: docInput.adoptedDate ?? existing?.adoptedDate ?? nowIso.split('T')[0],
+    fullTitle: docInput.fullTitle,
+    shortTitle: docInput.shortTitle,
+    issuingBody: docInput.issuingBody ?? existing?.issuingBody ?? '',
+    topic: docInput.topic ?? existing?.topic ?? (dict.topics[0] || 'ОПО'),
+    effectiveDate: draftForStatus.effectiveDate,
+    expiryDate: draftForStatus.expiryDate,
+    status: computedStatus,
+    statusManualOverride: draftForStatus.statusManualOverride,
+    officialSourceUrl: docInput.officialSourceUrl !== undefined ? docInput.officialSourceUrl : existing?.officialSourceUrl,
+    files: nextFiles,
+    comment: docInput.comment !== undefined ? docInput.comment : existing?.comment,
+    relations: draftForStatus.relations,
+    history: [historyEntry, ...prevHistory],
+    createdAt: existing?.createdAt || docInput.createdAt || nowIso,
+    authorId: existing?.authorId || docInput.authorId || currentUser.id,
+    authorName: existing?.authorName || docInput.authorName || currentUser.fullName,
+    updatedAt: nowIso,
+  };
+
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((d) => (d.id === item.id ? item : d));
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.NPA_DOCS, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    const stripped = {
+      ...item,
+      files: item.files.map((f) => ({ ...f, dataUrl: undefined })),
+    };
+    const fallbackList = isNew
+      ? [stripped, ...list]
+      : list.map((d) => (d.id === stripped.id ? stripped : d));
+    setStored(STORAGE_KEYS.NPA_DOCS, fallbackList);
+  }
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'npa',
+    entityId: item.id,
+    details: `${isNew ? 'Добавлен' : 'Обновлён'} НПА «${item.shortTitle}» № ${item.number} (${item.status})`,
+  });
+
+  return item;
+};
+
+// ==================== НОМЕНКЛАТУРА ДЕЛ И ДОКУМЕНТОВ (Раздел 3) ====================
+export const getNomenclatureItems = (): NomenclatureItem[] => {
+  return getStored<NomenclatureItem[]>(STORAGE_KEYS.NOMENCLATURE_ITEMS, INITIAL_NOMENCLATURE_ITEMS);
+};
+
+export const saveNomenclatureItem = (
+  input: Partial<NomenclatureItem> & {
+    index: string;
+    title: string;
+    docType: string;
+    prefix: string;
+  }
+): NomenclatureItem => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role !== 'admin') {
+    throw new Error('Только администратор может управлять номенклатурой дел');
+  }
+
+  const list = getNomenclatureItems();
+  const normalizedIndex = input.index.trim();
+  if (!normalizedIndex) {
+    throw new Error('Индекс дела не может быть пустым');
+  }
+
+  const duplicate = list.find(
+    (n) => n.index.trim().toLowerCase() === normalizedIndex.toLowerCase() && n.id !== input.id
+  );
+  if (duplicate) {
+    throw new Error(`Позиция номенклатуры с индексом «${normalizedIndex}» уже существует`);
+  }
+
+  const isNew = !input.id;
+  const existing = !isNew ? list.find((n) => n.id === input.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  const historyEntry: NomenclatureHistoryEntry = {
+    id: `nomh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: nowIso,
+    userId: currentUser.id,
+    userName: currentUser.fullName,
+    action: isNew ? 'created' : 'updated',
+    details: isNew
+      ? `Создана позиция номенклатуры ${normalizedIndex} «${input.title}» (префикс ${input.prefix})`
+      : `Обновлена позиция ${normalizedIndex} «${input.title}»`,
+  };
+
+  const item: NomenclatureItem = {
+    id: input.id || `nom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    index: normalizedIndex,
+    title: input.title.trim(),
+    docType: input.docType.trim(),
+    taskType: input.taskType !== undefined ? input.taskType : existing?.taskType,
+    prefix: input.prefix.trim().toUpperCase(),
+    nextSequence: Math.max(1, Number(input.nextSequence ?? existing?.nextSequence ?? 1)),
+    retentionPeriod: (input.retentionPeriod ?? existing?.retentionPeriod ?? '5 лет').trim(),
+    note: input.note !== undefined ? input.note : existing?.note,
+    status: input.status || existing?.status || 'active',
+    usedCount: existing?.usedCount ?? input.usedCount ?? 0,
+    createdAt: existing?.createdAt || input.createdAt || nowIso,
+    authorId: existing?.authorId || currentUser.id,
+    authorName: existing?.authorName || currentUser.fullName,
+    updatedAt: nowIso,
+    history: [historyEntry, ...(existing?.history || input.history || [])],
+  };
+
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((n) => (n.id === item.id ? item : n));
+
+  setStored(STORAGE_KEYS.NOMENCLATURE_ITEMS, updatedList);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'nomenclature',
+    entityId: item.id,
+    details: `${isNew ? 'Создана' : 'Обновлена'} позиция номенклатуры ${item.index} «${item.title}»`,
+  });
+
+  return item;
+};
+
+export const archiveNomenclatureItem = (id: string, archive: boolean): NomenclatureItem | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role !== 'admin') {
+    throw new Error('Только администратор может архивировать позиции номенклатуры');
+  }
+  const list = getNomenclatureItems();
+  const target = list.find((n) => n.id === id);
+  if (!target) return undefined;
+
+  const nowIso = new Date().toISOString();
+  const entry: NomenclatureHistoryEntry = {
+    id: `nomh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: nowIso,
+    userId: currentUser.id,
+    userName: currentUser.fullName,
+    action: archive ? 'archived' : 'restored',
+    details: archive
+      ? `Позиция ${target.index} переведена в архив (исторические номера сохранены: ${target.usedCount})`
+      : `Позиция ${target.index} возвращена в работу`,
+  };
+
+  const updated: NomenclatureItem = {
+    ...target,
+    status: archive ? 'archived' : 'active',
+    updatedAt: nowIso,
+    history: [entry, ...target.history],
+  };
+
+  setStored(
+    STORAGE_KEYS.NOMENCLATURE_ITEMS,
+    list.map((n) => (n.id === id ? updated : n))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: archive ? 'archived' : 'restored',
+    entityType: 'nomenclature',
+    entityId: id,
+    details: entry.details,
+  });
+
+  return updated;
+};
+
+export const generateNomenclatureNumber = (
+  nomenclatureId: string
+): { number: string; item: NomenclatureItem } => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может присваивать номера документов');
+  }
+
+  const list = getNomenclatureItems();
+  const target = list.find((n) => n.id === nomenclatureId);
+  if (!target) {
+    throw new Error('Позиция номенклатуры не найдена');
+  }
+  if (target.status === 'archived') {
+    throw new Error('Архивная позиция номенклатуры не может использоваться для выдачи новых номеров');
+  }
+
+  // Collect all already used numbers from Tasks and Expertises to guarantee zero duplicates
+  const existingNumbers = new Set<string>();
+  getTasks().forEach((t) => {
+    if (t.expertiseNumber) existingNumbers.add(t.expertiseNumber.trim().toUpperCase());
+  });
+  getExpertises().forEach((e) => {
+    if (e.conclusionNumber) existingNumbers.add(e.conclusionNumber.trim().toUpperCase());
+  });
+
+  const year = new Date().getFullYear();
+  let seq = Math.max(1, target.nextSequence || 1);
+  let candidate = '';
+  for (let guard = 0; guard < 10000; guard++) {
+    const padded = String(seq).padStart(3, '0');
+    candidate = `${target.prefix}-${target.index}-${padded}/${year}`;
+    if (!existingNumbers.has(candidate.toUpperCase())) {
+      break;
+    }
+    seq += 1;
+  }
+
+  const nowIso = new Date().toISOString();
+  const entry: NomenclatureHistoryEntry = {
+    id: `nomh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: nowIso,
+    userId: currentUser.id,
+    userName: currentUser.fullName,
+    action: 'issued_number',
+    details: `Присвоен регистрационный номер ${candidate}`,
+  };
+
+  const updatedItem: NomenclatureItem = {
+    ...target,
+    nextSequence: seq + 1,
+    usedCount: (target.usedCount || 0) + 1,
+    updatedAt: nowIso,
+    history: [entry, ...target.history].slice(0, 100),
+  };
+
+  setStored(
+    STORAGE_KEYS.NOMENCLATURE_ITEMS,
+    list.map((n) => (n.id === nomenclatureId ? updatedItem : n))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'issued_number',
+    entityType: 'nomenclature',
+    entityId: target.id,
+    details: `Сформирован номер документа ${candidate} по номенклатуре ${target.index}`,
+  });
+
+  return { number: candidate, item: updatedItem };
+};
+
+// ==================== ШАБЛОНЫ DOCX (Раздел 4) ====================
+export const getDocxTemplates = (): DocxTemplate[] => {
+  return getStored<DocxTemplate[]>(STORAGE_KEYS.DOCX_TEMPLATES, INITIAL_DOCX_TEMPLATES);
+};
+
+export const saveDocxTemplate = (
+  input: Partial<DocxTemplate> & { name: string; bodyTemplate: string }
+): DocxTemplate => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role !== 'admin') {
+    throw new Error('Только администратор может управлять шаблонами DOCX');
+  }
+
+  const list = getDocxTemplates();
+  const isNew = !input.id;
+  const existing = !isNew ? list.find((t) => t.id === input.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  const item: DocxTemplate = {
+    id: input.id || `tpl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: input.name.trim(),
+    description: input.description !== undefined ? input.description : existing?.description,
+    scope: input.scope || existing?.scope || 'both',
+    taskTypes: input.taskTypes || existing?.taskTypes || ['expertiza_pb'],
+    fileName: input.fileName !== undefined ? input.fileName : existing?.fileName,
+    fileDataUrl: input.fileDataUrl !== undefined ? input.fileDataUrl : existing?.fileDataUrl,
+    bodyTemplate: input.bodyTemplate,
+    placeholders: input.placeholders || existing?.placeholders || [],
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+    authorName: existing?.authorName || currentUser.fullName,
+  };
+
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((t) => (t.id === item.id ? item : t));
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    const stripped = { ...item, fileDataUrl: undefined };
+    const fallbackList = isNew
+      ? [stripped, ...list]
+      : list.map((t) => (t.id === stripped.id ? stripped : t));
+    setStored(STORAGE_KEYS.DOCX_TEMPLATES, fallbackList);
+  }
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'docx_template',
+    entityId: item.id,
+    details: `${isNew ? 'Добавлен' : 'Обновлён'} шаблон DOCX «${item.name}»`,
+  });
+
+  return item;
+};
+
+export const deleteDocxTemplate = (id: string) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role !== 'admin') {
+    throw new Error('Только администратор может удалять шаблоны DOCX');
+  }
+  const list = getDocxTemplates();
+  const target = list.find((t) => t.id === id);
+  setStored(
+    STORAGE_KEYS.DOCX_TEMPLATES,
+    list.filter((t) => t.id !== id)
+  );
+  if (target) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'docx_template',
+      entityId: id,
+      details: `Удалён шаблон DOCX «${target.name}»`,
+    });
+  }
+};
+
+export const recordDocxGenerationAudit = (
+  templateName: string,
+  entityLabel: string,
+  entityId: string
+) => {
+  const currentUser = getCurrentUser();
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'generated_docx',
+    entityType: 'docx_generation',
+    entityId,
+    details: `Сформирован документ DOCX по шаблону «${templateName}» для «${entityLabel}»`,
+  });
 };

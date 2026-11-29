@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from 
 import { useApp } from "../../context/AppContext";
 import { exportOrganizationsXLS, exportTasksXLS } from "../../lib/export-xls";
 import { exportTasksCSV } from "../../lib/export-csv";
+import { exportTaskAnalyticsReportPDF } from "../../lib/export-pdf";
 import { getVisibleConfigItems } from "../../lib/ui-config";
 import { TableColumnsConfigModal } from "../settings/TableColumnsConfigModal";
 import {
@@ -15,6 +16,7 @@ import {
   Building2,
   CheckCircle2,
   Clock3,
+  Download,
   FileCheck2,
   FileSpreadsheet,
   FileText,
@@ -643,6 +645,21 @@ export const ReportsView: React.FC = () => {
     exportOrganizationsXLS(organizations, hazardObjects, expertises);
   const handleExportTasksXLS = () => exportTasksXLS(tasks, organizations, users);
   const handleExportTasksCSV = () => exportTasksCSV(tasks, organizations, users);
+  const handleDownloadReportPDF = () =>
+    exportTaskAnalyticsReportPDF({
+      periodLabel: periodOption.label,
+      activeViewLabel: currentViewDef.label,
+      totalOrgs,
+      totalOpos,
+      totalExps,
+      tasks,
+      users,
+      comparisonRows: comparativeData.comparisonRows.map((r) => ({
+        label: r.label,
+        current: r.current,
+        previous: r.previous,
+      })),
+    });
 
   const handleOpenOrganization = (orgId: string) => {
     setModal(null);
@@ -776,12 +793,21 @@ export const ReportsView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    className="gd-primary"
+                    className="gd-secondary"
                     onClick={handleExportTasksCSV}
                     title="Выгрузить задачи в CSV"
                   >
                     <FileText aria-hidden="true" />
                     <span>CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="gd-primary"
+                    onClick={handleDownloadReportPDF}
+                    title="Скачать сводный PDF-отчёт по аналитике задач"
+                  >
+                    <Download aria-hidden="true" />
+                    <span>Скачать отчёт (PDF)</span>
                   </button>
                 </div>
               </header>
@@ -1834,7 +1860,7 @@ export const ReportsView: React.FC = () => {
                                   t.assigneeId === u.id || (t.assigneeIds && t.assigneeIds.includes(u.id))
                               );
                               const active = userTasks.filter(
-                                (t) => t.status === "in_progress" || t.status === "review"
+                                (t) => t.status === "in_progress" || t.status === "waiting" || t.status === "review"
                               ).length;
                               const done = userTasks.filter((t) => t.status === "done").length;
                               const overdue = userTasks.filter(

@@ -8,8 +8,9 @@ import {
 } from '../../lib/storage';
 import { NomenclatureCounters } from '../../types';
 import { SectionColumnsManager } from './SectionColumnsManager';
+import { NomenclatureView } from '../nomenclature/NomenclatureView';
+import { PearlButton } from '../ui/pearl-button';
 import {
-  Settings,
   Hash,
   Database,
   Save,
@@ -24,7 +25,7 @@ export const SettingsView: React.FC = () => {
   const { users, currentUser, addToast, resetData, resetUiConfig } = useApp();
 
   const [activeSettingsTab, setActiveSettingsTab] = useState<
-    'sections' | 'nomenclature' | 'users' | 'audit' | 'database'
+    'sections' | 'nomenclature' | 'docx_templates' | 'users' | 'audit' | 'database'
   >('sections');
 
   // Nomenclature state
@@ -55,6 +56,10 @@ export const SettingsView: React.FC = () => {
       users: JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS) || '[]'),
       zepbRegistry: JSON.parse(localStorage.getItem(STORAGE_KEYS.ZEPB_REGISTRY) || '[]'),
       uiConfig: JSON.parse(localStorage.getItem(STORAGE_KEYS.UI_CONFIG) || 'null'),
+      npaDocuments: JSON.parse(localStorage.getItem(STORAGE_KEYS.NPA_DOCS) || '[]'),
+      npaDictionaries: JSON.parse(localStorage.getItem(STORAGE_KEYS.NPA_DICTIONARIES) || 'null'),
+      nomenclatureItems: JSON.parse(localStorage.getItem(STORAGE_KEYS.NOMENCLATURE_ITEMS) || '[]'),
+      docxTemplates: JSON.parse(localStorage.getItem(STORAGE_KEYS.DOCX_TEMPLATES) || '[]'),
       counters: getNomenclatureCounters(),
       exportedAt: new Date().toISOString(),
     };
@@ -89,6 +94,10 @@ export const SettingsView: React.FC = () => {
         if (parsed.users) localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(parsed.users));
         if (parsed.zepbRegistry) localStorage.setItem(STORAGE_KEYS.ZEPB_REGISTRY, JSON.stringify(parsed.zepbRegistry));
         if (parsed.uiConfig) localStorage.setItem(STORAGE_KEYS.UI_CONFIG, JSON.stringify(parsed.uiConfig));
+        if (parsed.npaDocuments) localStorage.setItem(STORAGE_KEYS.NPA_DOCS, JSON.stringify(parsed.npaDocuments));
+        if (parsed.npaDictionaries) localStorage.setItem(STORAGE_KEYS.NPA_DICTIONARIES, JSON.stringify(parsed.npaDictionaries));
+        if (parsed.nomenclatureItems) localStorage.setItem(STORAGE_KEYS.NOMENCLATURE_ITEMS, JSON.stringify(parsed.nomenclatureItems));
+        if (parsed.docxTemplates) localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(parsed.docxTemplates));
         if (parsed.counters) saveNomenclatureCounters(parsed.counters);
 
         window.location.reload();
@@ -103,31 +112,37 @@ export const SettingsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
-      
-      {/* Header */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-            <Settings className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Системные настройки и администрирование
-            </h2>
-            <p className="text-xs text-slate-400">
-              Номенклатура дел, состав экспертов, аудит операций и управление базой данных
-            </p>
-          </div>
+    <div className="space-y-5 max-w-[1440px] mx-auto">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
+            Настройки и администрирование
+          </h1>
+          <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
+            Разделы и столбцы, номенклатура дел, шаблоны DOCX, права доступа, аудит операций и база данных.
+          </p>
         </div>
+
+        {activeSettingsTab === 'sections' && !isReadOnly && (
+          <PearlButton
+            variant="secondary"
+            size="sm"
+            onClick={resetUiConfig}
+            icon={<RotateCcw className="w-3.5 h-3.5" />}
+          >
+            Сбросить всю конфигурацию
+          </PearlButton>
+        )}
       </div>
 
       {/* Settings Sub-tabs */}
-      <div className="flex items-center justify-between gap-2 flex-wrap pb-1">
-        <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
+      <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg p-2">
+        <div className="flex items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800/80 p-1 rounded-lg border border-[#DFE6ED] dark:border-slate-700 overflow-x-auto text-xs">
           {[
             { id: 'sections', label: 'Разделы и столбцы' },
-            { id: 'nomenclature', label: 'Номенклатура и авто-нумерация' },
+            { id: 'nomenclature', label: 'Номенклатура дел' },
+            { id: 'docx_templates', label: 'Шаблоны DOCX' },
             { id: 'users', label: 'Эксперты и права доступа' },
             { id: 'audit', label: 'Журнал аудита действий' },
             { id: 'database', label: 'Управление базой данных' },
@@ -139,39 +154,28 @@ export const SettingsView: React.FC = () => {
                 setActiveSettingsTab(tab.id as any);
                 if (tab.id === 'audit') setAuditLogs(getAuditLogs());
               }}
-              className={`px-3.5 py-1.5 rounded-lg font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              className={`h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 activeSettingsTab === tab.id
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+                  ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-xs border border-[#DFE6ED] dark:border-slate-700'
+                  : 'text-[#345064] dark:text-slate-300 hover:text-[#15324B]'
               }`}
             >
               {tab.label}
             </button>
           ))}
         </div>
-
-        {activeSettingsTab === 'sections' && !isReadOnly && (
-          <button
-            type="button"
-            onClick={resetUiConfig}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Сбросить всю конфигурацию</span>
-          </button>
-        )}
       </div>
 
       {/* TAB 0: SECTIONS, ORDER & ROLE VISIBILITY */}
       {activeSettingsTab === 'sections' && (
         <div className="space-y-4">
-          <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-800/50 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-blue-900 dark:text-blue-200">
-            <SlidersHorizontal className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+          <div className="bg-[#E8EFF3]/70 dark:bg-blue-950/30 border border-[#DFE6ED] dark:border-blue-800/50 rounded-lg px-4 py-3 flex items-start gap-2.5 text-xs text-[#15324B] dark:text-blue-200">
+            <SlidersHorizontal className="w-4 h-4 text-[#0358A1] dark:text-blue-400 shrink-0 mt-0.5" />
             <div>
               <div className="font-semibold">
                 Управление разделами меню, порядком столбцов и доступом по ролям
               </div>
-              <p className="text-[11px] text-blue-700/90 dark:text-blue-300/90 mt-0.5">
+              <p className="text-[12px] text-[#345064] dark:text-blue-300/90 mt-0.5">
                 Отключайте ненужные разделы и колонки, меняйте порядок перетаскиванием (drag-and-drop) или по индексу сортировки и скрывайте отдельные элементы для ролей (Админ, Оператор, Наблюдатель).
               </p>
             </div>
@@ -182,13 +186,16 @@ export const SettingsView: React.FC = () => {
 
       {/* TAB 1: NOMENCLATURE & NUMBERING COUNTERS */}
       {activeSettingsTab === 'nomenclature' && (
-        <form
-          onSubmit={handleSaveCounters}
-          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-xs space-y-5"
-        >
+        <div className="space-y-5">
+          <NomenclatureView embedded forcedTab="nomenclature" />
+
+          <form
+            onSubmit={handleSaveCounters}
+            className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg p-5 space-y-5"
+          >
           <div>
-            <h3 className="font-semibold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <Hash className="w-4 h-4 text-blue-500" />
+            <h3 className="font-semibold text-[15px] text-[#15324B] dark:text-slate-100 flex items-center gap-2">
+              <Hash className="w-4 h-4 text-[#0358A1]" />
               <span>Настройка счётчиков номенклатуры дел</span>
             </h3>
             <p className="text-xs text-slate-400 mt-1">
@@ -297,16 +304,23 @@ export const SettingsView: React.FC = () => {
 
           {!isReadOnly && (
             <div className="flex justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
-              <button
+              <PearlButton
                 type="submit"
-                className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors shadow-xs"
+                variant="primary"
+                size="sm"
+                icon={<Save className="w-3.5 h-3.5" />}
               >
-                <Save className="w-3.5 h-3.5" />
-                <span>Сохранить настройки нумерации</span>
-              </button>
+                Сохранить настройки нумерации
+              </PearlButton>
             </div>
           )}
         </form>
+        </div>
+      )}
+
+      {/* TAB 1B: DOCX TEMPLATES */}
+      {activeSettingsTab === 'docx_templates' && (
+        <NomenclatureView embedded forcedTab="templates" />
       )}
 
       {/* TAB 2: EXPERTS DIRECTORY */}
@@ -441,13 +455,14 @@ export const SettingsView: React.FC = () => {
               <p className="text-xs text-slate-400">
                 Сохраните файл базы данных на локальный компьютер для архивации или переноса.
               </p>
-              <button
+              <PearlButton
+                variant="emerald"
+                size="sm"
                 onClick={handleBackupExport}
-                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+                icon={<Download className="w-3.5 h-3.5" />}
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Скачать JSON бэкап</span>
-              </button>
+                Скачать JSON бэкап
+              </PearlButton>
             </div>
 
             {/* Import backup */}
@@ -459,9 +474,9 @@ export const SettingsView: React.FC = () => {
               <p className="text-xs text-slate-400">
                 Загрузите ранее сохранённый файл бэкапа для восстановления всех таблиц.
               </p>
-              <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer">
-                <Upload className="w-3.5 h-3.5" />
-                <span>Выбрать JSON файл</span>
+              <label className="pearl-btn pearl-btn-primary h-8 px-3 text-xs gap-1.5 rounded-lg cursor-pointer">
+                <Upload className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">Выбрать JSON файл</span>
                 <input
                   type="file"
                   accept=".json"
@@ -482,17 +497,18 @@ export const SettingsView: React.FC = () => {
             <p className="text-xs text-rose-700/80 dark:text-rose-400">
               Заполнит базу демонстрационными промышленными предприятиями (НефтеХимПром, СтальПром, СибТрансГаз), ОПО I–IV классов, заключениями экспертиз и задачами по регламенту Ростехнадзора.
             </p>
-            <button
+            <PearlButton
+              variant="danger"
+              size="sm"
               onClick={() => {
                 if (window.confirm('Сбросить базу данных к демонстрационному набору?')) {
                   resetData();
                 }
               }}
-              className="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+              icon={<RotateCcw className="w-3.5 h-3.5" />}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Восстановить демо-данные</span>
-            </button>
+              Восстановить демо-данные
+            </PearlButton>
           </div>
 
         </div>
