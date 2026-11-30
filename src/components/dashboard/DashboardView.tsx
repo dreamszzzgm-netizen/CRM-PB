@@ -1,13 +1,4 @@
-import React, { useMemo, useState } from 'react';
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-} from 'recharts';
+import React, { useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   Building2,
@@ -16,102 +7,9 @@ import {
   AlertTriangle,
   Clock,
   ShieldCheck,
-  TrendingUp,
-  ChevronDown,
-  ChevronUp,
-  ArrowRight,
 } from 'lucide-react';
 
 const EXPIRING_SOON_DAYS = 60;
-
-const SHORT_MONTHS_RU = [
-  'Янв',
-  'Фев',
-  'Мар',
-  'Апр',
-  'Май',
-  'Июн',
-  'Июл',
-  'Авг',
-  'Сен',
-  'Окт',
-  'Ноя',
-  'Дек',
-];
-
-const FULL_MONTHS_RU = [
-  'Январь',
-  'Февраль',
-  'Март',
-  'Апрель',
-  'Май',
-  'Июнь',
-  'Июль',
-  'Август',
-  'Сентябрь',
-  'Октябрь',
-  'Ноябрь',
-  'Декабрь',
-];
-
-interface MonthlyExpertiseDatum {
-  key: string;
-  shortLabel: string;
-  fullLabel: string;
-  completed: number;
-  registered: number;
-  approved: number;
-}
-
-function parseYearMonth(dateStr?: string): { year: number; month: number } | null {
-  if (!dateStr) return null;
-  const trimmed = dateStr.trim();
-  const isoPrefix = trimmed.match(/^(\d{4})-(\d{2})/);
-  if (isoPrefix) {
-    const year = Number(isoPrefix[1]);
-    const month = Number(isoPrefix[2]) - 1;
-    if (month >= 0 && month <= 11) return { year, month };
-  }
-  const ruMatch = trimmed.match(/^(\d{2})\.(\d{2})\.(\d{4})/);
-  if (ruMatch) {
-    const year = Number(ruMatch[3]);
-    const month = Number(ruMatch[2]) - 1;
-    if (month >= 0 && month <= 11) return { year, month };
-  }
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return { year: parsed.getFullYear(), month: parsed.getMonth() };
-}
-
-const CompletedExpertisesTooltip: React.FC<{
-  active?: boolean;
-  payload?: Array<{ payload: MonthlyExpertiseDatum }>;
-}> = ({ active, payload }) => {
-  if (!active || !payload || payload.length === 0) return null;
-  const item = payload[0].payload;
-  return (
-    <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg px-3 py-2 shadow-md text-xs">
-      <div className="font-semibold text-[#15324B] dark:text-slate-100">
-        {item.fullLabel}
-      </div>
-      <div className="mt-1 flex items-center gap-2 text-[#345064] dark:text-slate-300 tabular-nums">
-        <span className="w-2 h-2 rounded-full bg-[#0358A1] shrink-0" />
-        <span>
-          Завершено экспертиз:{' '}
-          <strong className="text-[#15324B] dark:text-white font-semibold">
-            {item.completed}
-          </strong>
-        </span>
-      </div>
-      {item.completed > 0 && (
-        <div className="mt-1 pt-1 border-t border-[#DFE6ED] dark:border-slate-800 text-[11px] text-[#345064] dark:text-slate-400 space-y-0.5 tabular-nums">
-          <div>Внесено в реестр РТН: {item.registered}</div>
-          <div>Заключение оформлено: {item.approved}</div>
-        </div>
-      )}
-    </div>
-  );
-};
 
 export const DashboardView: React.FC = () => {
   const {
@@ -125,8 +23,6 @@ export const DashboardView: React.FC = () => {
     orgQuickViewFilter,
     setOrgQuickViewFilter,
   } = useApp();
-
-  const [isChartExpanded, setIsChartExpanded] = useState(true);
 
   const stats = useMemo(() => {
     const now = new Date();
@@ -186,77 +82,6 @@ export const DashboardView: React.FC = () => {
     };
   }, [organizations, hazardObjects, documents, expertises, zepbRegistry]);
 
-  const { monthlySeries, completedLast6Months, totalCompletedOverall } = useMemo(() => {
-    const now = new Date();
-    const buckets: MonthlyExpertiseDatum[] = [];
-    const bucketMap = new Map<string, MonthlyExpertiseDatum>();
-
-    const firstYear = new Date(now.getFullYear(), now.getMonth() - 5, 1).getFullYear();
-    const crossesYear = firstYear !== now.getFullYear();
-
-    for (let i = 5; i >= 0; i -= 1) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const y = d.getFullYear();
-      const m = d.getMonth();
-      const key = `${y}-${String(m + 1).padStart(2, '0')}`;
-      const shortLabel = crossesYear
-        ? `${SHORT_MONTHS_RU[m]} ${String(y).slice(-2)}`
-        : SHORT_MONTHS_RU[m];
-      const item: MonthlyExpertiseDatum = {
-        key,
-        shortLabel,
-        fullLabel: `${FULL_MONTHS_RU[m]} ${y}`,
-        completed: 0,
-        registered: 0,
-        approved: 0,
-      };
-      buckets.push(item);
-      bucketMap.set(key, item);
-    }
-
-    let totalCompleted = 0;
-    const countedExpIds = new Set<string>();
-
-    for (const exp of expertises) {
-      if (exp.status !== 'registered' && exp.status !== 'approved') continue;
-      totalCompleted += 1;
-      countedExpIds.add(exp.id);
-
-      const ym = parseYearMonth(exp.regDate || exp.date || exp.updatedAt || exp.createdAt);
-      if (!ym) continue;
-      const key = `${ym.year}-${String(ym.month + 1).padStart(2, '0')}`;
-      const bucket = bucketMap.get(key);
-      if (bucket) {
-        bucket.completed += 1;
-        if (exp.status === 'registered') bucket.registered += 1;
-        else bucket.approved += 1;
-      }
-    }
-
-    for (const rec of zepbRegistry) {
-      if (rec.exclusionDate) continue;
-      if (rec.linkedExpertiseId && countedExpIds.has(rec.linkedExpertiseId)) continue;
-      totalCompleted += 1;
-
-      const ym = parseYearMonth(rec.regDate || rec.signingDate || rec.importedAt);
-      if (!ym) continue;
-      const key = `${ym.year}-${String(ym.month + 1).padStart(2, '0')}`;
-      const bucket = bucketMap.get(key);
-      if (bucket) {
-        bucket.completed += 1;
-        bucket.registered += 1;
-      }
-    }
-
-    const last6Sum = buckets.reduce((sum, b) => sum + b.completed, 0);
-
-    return {
-      monthlySeries: buckets,
-      completedLast6Months: last6Sum,
-      totalCompletedOverall: totalCompleted,
-    };
-  }, [expertises, zepbRegistry]);
-
   const isOrgsAllActive =
     activeTab === 'organizations' && orgQuickViewFilter === 'all';
   const isOrgsAttentionActive =
@@ -264,7 +89,7 @@ export const DashboardView: React.FC = () => {
   const isExpertisesActive = activeTab === 'expertises';
 
   return (
-    <section aria-label="Сводная статистика CRM" className="w-full space-y-3.5">
+    <section aria-label="Сводная статистика CRM" className="w-full">
       <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#DFE6ED] dark:divide-slate-800 overflow-hidden">
         {/* Card 1: Всего организаций */}
         <button
@@ -396,118 +221,6 @@ export const DashboardView: React.FC = () => {
             </span>
           </div>
         </button>
-      </div>
-
-      {/* Completed Expertises (Last 6 Months) Line Chart */}
-      <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg overflow-hidden">
-        <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE6ED]/70 dark:border-slate-800">
-          <div className="flex items-center gap-2 min-w-0">
-            <TrendingUp className="w-4 h-4 text-[#0358A1] dark:text-sky-400 shrink-0" />
-            <h2 className="text-[13px] font-semibold text-[#15324B] dark:text-slate-100 truncate">
-              Завершённые экспертизы ПБ за последние 6 месяцев
-            </h2>
-          </div>
-
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="flex items-center gap-3 text-[12px] text-[#345064] dark:text-slate-400 tabular-nums">
-              <span>
-                За 6 мес.:{' '}
-                <strong className="font-semibold text-[#15324B] dark:text-slate-100">
-                  {completedLast6Months}
-                </strong>
-              </span>
-              <span className="hidden sm:inline text-[#DFE6ED] dark:text-slate-700">|</span>
-              <span className="hidden sm:inline">
-                Всего завершено:{' '}
-                <strong className="font-semibold text-[#15324B] dark:text-slate-100">
-                  {totalCompletedOverall}
-                </strong>
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('expertises')}
-              className="text-[12px] font-medium text-[#0358A1] dark:text-sky-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>Реестр ЭПБ</span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsChartExpanded((prev) => !prev)}
-              aria-expanded={isChartExpanded}
-              aria-label={isChartExpanded ? 'Свернуть график экспертиз' : 'Развернуть график экспертиз'}
-              className="p-1 rounded hover:bg-[#F5F7FA] dark:hover:bg-slate-800 text-[#345064] dark:text-slate-400 transition-colors cursor-pointer"
-            >
-              {isChartExpanded ? (
-                <ChevronUp className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </button>
-          </div>
-        </div>
-
-        {isChartExpanded && (
-          <div className="px-4 py-3">
-            <div className="h-[180px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart
-                  data={monthlySeries}
-                  margin={{ top: 8, right: 14, left: -12, bottom: 2 }}
-                >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    vertical={false}
-                    stroke="#DFE6ED"
-                    strokeOpacity={0.75}
-                  />
-                  <XAxis
-                    dataKey="shortLabel"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fontSize: 12, fill: '#345064' }}
-                    dy={6}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    domain={[0, (dataMax: number) => Math.max(dataMax + 1, 4)]}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fontSize: 11.5, fill: '#345064' }}
-                    width={36}
-                  />
-                  <Tooltip
-                    content={<CompletedExpertisesTooltip />}
-                    cursor={{ stroke: '#0358A1', strokeWidth: 1, strokeDasharray: '3 3' }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="completed"
-                    name="Завершённые экспертизы"
-                    stroke="#0358A1"
-                    strokeWidth={2.5}
-                    dot={{
-                      r: 4,
-                      fill: '#FFFFFF',
-                      stroke: '#0358A1',
-                      strokeWidth: 2,
-                    }}
-                    activeDot={{
-                      r: 6,
-                      fill: '#0358A1',
-                      stroke: '#FFFFFF',
-                      strokeWidth: 2,
-                    }}
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        )}
       </div>
     </section>
   );

@@ -18,6 +18,10 @@ import {
   NpaDictionaries,
   NomenclatureItem,
   DocxTemplate,
+  CalendarEventItem,
+  TaskTypeCalendarColors,
+  TaskChecklistItem,
+  EmailTemplate,
 } from '../types';
 import {
   initStorage,
@@ -48,6 +52,13 @@ import {
   saveTask,
   deleteTask as deleteStorageTask,
   toggleTaskChecklistItem as toggleStorageChecklistItem,
+  setAllTaskChecklistItems as setAllStorageChecklistItems,
+  addTaskChecklistItem as addStorageChecklistItem,
+  updateTaskChecklistItem as updateStorageChecklistItem,
+  deleteTaskChecklistItem as deleteStorageChecklistItem,
+  reorderTaskChecklistItem as reorderStorageChecklistItem,
+  appendTemplateChecklistItems as appendStorageTemplateChecklistItems,
+  clearCompletedChecklistItems as clearStorageCompletedChecklistItems,
   saveHazardObject,
   deleteHazardObject as deleteStorageHazardObject,
   saveDocument,
@@ -68,6 +79,17 @@ import {
   generateNomenclatureNumber as generateStorageNomenclatureNumber,
   saveDocxTemplate as saveStorageDocxTemplate,
   deleteDocxTemplate as deleteStorageDocxTemplate,
+  getCalendarEvents,
+  saveCalendarEvent as saveStorageCalendarEvent,
+  deleteCalendarEvent as deleteStorageCalendarEvent,
+  getCalendarTaskColors,
+  saveCalendarTaskColors as saveStorageCalendarTaskColors,
+  resetCalendarTaskColors as resetStorageCalendarTaskColors,
+  getEmailTemplates,
+  saveEmailTemplate as saveStorageEmailTemplate,
+  deleteEmailTemplate as deleteStorageEmailTemplate,
+  resetEmailTemplatesToDefaults as resetStorageEmailTemplates,
+  recordEmailComposeAudit,
   resetToDemoData as resetStorageDemoData,
   logAudit,
 } from '../lib/storage';
@@ -110,6 +132,9 @@ interface AppContextType {
   npaDictionaries: NpaDictionaries;
   nomenclatureItems: NomenclatureItem[];
   docxTemplates: DocxTemplate[];
+  calendarEvents: CalendarEventItem[];
+  calendarTaskColors: TaskTypeCalendarColors;
+  emailTemplates: EmailTemplate[];
   
   // Selected items for modals
   selectedOrgId: string | null;
@@ -149,6 +174,17 @@ interface AppContextType {
   createOrUpdateTask: (task: Partial<Task> & { title: string; organizationId: string }) => Task | null;
   deleteTask: (id: string) => void;
   toggleChecklist: (taskId: string, itemId: string) => void;
+  setAllTaskSubtasks: (taskId: string, isChecked: boolean) => void;
+  addTaskSubtask: (taskId: string, input: { text: string; assigneeId?: string; dueDate?: string }) => void;
+  updateTaskSubtask: (
+    taskId: string,
+    itemId: string,
+    patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+  ) => void;
+  deleteTaskSubtask: (taskId: string, itemId: string) => void;
+  reorderTaskSubtask: (taskId: string, itemId: string, direction: 'up' | 'down') => void;
+  appendTaskTemplateSubtasks: (taskId: string) => void;
+  clearCompletedTaskSubtasks: (taskId: string) => void;
   createOrUpdateOpo: (opo: Partial<HazardObject> & { organizationId: string; name: string }) => HazardObject;
   deleteOpo: (id: string) => void;
   createOrUpdateDoc: (doc: Partial<DocumentItem> & { organizationId: string; docType: string; fileName: string }) => DocumentItem;
@@ -177,6 +213,24 @@ interface AppContextType {
   issueNomenclatureNumber: (nomenclatureId: string) => { number: string; item: NomenclatureItem };
   createOrUpdateDocxTemplate: (tpl: Partial<DocxTemplate> & { name: string; bodyTemplate: string }) => DocxTemplate;
   deleteDocxTemplate: (id: string) => void;
+  createOrUpdateCalendarEvent: (
+    event: Partial<CalendarEventItem> & { title: string; date: string }
+  ) => CalendarEventItem;
+  deleteCalendarEvent: (id: string) => void;
+  updateCalendarTaskColors: (colors: Partial<TaskTypeCalendarColors>) => TaskTypeCalendarColors;
+  resetCalendarTaskColors: () => TaskTypeCalendarColors;
+  createOrUpdateEmailTemplate: (
+    tpl: Partial<EmailTemplate> & { name: string; subject: string; body: string }
+  ) => EmailTemplate;
+  deleteEmailTemplate: (id: string) => void;
+  resetEmailTemplates: () => EmailTemplate[];
+  logEmailCompose: (params: {
+    templateName: string;
+    recipientEmail?: string;
+    expertiseId: string;
+    expertiseLabel: string;
+    deliveryMethod: 'mailto' | 'clipboard';
+  }) => void;
   resetData: () => void;
 }
 
@@ -201,6 +255,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [npaDictionaries, setNpaDictionaries] = useState<NpaDictionaries>(() => getNpaDictionaries());
   const [nomenclatureItems, setNomenclatureItems] = useState<NomenclatureItem[]>([]);
   const [docxTemplates, setDocxTemplates] = useState<DocxTemplate[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
+  const [calendarTaskColors, setCalendarTaskColors] = useState<TaskTypeCalendarColors>(() =>
+    getCalendarTaskColors()
+  );
+  const [emailTemplates, setEmailTemplates] = useState<EmailTemplate[]>([]);
 
   const [selectedOrgId, setSelectedOrgIdState] = useState<string | null>(null);
   const [selectedOrgSubTab, setSelectedOrgSubTab] = useState<OrgDetailSubTab>('overview');
@@ -254,6 +313,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNpaDictionaries(getNpaDictionaries());
     setNomenclatureItems(getNomenclatureItems());
     setDocxTemplates(getDocxTemplates());
+    setCalendarEvents(getCalendarEvents());
+    setCalendarTaskColors(getCalendarTaskColors());
+    setEmailTemplates(getEmailTemplates());
     setCurUser(getCurrentUser());
   }, []);
 
@@ -395,6 +457,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleChecklist = (taskId: string, itemId: string) => {
     toggleStorageChecklistItem(taskId, itemId);
+  };
+
+  const setAllTaskSubtasks = (taskId: string, isChecked: boolean) => {
+    setAllStorageChecklistItems(taskId, isChecked);
+  };
+
+  const addTaskSubtask = (
+    taskId: string,
+    input: { text: string; assigneeId?: string; dueDate?: string }
+  ) => {
+    addStorageChecklistItem(taskId, input);
+  };
+
+  const updateTaskSubtask = (
+    taskId: string,
+    itemId: string,
+    patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+  ) => {
+    updateStorageChecklistItem(taskId, itemId, patch);
+  };
+
+  const deleteTaskSubtask = (taskId: string, itemId: string) => {
+    deleteStorageChecklistItem(taskId, itemId);
+  };
+
+  const reorderTaskSubtask = (taskId: string, itemId: string, direction: 'up' | 'down') => {
+    reorderStorageChecklistItem(taskId, itemId, direction);
+  };
+
+  const appendTaskTemplateSubtasks = (taskId: string) => {
+    appendStorageTemplateChecklistItems(taskId);
+  };
+
+  const clearCompletedTaskSubtasks = (taskId: string) => {
+    clearStorageCompletedChecklistItems(taskId);
   };
 
   const createOrUpdateOpo = (opo: Partial<HazardObject> & { organizationId: string; name: string }) => {
@@ -590,6 +687,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const createOrUpdateCalendarEvent = (
+    event: Partial<CalendarEventItem> & { title: string; date: string }
+  ) => {
+    const isNew = !event.id;
+    const saved = saveStorageCalendarEvent(event);
+    const linkedTask = saved.taskId ? tasks.find((t) => t.id === saved.taskId) : undefined;
+    addToast({
+      type: 'success',
+      title: isNew ? 'Событие календаря добавлено' : 'Событие календаря обновлено',
+      message: linkedTask ? `${saved.title} · Задача: ${linkedTask.title}` : saved.title,
+    });
+    return saved;
+  };
+
+  const deleteCalendarEvent = (id: string) => {
+    deleteStorageCalendarEvent(id);
+    addToast({
+      type: 'info',
+      title: 'Событие календаря удалено',
+    });
+  };
+
+  const updateCalendarTaskColors = (colors: Partial<TaskTypeCalendarColors>) => {
+    const saved = saveStorageCalendarTaskColors(colors);
+    setCalendarTaskColors(saved);
+    addToast({
+      type: 'success',
+      title: 'Цвета календаря сохранены',
+      message: 'Цветовое кодирование типов задач применено к сетке',
+    });
+    return saved;
+  };
+
+  const resetCalendarTaskColors = () => {
+    const defaults = resetStorageCalendarTaskColors();
+    setCalendarTaskColors(defaults);
+    addToast({
+      type: 'info',
+      title: 'Цвета сброшены',
+      message: 'Восстановлена цветовая схема по умолчанию',
+    });
+    return defaults;
+  };
+
+  const createOrUpdateEmailTemplate = (
+    tpl: Partial<EmailTemplate> & { name: string; subject: string; body: string }
+  ) => {
+    const isNew = !tpl.id;
+    const saved = saveStorageEmailTemplate(tpl);
+    addToast({
+      type: 'success',
+      title: isNew ? 'Шаблон e-mail создан' : 'Шаблон e-mail обновлён',
+      message: saved.name,
+    });
+    return saved;
+  };
+
+  const deleteEmailTemplate = (id: string) => {
+    deleteStorageEmailTemplate(id);
+    addToast({
+      type: 'info',
+      title: 'Шаблон e-mail удалён',
+    });
+  };
+
+  const resetEmailTemplates = () => {
+    const defaults = resetStorageEmailTemplates();
+    addToast({
+      type: 'info',
+      title: 'Шаблоны e-mail сброшены',
+      message: 'Восстановлены 5 типовых писем для работы с экспертизами',
+    });
+    return defaults;
+  };
+
+  const logEmailCompose = (params: {
+    templateName: string;
+    recipientEmail?: string;
+    expertiseId: string;
+    expertiseLabel: string;
+    deliveryMethod: 'mailto' | 'clipboard';
+  }) => {
+    recordEmailComposeAudit(params);
+  };
+
   const resetData = () => {
     resetStorageDemoData();
     addToast({
@@ -650,6 +832,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createOrUpdateTask,
         deleteTask,
         toggleChecklist,
+        setAllTaskSubtasks,
+        addTaskSubtask,
+        updateTaskSubtask,
+        deleteTaskSubtask,
+        reorderTaskSubtask,
+        appendTaskTemplateSubtasks,
+        clearCompletedTaskSubtasks,
         createOrUpdateOpo,
         deleteOpo,
         createOrUpdateDoc,
@@ -670,6 +859,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         issueNomenclatureNumber,
         createOrUpdateDocxTemplate,
         deleteDocxTemplate,
+        calendarEvents,
+        createOrUpdateCalendarEvent,
+        deleteCalendarEvent,
+        calendarTaskColors,
+        updateCalendarTaskColors,
+        resetCalendarTaskColors,
+        emailTemplates,
+        createOrUpdateEmailTemplate,
+        deleteEmailTemplate,
+        resetEmailTemplates,
+        logEmailCompose,
         resetData,
       }}
     >

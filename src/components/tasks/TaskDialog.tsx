@@ -26,6 +26,7 @@ import {
 import { exportTaskPassportPDF } from '../../lib/export-pdf';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
 import { RegistryApplicationModal } from './RegistryApplicationModal';
+import { SubTaskChecklist } from './SubTaskChecklist';
 import { PearlButton } from '../ui/pearl-button';
 import { FileDropZone, type UploadDropzoneItem } from '../ui/file-drop-zone';
 import {
@@ -36,7 +37,6 @@ import {
   Calendar,
   AlertCircle,
   FileCheck2,
-  Plus,
   Trash2,
   Printer,
   Upload,
@@ -141,7 +141,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
 
   // Checklist
   const [checklist, setChecklist] = useState<TaskChecklistItem[]>([]);
-  const [newStepText, setNewStepText] = useState('');
 
   // Attachments
   const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
@@ -266,7 +265,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       setComments([]);
     }
 
-    setNewStepText('');
     setCommentText('');
     setAttachmentError('');
     setError('');
@@ -333,17 +331,23 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
     setExpertiseNumber(generateNextNumber(prefix));
   };
 
-  const handleAddChecklistStep = () => {
-    if (!newStepText.trim() || isReadOnly) return;
+  const handleAddChecklistStep = (input: {
+    text: string;
+    assigneeId?: string;
+    dueDate?: string;
+  }) => {
+    if (!input.text.trim() || isReadOnly) return;
+    const maxOrder = checklist.reduce((max, item) => Math.max(max, item.sortOrder || 0), 0);
     const newItem: TaskChecklistItem = {
       id: `cl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       taskId: existingTask?.id || '',
-      text: newStepText.trim(),
+      text: input.text.trim(),
       isChecked: false,
-      sortOrder: checklist.length + 1,
+      sortOrder: maxOrder + 1,
+      assigneeId: input.assigneeId || undefined,
+      dueDate: input.dueDate || undefined,
     };
-    setChecklist([...checklist, newItem]);
-    setNewStepText('');
+    setChecklist((prev) => [...prev, newItem]);
   };
 
   const handleToggleChecklistLocal = (id: string) => {
@@ -351,17 +355,51 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
     if (existingTask) {
       toggleChecklist(existingTask.id, id);
     }
+    const nowIso = new Date().toISOString();
     setChecklist((prev) =>
       prev.map((item) =>
-        item.id === id ? { ...item, isChecked: !item.isChecked } : item
+        item.id === id
+          ? {
+              ...item,
+              isChecked: !item.isChecked,
+              checkedAt: !item.isChecked ? nowIso : undefined,
+            }
+          : item
       )
     );
   };
 
-  const handleToggleAllChecklist = () => {
+  const handleUpdateChecklistStep = (
+    id: string,
+    patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+  ) => {
+    if (isReadOnly) return;
+    const nowIso = new Date().toISOString();
+    setChecklist((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const nextChecked = patch.isChecked !== undefined ? patch.isChecked : item.isChecked;
+        return {
+          ...item,
+          text: patch.text !== undefined ? patch.text.trim() : item.text,
+          isChecked: nextChecked,
+          checkedAt:
+            patch.isChecked !== undefined
+              ? nextChecked
+                ? item.checkedAt || nowIso
+                : undefined
+              : item.checkedAt,
+          assigneeId:
+            patch.assigneeId !== undefined ? patch.assigneeId || undefined : item.assigneeId,
+          dueDate:
+            patch.dueDate !== undefined ? patch.dueDate || undefined : item.dueDate,
+        };
+      })
+    );
+  };
+
+  const handleToggleAllChecklist = (targetChecked: boolean) => {
     if (isReadOnly || checklist.length === 0) return;
-    const allChecked = checklist.every((item) => item.isChecked);
-    const targetChecked = !allChecked;
     const nowIso = new Date().toISOString();
 
     if (existingTask) {
@@ -378,7 +416,59 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
 
   const handleDeleteChecklistStep = (id: string) => {
     if (isReadOnly) return;
-    setChecklist((prev) => prev.filter((item) => item.id !== id));
+    setChecklist((prev) =>
+      prev
+        .filter((item) => item.id !== id)
+        .map((item, idx) => ({ ...item, sortOrder: idx + 1 }))
+    );
+  };
+
+  const handleReorderChecklistStep = (id: string, direction: 'up' | 'down') => {
+    if (isReadOnly) return;
+    setChecklist((prev) => {
+      const sorted = [...prev].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+      const idx = sorted.findIndex((i) => i.id === id);
+      if (idx === -1) return prev;
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= sorted.length) return prev;
+      const [moved] = sorted.splice(idx, 1);
+      sorted.splice(targetIdx, 0, moved);
+      return sorted.map((item, i) => ({ ...item, sortOrder: i + 1 }));
+    });
+  };
+
+  const handleAppendTemplateSteps = () => {
+    if (isReadOnly) return;
+    const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[taskType] || [];
+    if (templateSteps.length === 0) return;
+    setChecklist((prev) => {
+      const existingSet = new Set(prev.map((i) => i.text.trim().toLowerCase()));
+      const missing = templateSteps.filter(
+        (step) => !existingSet.has(step.trim().toLowerCase())
+      );
+      if (missing.length === 0) return prev;
+      const maxOrder = prev.reduce((max, i) => Math.max(max, i.sortOrder || 0), 0);
+      const now = Date.now();
+      return [
+        ...prev,
+        ...missing.map((text, idx) => ({
+          id: `cl-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+          taskId: existingTask?.id || '',
+          text,
+          isChecked: false,
+          sortOrder: maxOrder + idx + 1,
+        })),
+      ];
+    });
+  };
+
+  const handleClearCompletedSteps = () => {
+    if (isReadOnly) return;
+    setChecklist((prev) =>
+      prev
+        .filter((item) => !item.isChecked)
+        .map((item, idx) => ({ ...item, sortOrder: idx + 1 }))
+    );
   };
 
   const handleFilesSelected = async (fileList: FileList | File[] | null) => {
@@ -542,9 +632,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
   const currentOrg = organizations.find((o) => o.id === organizationId);
   const clientOpos = hazardObjects.filter((o) => o.organizationId === organizationId);
   const completedSteps = checklist.filter((c) => c.isChecked).length;
-  const allStepsChecked = checklist.length > 0 && completedSteps === checklist.length;
-  const progressPercent =
-    checklist.length > 0 ? Math.round((completedSteps / checklist.length) * 100) : 0;
 
   const currentPriorityMeta =
     PRIORITY_OPTIONS.find((p) => p.value === priority) || PRIORITY_OPTIONS[1];
@@ -1006,118 +1093,21 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                 </div>
               )}
 
-              {/* Row 5: Чек-лист выполнения (непосредственно в форме) */}
-              <div className="rounded-2xl border border-blue-100 dark:border-slate-800 bg-blue-50/45 dark:bg-slate-800/40 overflow-hidden">
-                <div className="px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0">
-                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                    </span>
-                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      Чек-лист выполнения
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-3 ml-auto">
-                    {!isReadOnly && checklist.length > 0 && (
-                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200/90 dark:border-slate-700 bg-white/90 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer select-none transition-colors shadow-2xs">
-                        <input
-                          type="checkbox"
-                          checked={allStepsChecked}
-                          onChange={handleToggleAllChecklist}
-                          className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                        <span>{allStepsChecked ? 'Снять все' : 'Выбрать все'}</span>
-                      </label>
-                    )}
-
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {completedSteps} из {checklist.length}
-                      </span>
-                      <div className="w-20 sm:w-24 h-2 rounded-full bg-blue-100 dark:bg-slate-700 overflow-hidden">
-                        <div
-                          className="h-full bg-blue-600 rounded-full transition-all duration-300"
-                          style={{ width: `${progressPercent}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mx-3 mb-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80">
-                  {checklist.length === 0 ? (
-                    <div className="px-4 py-3 text-xs text-slate-400">
-                      Пункты чек-листа отсутствуют
-                    </div>
-                  ) : (
-                    checklist.map((step) => (
-                      <div
-                        key={step.id}
-                        className="px-3.5 py-2.5 flex items-center justify-between gap-2 group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                      >
-                        <label className="flex items-center gap-3 flex-1 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            disabled={isReadOnly}
-                            checked={step.isChecked}
-                            onChange={() => handleToggleChecklistLocal(step.id)}
-                            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0"
-                          />
-                          <span
-                            className={`text-sm leading-snug ${
-                              step.isChecked
-                                ? 'line-through text-slate-400 dark:text-slate-500'
-                                : 'text-slate-800 dark:text-slate-200'
-                            }`}
-                          >
-                            {step.text}
-                          </span>
-                        </label>
-
-                        {!isReadOnly && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteChecklistStep(step.id)}
-                            className="pearl-btn pearl-btn-secondary opacity-0 group-hover:opacity-100 focus:opacity-100 h-6 w-6 p-0 rounded-md hover:text-rose-500 transition-all"
-                            title="Удалить пункт"
-                          >
-                            <Trash2 className="w-3.5 h-3.5 relative z-10" />
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  )}
-
-                  {!isReadOnly && (
-                    <div className="px-3 py-2 flex items-center gap-2 bg-slate-50/50 dark:bg-slate-900/60">
-                      <input
-                        type="text"
-                        value={newStepText}
-                        onChange={(e) => setNewStepText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleAddChecklistStep();
-                          }
-                        }}
-                        placeholder="+ Добавить пункт чек-листа..."
-                        className="flex-1 text-xs px-2 py-1 bg-transparent text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none"
-                      />
-                      {newStepText.trim() && (
-                        <PearlButton
-                          variant="primary"
-                          size="xs"
-                          onClick={handleAddChecklistStep}
-                          icon={<Plus className="w-3 h-3" />}
-                        >
-                          Добавить
-                        </PearlButton>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
+              {/* Row 5: Подзадачи и чек-лист выполнения */}
+              <SubTaskChecklist
+                items={checklist}
+                taskType={taskType}
+                users={users}
+                isReadOnly={isReadOnly}
+                onAdd={handleAddChecklistStep}
+                onToggle={handleToggleChecklistLocal}
+                onUpdate={handleUpdateChecklistStep}
+                onDelete={handleDeleteChecklistStep}
+                onReorder={handleReorderChecklistStep}
+                onToggleAll={handleToggleAllChecklist}
+                onAppendTemplate={handleAppendTemplateSteps}
+                onClearCompleted={handleClearCompletedSteps}
+              />
 
               {/* Row 6: Дополнительное описание */}
               <div className="space-y-2">

@@ -12,6 +12,7 @@ import { TasksAnalyticsDashboard } from './TasksAnalyticsDashboard';
 import { TaskList, TaskSortField } from './TaskList';
 import { TaskKanban } from './TaskKanban';
 import { TaskDialog } from './TaskDialog';
+import { TaskDetailPanel } from './TaskDetailPanel';
 import { ProjectTemplateModal } from './ProjectTemplateModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
@@ -101,8 +102,13 @@ export const TasksView: React.FC = () => {
 
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
 
   const isReadOnly = currentUser.role === 'viewer';
+  const detailTask = useMemo(
+    () => (detailTaskId ? tasks.find((t) => t.id === detailTaskId) || null : null),
+    [detailTaskId, tasks]
+  );
 
   const now = new Date();
   const todayStr = formatLocalDateISO(now);
@@ -891,29 +897,47 @@ export const TasksView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Content: Kanban or List */}
-      {viewMode === 'kanban' ? (
-        <TaskKanban
-          tasks={sortedTasks}
-          onOpenTask={(id) => {
-            setSelectedTaskId(id);
-            setIsNewTaskOpen(true);
-          }}
-        />
-      ) : (
-        <TaskList
-          tasks={sortedTasks}
-          sortBy={sortBy}
-          sortOrder={sortOrder}
-          onSortColumn={handleSortColumn}
-          onOpenTask={(id) => {
-            setSelectedTaskId(id);
-            setIsNewTaskOpen(true);
-          }}
-          onDeleteTask={(task) => setTaskToDelete(task)}
-          onOpenColumnsConfig={() => setIsColumnsModalOpen(true)}
-        />
-      )}
+      {/* Main Content: Kanban/List + Task Detail Panel */}
+      <div
+        className={
+          detailTask
+            ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_440px] gap-4 items-start'
+            : ''
+        }
+      >
+        <div className="min-w-0">
+          {viewMode === 'kanban' ? (
+            <TaskKanban
+              tasks={sortedTasks}
+              selectedTaskId={detailTask?.id || null}
+              hasDetailPanel={Boolean(detailTask)}
+              onOpenTask={(id) => setDetailTaskId(id)}
+            />
+          ) : (
+            <TaskList
+              tasks={sortedTasks}
+              selectedTaskId={detailTask?.id || null}
+              sortBy={sortBy}
+              sortOrder={sortOrder}
+              onSortColumn={handleSortColumn}
+              onOpenTask={(id) => setDetailTaskId(id)}
+              onDeleteTask={(task) => setTaskToDelete(task)}
+              onOpenColumnsConfig={() => setIsColumnsModalOpen(true)}
+            />
+          )}
+        </div>
+
+        {detailTask && (
+          <TaskDetailPanel
+            task={detailTask}
+            onClose={() => setDetailTaskId(null)}
+            onOpenFullEdit={(id) => {
+              setSelectedTaskId(id);
+              setIsNewTaskOpen(true);
+            }}
+          />
+        )}
+      </div>
 
       {/* Task Edit / Create Dialog */}
       <TaskDialog

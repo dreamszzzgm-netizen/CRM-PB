@@ -3,8 +3,10 @@ import { useApp } from '../../context/AppContext';
 import { exportExpertisesXLS } from '../../lib/export-xls';
 import { formatZepbDate } from '../../lib/zepb-import';
 import { getVisibleConfigItems } from '../../lib/ui-config';
+import { Expertise } from '../../types';
 import { SmartImportModal } from './SmartImportModal';
 import { ExpertiseDialog } from './ExpertiseDialog';
+import { ExpertiseEmailModal } from './ExpertiseEmailModal';
 import { ZepbRegistrySection } from './ZepbRegistrySection';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
 import { PearlButton } from '@/components/ui/pearl-button';
@@ -19,6 +21,7 @@ import {
   ExternalLink,
   SlidersHorizontal,
   Plus,
+  Mail,
 } from 'lucide-react';
 
 export const ExpertisesView: React.FC = () => {
@@ -37,6 +40,10 @@ export const ExpertisesView: React.FC = () => {
   const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isCrmColumnsOpen, setIsCrmColumnsOpen] = useState(false);
+  const [emailModalState, setEmailModalState] = useState<{
+    isOpen: boolean;
+    expertise: Expertise | null;
+  }>({ isOpen: false, expertise: null });
   const [sectionMode, setSectionMode] = useState<'all' | 'zepb' | 'crm'>('all');
   const [expSearch, setExpSearch] = useState('');
   const [expStatusFilter, setExpStatusFilter] = useState<string>('all');
@@ -111,6 +118,19 @@ export const ExpertisesView: React.FC = () => {
                 icon={<Plus className="w-3.5 h-3.5" />}
               >
                 Создать экспертизу
+              </PearlButton>
+            )}
+
+            {expertises.length > 0 && (
+              <PearlButton
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  setEmailModalState({ isOpen: true, expertise: null })
+                }
+                icon={<Mail className="w-3.5 h-3.5 text-[#0358A1]" />}
+              >
+                Написать клиенту
               </PearlButton>
             )}
 
@@ -325,7 +345,9 @@ export const ExpertisesView: React.FC = () => {
                       <th
                         key={col.id}
                         className={`py-2.5 px-3 whitespace-nowrap ${
-                          col.id === 'linkedZepb' ? 'text-center' : ''
+                          col.id === 'linkedZepb' || col.id === 'actions'
+                            ? 'text-center'
+                            : ''
                         }`}
                       >
                         {col.label}
@@ -504,6 +526,22 @@ export const ExpertisesView: React.FC = () => {
                               )}
                             </td>
                           );
+                        case 'actions':
+                          return (
+                            <td key={colId} className="py-2.5 px-3 text-center whitespace-nowrap">
+                              <PearlButton
+                                variant="secondary"
+                                size="sm"
+                                onClick={() =>
+                                  setEmailModalState({ isOpen: true, expertise: exp })
+                                }
+                                icon={<Mail className="w-3.5 h-3.5 text-[#0358A1]" />}
+                                title="Подготовить письмо клиенту по шаблону"
+                              >
+                                Письмо
+                              </PearlButton>
+                            </td>
+                          );
                         default:
                           return null;
                       }
@@ -541,6 +579,12 @@ export const ExpertisesView: React.FC = () => {
         onClose={() => setIsCrmColumnsOpen(false)}
         scope={{ type: 'table', tableId: 'expertises_crm' }}
         title="Столбцы таблицы «Экспертизы ПБ (CRM)»"
+      />
+
+      <ExpertiseEmailModal
+        isOpen={emailModalState.isOpen}
+        initialExpertise={emailModalState.expertise}
+        onClose={() => setEmailModalState({ isOpen: false, expertise: null })}
       />
     </div>
   );

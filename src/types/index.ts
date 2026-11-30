@@ -214,6 +214,8 @@ export interface TaskChecklistItem {
   isChecked: boolean;
   checkedAt?: string;
   sortOrder: number;
+  assigneeId?: string;
+  dueDate?: string;
 }
 
 export interface TaskOpoLink {
@@ -556,4 +558,70 @@ export interface ExpertiseParticipant {
   certificateNumber?: string;
 }
 
+export type CalendarEventType =
+  | 'meeting'
+  | 'visit'
+  | 'inspection'
+  | 'deadline'
+  | 'reminder'
+  | 'other';
 
+export const CALENDAR_EVENT_TYPE_LABELS: Record<CalendarEventType, string> = {
+  meeting: 'Совещание / встреча',
+  visit: 'Выезд на ОПО',
+  inspection: 'Проверка / обследование',
+  deadline: 'Контрольный срок',
+  reminder: 'Напоминание',
+  other: 'Прочее событие',
+};
+
+export interface CalendarEventItem {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  time?: string; // HH:mm
+  eventType: CalendarEventType;
+  description?: string;
+  taskId?: string;
+  organizationId?: string;
+  createdById: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CalendarColorKey =
+  | 'blue'
+  | 'purple'
+  | 'amber'
+  | 'emerald'
+  | 'cyan'
+  | 'indigo'
+  | 'orange'
+  | 'rose'
+  | 'teal'
+  | 'slate';
+
+export type TaskTypeCalendarColors = Record<TaskType, CalendarColorKey>;
+
+// ==================== ШАБЛОНЫ E-MAIL ПИСЕМ ====================
+export type EmailTemplateCategory =
+  | 'documents_request'
+  | 'visit_notice'
+  | 'draft_ready'
+  | 'rtn_registered'
+  | 'renewal_reminder'
+  | 'general';
+
+export interface EmailTemplate {
+  id: string;
+  name: string;
+  category: EmailTemplateCategory;
+  subject: string;
+  body: string;
+  description?: string;
+  isDefault?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  authorName: string;
+}

@@ -25,6 +25,9 @@ import {
   NomenclatureItem,
   NomenclatureHistoryEntry,
   DocxTemplate,
+  CalendarEventItem,
+  TaskTypeCalendarColors,
+  EmailTemplate,
 } from '../types';
 import {
   INITIAL_USERS,
@@ -46,6 +49,8 @@ import {
   INITIAL_NOMENCLATURE_ITEMS,
   INITIAL_DOCX_TEMPLATES,
 } from './npa-nomenclature-seed';
+import { getDefaultTaskTypeColors, normalizeTaskTypeColors } from './calendar-colors';
+import { INITIAL_EMAIL_TEMPLATES } from './email-templates';
 
 export const STORAGE_KEYS = {
   USERS: 'pb_users_v1',
@@ -69,6 +74,9 @@ export const STORAGE_KEYS = {
   NPA_DICTIONARIES: 'pb_npa_dictionaries_v1',
   NOMENCLATURE_ITEMS: 'pb_nomenclature_items_v1',
   DOCX_TEMPLATES: 'pb_docx_templates_v1',
+  CALENDAR_EVENTS: 'pb_calendar_events_v1',
+  CALENDAR_TASK_COLORS: 'pb_calendar_task_colors_v1',
+  EMAIL_TEMPLATES: 'pb_email_templates_v1',
 };
 
 // Event emitter for storage updates
@@ -191,6 +199,21 @@ export function initStorage() {
   }
   if (!localStorage.getItem(STORAGE_KEYS.DOCX_TEMPLATES)) {
     localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(INITIAL_DOCX_TEMPLATES));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.CALENDAR_EVENTS)) {
+    localStorage.setItem(STORAGE_KEYS.CALENDAR_EVENTS, JSON.stringify([]));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.CALENDAR_TASK_COLORS)) {
+    localStorage.setItem(
+      STORAGE_KEYS.CALENDAR_TASK_COLORS,
+      JSON.stringify(getDefaultTaskTypeColors())
+    );
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.EMAIL_TEMPLATES)) {
+    localStorage.setItem(
+      STORAGE_KEYS.EMAIL_TEMPLATES,
+      JSON.stringify(INITIAL_EMAIL_TEMPLATES)
+    );
   }
 
   const migrationKey = 'pb_migration_checklist_epb_v1';
@@ -970,6 +993,10 @@ export const deleteTask = (id: string) => {
 };
 
 export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять подзадачи');
+  }
   const list = getTasks();
   const task = list.find((t) => t.id === taskId);
   if (!task || !task.checklist) return undefined;
@@ -998,6 +1025,10 @@ export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | 
 };
 
 export const setAllTaskChecklistItems = (taskId: string, isChecked: boolean): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять подзадачи');
+  }
   const list = getTasks();
   const task = list.find((t) => t.id === taskId);
   if (!task || !task.checklist) return undefined;
@@ -1019,6 +1050,302 @@ export const setAllTaskChecklistItems = (taskId: string, isChecked: boolean): Ta
   setStored(STORAGE_KEYS.TASKS, updatedList);
   return updatedTask;
 };
+
+export const addTaskChecklistItem = (
+  taskId: string,
+  input: { text: string; assigneeId?: string; dueDate?: string }
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может добавлять подзадачи');
+  }
+
+  const trimmed = input.text.trim();
+  if (!trimmed) {
+    throw new Error('Текст подзадачи не может быть пустым');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const existingChecklist = task.checklist || [];
+  const maxOrder = existingChecklist.reduce((max, item) => Math.max(max, item.sortOrder || 0), 0);
+  const nowIso = new Date().toISOString();
+
+  const newItem: TaskChecklistItem = {
+    id: `cl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    taskId,
+    text: trimmed,
+    isChecked: false,
+    sortOrder: maxOrder + 1,
+    assigneeId: input.assigneeId || undefined,
+    dueDate: input.dueDate ? input.dueDate.split('T')[0] : undefined,
+  };
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: [...existingChecklist, newItem],
+    updatedAt: nowIso,
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Добавлена подзадача «${trimmed}» в задачу «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
+export const updateTaskChecklistItem = (
+  taskId: string,
+  itemId: string,
+  patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может редактировать подзадачи');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist) return undefined;
+
+  const nowIso = new Date().toISOString();
+  let found = false;
+
+  const updatedChecklist = task.checklist.map((item) => {
+    if (item.id !== itemId) return item;
+    found = true;
+
+    const nextText = patch.text !== undefined ? patch.text.trim() : item.text;
+    if (!nextText) {
+      throw new Error('Текст подзадачи не может быть пустым');
+    }
+    const nextChecked = patch.isChecked !== undefined ? patch.isChecked : item.isChecked;
+    const nextCheckedAt =
+      patch.isChecked !== undefined
+        ? nextChecked
+          ? item.checkedAt || nowIso
+          : undefined
+        : item.checkedAt;
+
+    return {
+      ...item,
+      text: nextText,
+      isChecked: nextChecked,
+      checkedAt: nextCheckedAt,
+      assigneeId: patch.assigneeId !== undefined ? patch.assigneeId || undefined : item.assigneeId,
+      dueDate:
+        patch.dueDate !== undefined
+          ? patch.dueDate
+            ? patch.dueDate.split('T')[0]
+            : undefined
+          : item.dueDate,
+    };
+  });
+
+  if (!found) return undefined;
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: updatedChecklist,
+    updatedAt: nowIso,
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  return updatedTask;
+};
+
+export const deleteTaskChecklistItem = (taskId: string, itemId: string): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять подзадачи');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist) return undefined;
+
+  const target = task.checklist.find((item) => item.id === itemId);
+  if (!target) return undefined;
+
+  const updatedChecklist = task.checklist
+    .filter((item) => item.id !== itemId)
+    .map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: updatedChecklist,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Удалена подзадача «${target.text}» из задачи «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
+export const reorderTaskChecklistItem = (
+  taskId: string,
+  itemId: string,
+  direction: 'up' | 'down'
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять порядок подзадач');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist || task.checklist.length < 2) return undefined;
+
+  const items = [...task.checklist].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+  const index = items.findIndex((item) => item.id === itemId);
+  if (index === -1) return undefined;
+
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= items.length) return task;
+
+  const [moved] = items.splice(index, 1);
+  items.splice(targetIndex, 0, moved);
+
+  const reindexed = items.map((item, idx) => ({
+    ...item,
+    sortOrder: idx + 1,
+  }));
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: reindexed,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  return updatedTask;
+};
+
+export const appendTemplateChecklistItems = (taskId: string): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может добавлять шаблонные подзадачи');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[task.taskType] || [];
+  if (templateSteps.length === 0) return task;
+
+  const existing = task.checklist || [];
+  const existingTexts = new Set(existing.map((i) => i.text.trim().toLowerCase()));
+  const missingSteps = templateSteps.filter(
+    (step) => !existingTexts.has(step.trim().toLowerCase())
+  );
+  if (missingSteps.length === 0) return task;
+
+  const maxOrder = existing.reduce((max, i) => Math.max(max, i.sortOrder || 0), 0);
+  const now = Date.now();
+  const additions: TaskChecklistItem[] = missingSteps.map((text, idx) => ({
+    id: `cl-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+    taskId,
+    text,
+    isChecked: false,
+    sortOrder: maxOrder + idx + 1,
+  }));
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: [...existing, ...additions],
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Добавлены типовые подзадачи (${additions.length} шт.) в задачу «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
+export const clearCompletedChecklistItems = (taskId: string): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять подзадачи');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist) return undefined;
+
+  const remaining = task.checklist
+    .filter((item) => !item.isChecked)
+    .map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
+
+  const removedCount = task.checklist.length - remaining.length;
+  if (removedCount === 0) return task;
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: remaining,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Удалены выполненные подзадачи (${removedCount} шт.) из задачи «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
 
 // ==================== COMMENTS & HISTORY ====================
 export const getTaskComments = (taskId: string): TaskComment[] => {
@@ -1427,6 +1754,7 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.NPA_DOCS, JSON.stringify(INITIAL_NPA_DOCS));
   localStorage.setItem(STORAGE_KEYS.NOMENCLATURE_ITEMS, JSON.stringify(INITIAL_NOMENCLATURE_ITEMS));
   localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(INITIAL_DOCX_TEMPLATES));
+  localStorage.setItem(STORAGE_KEYS.EMAIL_TEMPLATES, JSON.stringify(INITIAL_EMAIL_TEMPLATES));
   notifyListeners();
 };
 
@@ -1919,5 +2247,279 @@ export const recordDocxGenerationAudit = (
     entityType: 'docx_generation',
     entityId,
     details: `Сформирован документ DOCX по шаблону «${templateName}» для «${entityLabel}»`,
+  });
+};
+
+// ==================== СОБЫТИЯ КАЛЕНДАРЯ ====================
+export const getCalendarEvents = (): CalendarEventItem[] => {
+  return getStored<CalendarEventItem[]>(STORAGE_KEYS.CALENDAR_EVENTS, []);
+};
+
+export const saveCalendarEvent = (
+  input: Partial<CalendarEventItem> & { title: string; date: string }
+): CalendarEventItem => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может создавать или изменять события календаря');
+  }
+
+  const list = getCalendarEvents();
+  const isNew = !input.id;
+  const existing = !isNew ? list.find((e) => e.id === input.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  const resolvedTaskId =
+    input.taskId !== undefined ? (input.taskId || undefined) : existing?.taskId;
+  const linkedTask = resolvedTaskId ? getTaskById(resolvedTaskId) : undefined;
+  const resolvedOrgId =
+    input.organizationId !== undefined
+      ? input.organizationId || undefined
+      : linkedTask?.organizationId || existing?.organizationId;
+
+  const item: CalendarEventItem = {
+    id: input.id || `cal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: input.title.trim(),
+    date: input.date.split('T')[0],
+    time: input.time !== undefined ? (input.time.trim() || undefined) : existing?.time,
+    eventType: input.eventType || existing?.eventType || 'meeting',
+    description:
+      input.description !== undefined
+        ? input.description.trim() || undefined
+        : existing?.description,
+    taskId: resolvedTaskId,
+    organizationId: resolvedOrgId,
+    createdById: existing?.createdById || currentUser.id,
+    createdByName: existing?.createdByName || currentUser.fullName,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((e) => (e.id === item.id ? item : e));
+
+  setStored(STORAGE_KEYS.CALENDAR_EVENTS, updatedList);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'calendar_event',
+    entityId: item.id,
+    details: `${isNew ? 'Создано' : 'Обновлено'} событие календаря «${item.title}» на ${item.date}${
+      linkedTask ? ` (привязано к задаче «${linkedTask.title}»)` : ''
+    }`,
+  });
+
+  return item;
+};
+
+export const deleteCalendarEvent = (id: string) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять события календаря');
+  }
+
+  const list = getCalendarEvents();
+  const target = list.find((e) => e.id === id);
+  setStored(
+    STORAGE_KEYS.CALENDAR_EVENTS,
+    list.filter((e) => e.id !== id)
+  );
+
+  if (target) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'calendar_event',
+      entityId: id,
+      details: `Удалено событие календаря «${target.title}» (${target.date})`,
+    });
+  }
+};
+
+export const getCalendarTaskColors = (): TaskTypeCalendarColors => {
+  const stored = getStored<unknown>(
+    STORAGE_KEYS.CALENDAR_TASK_COLORS,
+    getDefaultTaskTypeColors()
+  );
+  return normalizeTaskTypeColors(stored);
+};
+
+export const saveCalendarTaskColors = (
+  colors: Partial<TaskTypeCalendarColors>
+): TaskTypeCalendarColors => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять цвета календаря');
+  }
+
+  const normalized = normalizeTaskTypeColors({
+    ...getCalendarTaskColors(),
+    ...colors,
+  });
+  setStored(STORAGE_KEYS.CALENDAR_TASK_COLORS, normalized);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'calendar_task_colors',
+    entityId: 'task_type_colors',
+    details: 'Обновлена цветовая палитра типов задач в календаре',
+  });
+
+  return normalized;
+};
+
+export const resetCalendarTaskColors = (): TaskTypeCalendarColors => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может сбрасывать цвета календаря');
+  }
+
+  const defaults = getDefaultTaskTypeColors();
+  setStored(STORAGE_KEYS.CALENDAR_TASK_COLORS, defaults);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'reset',
+    entityType: 'calendar_task_colors',
+    entityId: 'task_type_colors',
+    details: 'Цветовая палитра типов задач в календаре сброшена к значениям по умолчанию',
+  });
+
+  return defaults;
+};
+
+// ==================== ШАБЛОНЫ E-MAIL ПИСЕМ ====================
+export const getEmailTemplates = (): EmailTemplate[] => {
+  return getStored<EmailTemplate[]>(
+    STORAGE_KEYS.EMAIL_TEMPLATES,
+    INITIAL_EMAIL_TEMPLATES
+  );
+};
+
+export const saveEmailTemplate = (
+  input: Partial<EmailTemplate> & { name: string; subject: string; body: string }
+): EmailTemplate => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять шаблоны e-mail');
+  }
+
+  const trimmedName = input.name.trim();
+  if (!trimmedName) {
+    throw new Error('Название шаблона e-mail не может быть пустым');
+  }
+
+  const list = getEmailTemplates();
+  const isNew = !input.id;
+  const existing = !isNew ? list.find((t) => t.id === input.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  const item: EmailTemplate = {
+    id: input.id || `email-tpl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmedName,
+    category: input.category || existing?.category || 'general',
+    description:
+      input.description !== undefined
+        ? input.description.trim() || undefined
+        : existing?.description,
+    subject: input.subject.trim(),
+    body: input.body,
+    isDefault: input.isDefault ?? existing?.isDefault ?? false,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+    authorName: existing?.authorName || currentUser.fullName,
+  };
+
+  const updatedList =
+    isNew || !existing
+      ? [item, ...list]
+      : list.map((t) => (t.id === item.id ? item : t));
+
+  setStored(STORAGE_KEYS.EMAIL_TEMPLATES, updatedList);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew || !existing ? 'created' : 'updated',
+    entityType: 'email_template',
+    entityId: item.id,
+    details: `${isNew || !existing ? 'Создан' : 'Обновлён'} шаблон e-mail «${item.name}»`,
+  });
+
+  return item;
+};
+
+export const deleteEmailTemplate = (id: string) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять шаблоны e-mail');
+  }
+
+  const list = getEmailTemplates();
+  const target = list.find((t) => t.id === id);
+  setStored(
+    STORAGE_KEYS.EMAIL_TEMPLATES,
+    list.filter((t) => t.id !== id)
+  );
+
+  if (target) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'email_template',
+      entityId: id,
+      details: `Удалён шаблон e-mail «${target.name}»`,
+    });
+  }
+};
+
+export const resetEmailTemplatesToDefaults = (): EmailTemplate[] => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может сбрасывать шаблоны e-mail');
+  }
+
+  const defaults = INITIAL_EMAIL_TEMPLATES.map((t) => ({ ...t }));
+  setStored(STORAGE_KEYS.EMAIL_TEMPLATES, defaults);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'reset',
+    entityType: 'email_template',
+    entityId: 'email_templates',
+    details: 'Типовые шаблоны e-mail восстановлены по умолчанию',
+  });
+
+  return defaults;
+};
+
+export const recordEmailComposeAudit = (params: {
+  templateName: string;
+  recipientEmail?: string;
+  expertiseId: string;
+  expertiseLabel: string;
+  deliveryMethod: 'mailto' | 'clipboard';
+}) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') return;
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: params.deliveryMethod === 'mailto' ? 'email_opened' : 'email_copied',
+    entityType: 'expertise_email',
+    entityId: params.expertiseId,
+    details:
+      params.deliveryMethod === 'mailto'
+        ? `Открыто письмо по шаблону «${params.templateName}» для ${params.recipientEmail || 'без адреса'} (ЭПБ: ${params.expertiseLabel})`
+        : `Скопирован текст письма по шаблону «${params.templateName}» (ЭПБ: ${params.expertiseLabel})`,
   });
 };

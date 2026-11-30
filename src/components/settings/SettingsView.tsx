@@ -5,10 +5,12 @@ import {
   getNomenclatureCounters,
   logAudit,
   saveNomenclatureCounters,
+  STORAGE_KEYS,
 } from '../../lib/storage';
 import { createBackup, restoreBackup, serializeBackup, validateBackup } from '../../lib/backup';
 import { NomenclatureCounters } from '../../types';
 import { SectionColumnsManager } from './SectionColumnsManager';
+import { EmailTemplatesManager } from './EmailTemplatesManager';
 import { NomenclatureView } from '../nomenclature/NomenclatureView';
 import { PearlButton } from '../ui/pearl-button';
 import {
@@ -26,7 +28,13 @@ export const SettingsView: React.FC = () => {
   const { users, currentUser, addToast, resetData, resetUiConfig } = useApp();
 
   const [activeSettingsTab, setActiveSettingsTab] = useState<
-    'sections' | 'nomenclature' | 'docx_templates' | 'users' | 'audit' | 'database'
+    | 'sections'
+    | 'nomenclature'
+    | 'docx_templates'
+    | 'email_templates'
+    | 'users'
+    | 'audit'
+    | 'database'
   >('sections');
 
   // Nomenclature state
@@ -145,7 +153,7 @@ export const SettingsView: React.FC = () => {
             Настройки и администрирование
           </h1>
           <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
-            Разделы и столбцы, номенклатура дел, шаблоны DOCX, права доступа, аудит операций и база данных.
+            Разделы и столбцы, номенклатура дел, шаблоны DOCX и e-mail, права доступа, аудит операций и база данных.
           </p>
         </div>
 
@@ -168,6 +176,7 @@ export const SettingsView: React.FC = () => {
             { id: 'sections', label: 'Разделы и столбцы' },
             { id: 'nomenclature', label: 'Номенклатура дел' },
             { id: 'docx_templates', label: 'Шаблоны DOCX' },
+            { id: 'email_templates', label: 'Шаблоны e-mail' },
             { id: 'users', label: 'Эксперты и права доступа' },
             { id: 'audit', label: 'Журнал аудита действий' },
             { id: 'database', label: 'Управление базой данных' },
@@ -348,6 +357,9 @@ export const SettingsView: React.FC = () => {
         <NomenclatureView embedded forcedTab="templates" />
       )}
 
+      {/* TAB 1C: EMAIL TEMPLATES */}
+      {activeSettingsTab === 'email_templates' && <EmailTemplatesManager />}
+
       {/* TAB 2: EXPERTS DIRECTORY */}
       {activeSettingsTab === 'users' && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
@@ -465,7 +477,7 @@ export const SettingsView: React.FC = () => {
               <span>Резервное копирование и обслуживание базы данных</span>
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              Версионированный экспорт и импорт всех 21 раздела localStorage CRM (организации, ОПО, экспертизы, задачи, реестр, НПА, настройки)
+              Версионированный экспорт и импорт всех {Object.keys(STORAGE_KEYS).length} разделов localStorage CRM (организации, ОПО, экспертизы, задачи, реестр, НПА, шаблоны, настройки)
             </p>
           </div>
 

@@ -155,6 +155,7 @@ export const DEFAULT_TABLES_CONFIG: Record<TableConfigId, AccessConfigItem<strin
     { id: 'zepbName', label: 'Наименование ЗЭПБ', enabled: true, order: 14, hiddenForRoles: [] },
     { id: 'expertOrgName', label: 'Наименование Экспертной организации', enabled: true, order: 15, hiddenForRoles: [] },
     { id: 'linkedZepb', label: 'Привязано ЗЭПБ', enabled: true, order: 16, hiddenForRoles: [] },
+    { id: 'actions', label: 'Действия', enabled: true, order: 17, hiddenForRoles: [] },
   ],
   expertises_zepb: [
     { id: 'expand', label: 'Карточка (развернуть)', enabled: true, order: 1, hiddenForRoles: [] },

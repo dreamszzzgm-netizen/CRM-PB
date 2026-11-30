@@ -16,6 +16,8 @@ import {
 
 interface TaskKanbanProps {
   tasks: Task[];
+  selectedTaskId?: string | null;
+  hasDetailPanel?: boolean;
   onOpenTask: (taskId: string) => void;
 }
 
@@ -27,7 +29,12 @@ const KANBAN_COLUMNS: { id: TaskStatus; title: string; color: string; badgeBg: s
   { id: 'done', title: 'Завершена', color: 'border-t-emerald-500', badgeBg: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' },
 ];
 
-export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => {
+export const TaskKanban: React.FC<TaskKanbanProps> = ({
+  tasks,
+  selectedTaskId,
+  hasDetailPanel = false,
+  onOpenTask,
+}) => {
   const { organizations, users, createOrUpdateTask, currentUser } = useApp();
 
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -129,7 +136,11 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5 items-start">
+    <div
+      className={`grid grid-cols-1 md:grid-cols-2 ${
+        hasDetailPanel ? 'xl:grid-cols-3 2xl:grid-cols-4' : 'xl:grid-cols-5'
+      } gap-3.5 items-start`}
+    >
       {KANBAN_COLUMNS.map((col) => {
         const colTasks = tasks.filter((t) => t.status === col.id);
         const isDropTarget = Boolean(
@@ -189,6 +200,8 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
                         ? 'bg-amber-50/55 dark:bg-amber-950/15 border-amber-300/80 dark:border-amber-800/70 border-l-[3px] border-l-amber-500'
                         : 'bg-slate-50/70 dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700/60';
 
+                    const isSelected = selectedTaskId === task.id;
+
                     return (
                       <div
                         key={task.id}
@@ -201,6 +214,10 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
                         }}
                         className={`border hover:border-blue-400 dark:hover:border-blue-500 rounded-lg p-3 shadow-xs hover:shadow-sm transition-all space-y-2 group ${cardUrgencyClass} ${
                           !isReadOnly ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                        } ${
+                          isSelected
+                            ? 'ring-2 ring-[#0358A1]/50 border-[#0358A1] dark:border-sky-400'
+                            : ''
                         } ${isDragging ? 'opacity-45 scale-[0.98] ring-2 ring-blue-400/50 border-blue-400' : ''}`}
                       >
                         {/* Top Badges */}

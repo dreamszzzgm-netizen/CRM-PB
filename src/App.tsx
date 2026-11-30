@@ -5,26 +5,148 @@ import { TopHeader } from './components/layout/TopHeader';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { ToastContainer } from './components/common/Toast';
 
-const OrganizationsView = React.lazy(() =>
-  import('./components/organizations/OrganizationsView').then((m) => ({ default: m.OrganizationsView })),
+const CHUNK_RELOAD_KEY = 'pb_chunk_reload_ts';
+
+function isDynamicImportError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return (
+    message.includes('Failed to fetch dynamically imported module') ||
+    message.includes('Importing a module script failed') ||
+    message.includes('error loading dynamically imported module') ||
+    message.includes('Loading chunk') ||
+    message.includes('ChunkLoadError')
+  );
+}
+
+function lazyWithRetry<T extends React.ComponentType<unknown>>(
+  importer: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return React.lazy(async () => {
+    try {
+      const mod = await importer();
+      try {
+        sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      return mod;
+    } catch (firstError) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      try {
+        return await importer();
+      } catch (secondError) {
+        if (typeof window !== 'undefined' && isDynamicImportError(secondError)) {
+          try {
+            const lastReload = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0');
+            if (!lastReload || Date.now() - lastReload > 10_000) {
+              sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+              window.location.reload();
+              return new Promise<{ default: T }>(() => {});
+            }
+          } catch {
+            // Fall through to ErrorBoundary
+          }
+        }
+        throw secondError || firstError;
+      }
+    }
+  });
+}
+
+interface SectionErrorBoundaryProps {
+  resetKey: string;
+  children: React.ReactNode;
+}
+
+interface SectionErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class SectionErrorBoundary extends React.Component<
+  SectionErrorBoundaryProps,
+  SectionErrorBoundaryState
+> {
+  declare props: SectionErrorBoundaryProps;
+  declare state: SectionErrorBoundaryState;
+  declare setState: (state: SectionErrorBoundaryState) => void;
+
+  constructor(props: SectionErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: unknown): SectionErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error instanceof Error ? error.message : 'Неизвестная ошибка загрузки раздела',
+    };
+  }
+
+  componentDidUpdate(prevProps: SectionErrorBoundaryProps) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, errorMessage: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="max-w-[1440px] mx-auto bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
+          <div className="text-[15px] font-semibold text-[#15324B] dark:text-slate-100">
+            Не удалось загрузить раздел
+          </div>
+          <p className="text-[13px] text-[#345064] dark:text-slate-400 max-w-md mx-auto">
+            Модуль раздела не загрузился из-за обновления приложения или временного сбоя сети. Попробуйте повторить загрузку или обновить страницу.
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+              className="pearl-btn pearl-btn-secondary h-8 px-3 rounded-lg text-xs"
+            >
+              <span className="relative z-10">Повторить</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="pearl-btn pearl-btn-primary h-8 px-3 rounded-lg text-xs"
+            >
+              <span className="relative z-10">Обновить страницу</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
+const OrganizationsView = lazyWithRetry(() =>
+  import('./components/organizations/OrganizationsView').then((m) => ({
+    default: m.OrganizationsView,
+  }))
 );
-const TasksView = React.lazy(() =>
-  import('./components/tasks/TasksView').then((m) => ({ default: m.TasksView })),
+const TasksView = lazyWithRetry(() =>
+  import('./components/tasks/TasksView').then((m) => ({ default: m.TasksView }))
 );
-const ExpertisesView = React.lazy(() =>
-  import('./components/expertises/ExpertisesView').then((m) => ({ default: m.ExpertisesView })),
+const ExpertisesView = lazyWithRetry(() =>
+  import('./components/expertises/ExpertisesView').then((m) => ({
+    default: m.ExpertisesView,
+  }))
 );
-const CalendarView = React.lazy(() =>
-  import('./components/calendar/CalendarView').then((m) => ({ default: m.CalendarView })),
+const CalendarView = lazyWithRetry(() =>
+  import('./components/calendar/CalendarView').then((m) => ({ default: m.CalendarView }))
 );
-const ReportsView = React.lazy(() =>
-  import('./components/reports/ReportsView').then((m) => ({ default: m.ReportsView })),
+const ReportsView = lazyWithRetry(() =>
+  import('./components/reports/ReportsView').then((m) => ({ default: m.ReportsView }))
 );
-const SettingsView = React.lazy(() =>
-  import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
+const SettingsView = lazyWithRetry(() =>
+  import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
-const NpaView = React.lazy(() =>
-  import('./components/npa/NpaView').then((m) => ({ default: m.NpaView })),
+const NpaView = lazyWithRetry(() =>
+  import('./components/npa/NpaView').then((m) => ({ default: m.NpaView }))
 );
 
 const MainContent: React.FC = () => {
@@ -42,21 +164,23 @@ const MainContent: React.FC = () => {
           <div className="max-w-[1440px] mx-auto mb-5">
             <DashboardView />
           </div>
-          <React.Suspense
-            fallback={
-              <div className="py-10 text-center text-[13px] text-[#345064] dark:text-slate-400">
-                Загрузка раздела…
-              </div>
-            }
-          >
-            {activeTab === 'organizations' && <OrganizationsView />}
-            {activeTab === 'tasks' && <TasksView />}
-            {activeTab === 'expertises' && <ExpertisesView />}
-            {activeTab === 'npa' && <NpaView />}
-            {activeTab === 'calendar' && <CalendarView />}
-            {activeTab === 'reports' && <ReportsView />}
-            {activeTab === 'settings' && <SettingsView />}
-          </React.Suspense>
+          <SectionErrorBoundary resetKey={activeTab}>
+            <React.Suspense
+              fallback={
+                <div className="py-10 text-center text-[13px] text-[#345064] dark:text-slate-400">
+                  Загрузка раздела…
+                </div>
+              }
+            >
+              {activeTab === 'organizations' && <OrganizationsView />}
+              {activeTab === 'tasks' && <TasksView />}
+              {activeTab === 'expertises' && <ExpertisesView />}
+              {activeTab === 'npa' && <NpaView />}
+              {activeTab === 'calendar' && <CalendarView />}
+              {activeTab === 'reports' && <ReportsView />}
+              {activeTab === 'settings' && <SettingsView />}
+            </React.Suspense>
+          </SectionErrorBoundary>
         </main>
 
         {/* Footer */}

@@ -57,6 +57,7 @@ const PRIORITY_META: Record<
 
 interface TaskListProps {
   tasks: Task[];
+  selectedTaskId?: string | null;
   sortBy?: TaskSortField;
   sortOrder?: 'asc' | 'desc';
   onSortColumn?: (field: TaskSortField) => void;
@@ -67,6 +68,7 @@ interface TaskListProps {
 
 export const TaskList: React.FC<TaskListProps> = ({
   tasks,
+  selectedTaskId,
   sortBy = 'default',
   sortOrder = 'desc',
   onSortColumn,
@@ -475,11 +477,17 @@ export const TaskList: React.FC<TaskListProps> = ({
                   ? 'bg-amber-50/45 dark:bg-amber-950/15 hover:bg-amber-50/80 dark:hover:bg-amber-950/25 shadow-[inset_3px_0_0_0_#f59e0b]'
                   : 'hover:bg-blue-50/30 dark:hover:bg-slate-800/50';
 
+              const isSelected = selectedTaskId === task.id;
+
               return (
                 <tr
                   key={task.id}
                   onClick={() => onOpenTask(task.id)}
-                  className={`transition-colors cursor-pointer group ${rowUrgencyClass}`}
+                  className={`transition-colors cursor-pointer group ${rowUrgencyClass} ${
+                    isSelected
+                      ? 'bg-blue-50/75 dark:bg-blue-950/35 ring-1 ring-inset ring-[#0358A1]/35'
+                      : ''
+                  }`}
                 >
                   {visibleColumns.map((col) => renderCell(col.id))}
                 </tr>
