@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { HazardObject, DocumentItem, Expertise, HazardClass, ExpertiseType, ExpertiseParticipant, LEGAL_FORM_OPTIONS, OrgContact, OrgContactType, ORG_CONTACT_TYPE_LABELS, ORG_TYPE_LABELS, getOrgType } from '../../types';
 import { exportOrganizationPassportPDF } from '../../lib/export-pdf';
+import { isShortNameApplicable, normalizeOrganizationShortName } from '../../lib/organization-fields';
 import { SmartImportModal } from '../expertises/SmartImportModal';
 import { ZepbRegistrySection } from '../expertises/ZepbRegistrySection';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
@@ -708,6 +709,45 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       </div>
                     </div>
                   </div>
+
+                  {isShortNameApplicable({ orgType }) && (
+                    <div className="flex items-start gap-3">
+                      <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs text-slate-400">Сокращённое наименование</div>
+                        {isReadOnly ? (
+                          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {org.shortName || 'Не указано'}
+                          </div>
+                        ) : (
+                          <input
+                            type="text"
+                            key={`${org.id}-${org.shortName || ''}`}
+                            defaultValue={org.shortName || ''}
+                            placeholder="Не указано"
+                            aria-label="Сокращённое наименование"
+                            className="w-full max-w-md mt-0.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            onBlur={(e) => {
+                              const next = normalizeOrganizationShortName(
+                                orgType,
+                                e.target.value
+                              );
+                              if (next !== (org.shortName || '')) {
+                                createOrUpdateOrg({
+                                  id: org.id,
+                                  name: org.name,
+                                  inn: org.inn,
+                                  shortName: next,
+                                });
+                              }
+                            }}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex items-start gap-3">
                     <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">

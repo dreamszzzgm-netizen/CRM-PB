@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Organization, OrgType, ORG_TYPE_LABELS, LEGAL_FORM_OPTIONS } from '../../types';
+import { normalizeOrganizationShortName } from '../../lib/organization-fields';
 import { Building2, X, AlertCircle, Landmark } from 'lucide-react';
 import { PearlButton } from '@/components/ui/pearl-button';
 
@@ -22,6 +23,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
   // Тип и общие поля
   const [orgType, setOrgType] = useState<OrgType>('legal_entity');
   const [name, setName] = useState('');
+  const [shortName, setShortName] = useState('');
   const [inn, setInn] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -63,6 +65,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
     if (orgToEdit) {
       setOrgType(orgToEdit.orgType || 'legal_entity');
       setName(orgToEdit.name);
+      setShortName(orgToEdit.shortName || '');
       setInn(orgToEdit.inn);
       setPhone(orgToEdit.phone || '');
       setEmail(orgToEdit.email || '');
@@ -86,6 +89,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
     } else {
       setOrgType('legal_entity');
       setName('');
+      setShortName('');
       setInn('');
       setPhone('');
       setEmail('');
@@ -210,6 +214,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
     createOrUpdateOrg({
       id: orgToEdit?.id,
       name: name.trim(),
+      shortName: normalizeOrganizationShortName(orgType, shortName),
       orgType,
       inn: inn.trim(),
       phone: phone.trim(),
@@ -367,6 +372,17 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
           {orgType === 'legal_entity' && (
             <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-4">
               <div className={sectionTitleClass}>Реквизиты юридического лица</div>
+              <div>
+                <label className={labelClass}>Сокращённое наименование</label>
+                <input
+                  type="text"
+                  disabled={isReadOnly}
+                  value={shortName}
+                  onChange={(e) => setShortName(e.target.value)}
+                  placeholder="ООО «Вертикаль»"
+                  className={inputClass}
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className={labelClass}>КПП * (9 цифр)</label>

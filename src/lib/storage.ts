@@ -106,6 +106,42 @@ function setStored<T>(key: string, data: T) {
   }
 }
 
+/**
+ * Applies a validated backup snapshot to every known storage key.
+ * Unknown keys are ignored by the caller; a failed write restores the previous values.
+ */
+export const applyBackupData = (data: Record<string, unknown>) => {
+  const keys = Object.values(STORAGE_KEYS);
+  const snapshot = new Map<string, string | null>();
+
+  for (const key of keys) {
+    snapshot.set(key, localStorage.getItem(key));
+  }
+
+  try {
+    for (const key of keys) {
+      if (!Object.prototype.hasOwnProperty.call(data, key)) continue;
+      localStorage.setItem(key, JSON.stringify(data[key]));
+    }
+    notifyListeners();
+  } catch (error) {
+    // Best-effort rollback: localStorage has no transactions, but restoring the
+    // snapshot keeps a partial write from leaving the user with mixed data.
+    for (const key of keys) {
+      try {
+        const previous = snapshot.get(key) ?? null;
+        if (previous === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous);
+      } catch {
+        // Preserve the original error; rollback cannot be guaranteed if the
+        // browser keeps rejecting writes.
+      }
+    }
+    notifyListeners();
+    throw error;
+  }
+};
+
 // Initial storage bootstrap
 export function initStorage() {
   if (!localStorage.getItem(STORAGE_KEYS.ORGANIZATIONS)) {

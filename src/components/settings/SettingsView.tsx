@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
-  STORAGE_KEYS,
   getAuditLogs,
   getNomenclatureCounters,
+  logAudit,
   saveNomenclatureCounters,
 } from '../../lib/storage';
+import { createBackup, restoreBackup, serializeBackup, validateBackup } from '../../lib/backup';
 import { NomenclatureCounters } from '../../types';
 import { SectionColumnsManager } from './SectionColumnsManager';
 import { NomenclatureView } from '../nomenclature/NomenclatureView';
@@ -47,66 +48,90 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleBackupExport = () => {
-    const fullState = {
-      organizations: JSON.parse(localStorage.getItem(STORAGE_KEYS.ORGANIZATIONS) || '[]'),
-      hazardObjects: JSON.parse(localStorage.getItem(STORAGE_KEYS.HAZARD_OBJECTS) || '[]'),
-      documents: JSON.parse(localStorage.getItem(STORAGE_KEYS.DOCUMENTS) || '[]'),
-      expertises: JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPERTISES) || '[]'),
-      tasks: JSON.parse(localStorage.getItem(STORAGE_KEYS.TASKS) || '[]'),
-      users: JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS) || '[]'),
-      zepbRegistry: JSON.parse(localStorage.getItem(STORAGE_KEYS.ZEPB_REGISTRY) || '[]'),
-      uiConfig: JSON.parse(localStorage.getItem(STORAGE_KEYS.UI_CONFIG) || 'null'),
-      npaDocuments: JSON.parse(localStorage.getItem(STORAGE_KEYS.NPA_DOCS) || '[]'),
-      npaDictionaries: JSON.parse(localStorage.getItem(STORAGE_KEYS.NPA_DICTIONARIES) || 'null'),
-      nomenclatureItems: JSON.parse(localStorage.getItem(STORAGE_KEYS.NOMENCLATURE_ITEMS) || '[]'),
-      docxTemplates: JSON.parse(localStorage.getItem(STORAGE_KEYS.DOCX_TEMPLATES) || '[]'),
-      counters: getNomenclatureCounters(),
-      exportedAt: new Date().toISOString(),
-    };
+    try {
+      const json = serializeBackup(createBackup());
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `PB_Expert_CRM_Backup_${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
 
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(fullState, null, 2));
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute('href', dataStr);
-    downloadAnchor.setAttribute('download', `PB_Expert_CRM_Backup_${new Date().toISOString().split('T')[0]}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-
-    addToast({
-      type: 'success',
-      title: 'Резервная копия успешно выгружена в JSON',
-    });
+      logAudit({
+        userId: currentUser.id,
+        username: currentUser.fullName,
+        action: 'exported_backup',
+        entityType: 'backup',
+        entityId: 'localStorage',
+        details: 'Экспорт версионированной резервной копии localStorage',
+      });
+      addToast({ type: 'success', title: 'Резервная копия успешно выгружена в JSON' });
+    } catch (error) {
+      addToast({
+        type: 'error',
+        title: 'Не удалось сформировать резервную копию',
+        message: error instanceof Error ? error.message : undefined,
+      });
+    }
   };
 
   const handleBackupImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    if (isReadOnly) {
+      addToast({
+        type: 'error',
+        title: 'Недостаточно прав',
+        message: 'Восстанавливать базу данных может только администратор или оператор.',
+      });
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (evt) => {
-      try {
-        const parsed = JSON.parse(evt.target?.result as string);
-        if (parsed.organizations) localStorage.setItem(STORAGE_KEYS.ORGANIZATIONS, JSON.stringify(parsed.organizations));
-        if (parsed.hazardObjects) localStorage.setItem(STORAGE_KEYS.HAZARD_OBJECTS, JSON.stringify(parsed.hazardObjects));
-        if (parsed.documents) localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(parsed.documents));
-        if (parsed.expertises) localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(parsed.expertises));
-        if (parsed.tasks) localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(parsed.tasks));
-        if (parsed.users) localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(parsed.users));
-        if (parsed.zepbRegistry) localStorage.setItem(STORAGE_KEYS.ZEPB_REGISTRY, JSON.stringify(parsed.zepbRegistry));
-        if (parsed.uiConfig) localStorage.setItem(STORAGE_KEYS.UI_CONFIG, JSON.stringify(parsed.uiConfig));
-        if (parsed.npaDocuments) localStorage.setItem(STORAGE_KEYS.NPA_DOCS, JSON.stringify(parsed.npaDocuments));
-        if (parsed.npaDictionaries) localStorage.setItem(STORAGE_KEYS.NPA_DICTIONARIES, JSON.stringify(parsed.npaDictionaries));
-        if (parsed.nomenclatureItems) localStorage.setItem(STORAGE_KEYS.NOMENCLATURE_ITEMS, JSON.stringify(parsed.nomenclatureItems));
-        if (parsed.docxTemplates) localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(parsed.docxTemplates));
-        if (parsed.counters) saveNomenclatureCounters(parsed.counters);
-
-        window.location.reload();
-      } catch {
+      const content = String(evt.target?.result ?? '');
+      const validation = validateBackup(content);
+      const envelope = validation.envelope;
+      if (!validation.ok || !envelope) {
         addToast({
           type: 'error',
-          title: 'Ошибка при чтении файла резервной копии',
+          title: 'Файл не является резервной копией CRM-PB',
+          message: validation.errors.join(' '),
         });
+        return;
       }
+
+      const sections = Object.keys(envelope.data).length;
+      if (!window.confirm(`Восстановить ${sections} разделов? Текущие данные будут перезаписаны.`)) return;
+
+      const result = restoreBackup(content);
+      if (!result.ok) {
+        addToast({
+          type: 'error',
+          title: 'Ошибка восстановления из резервной копии',
+          message: result.errors.join(' '),
+        });
+        return;
+      }
+
+      logAudit({
+        userId: currentUser.id,
+        username: currentUser.fullName,
+        action: 'imported_backup',
+        entityType: 'backup',
+        entityId: 'localStorage',
+        details: `Восстановлено разделов: ${result.appliedKeys.length}`,
+      });
+      addToast({ type: 'success', title: 'Резервная копия успешно восстановлена' });
+      window.location.reload();
+    };
+    reader.onerror = () => {
+      addToast({ type: 'error', title: 'Ошибка при чтении файла резервной копии' });
     };
     reader.readAsText(file);
   };
@@ -440,7 +465,7 @@ export const SettingsView: React.FC = () => {
               <span>Резервное копирование и обслуживание базы данных</span>
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              Экспорт и импорт базы данных CRM (клиенты, ОПО, экспертизы, задачи, чек-листы)
+              Версионированный экспорт и импорт всех 21 раздела localStorage CRM (организации, ОПО, экспертизы, задачи, реестр, НПА, настройки)
             </p>
           </div>
 
@@ -472,15 +497,22 @@ export const SettingsView: React.FC = () => {
                 <span>Восстановление из файла (JSON)</span>
               </div>
               <p className="text-xs text-slate-400">
-                Загрузите ранее сохранённый файл бэкапа для восстановления всех таблиц.
+                Загрузите файл бэкапа CRM-PB. Доступно администратору и оператору; перед перезаписью потребуется подтверждение.
               </p>
-              <label className="pearl-btn pearl-btn-primary h-8 px-3 text-xs gap-1.5 rounded-lg cursor-pointer">
+              <label
+                className={`pearl-btn pearl-btn-primary h-8 px-3 text-xs gap-1.5 rounded-lg ${
+                  isReadOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                }`}
+                aria-disabled={isReadOnly}
+                title={isReadOnly ? 'Доступно только администратору или оператору' : undefined}
+              >
                 <Upload className="w-3.5 h-3.5 relative z-10" />
                 <span className="relative z-10">Выбрать JSON файл</span>
                 <input
                   type="file"
                   accept=".json"
                   onChange={handleBackupImport}
+                  disabled={isReadOnly}
                   className="hidden"
                 />
               </label>

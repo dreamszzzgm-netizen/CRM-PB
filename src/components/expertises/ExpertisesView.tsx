@@ -4,6 +4,7 @@ import { exportExpertisesXLS } from '../../lib/export-xls';
 import { formatZepbDate } from '../../lib/zepb-import';
 import { getVisibleConfigItems } from '../../lib/ui-config';
 import { SmartImportModal } from './SmartImportModal';
+import { ExpertiseDialog } from './ExpertiseDialog';
 import { ZepbRegistrySection } from './ZepbRegistrySection';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
 import { PearlButton } from '@/components/ui/pearl-button';
@@ -17,6 +18,7 @@ import {
   ShieldCheck,
   ExternalLink,
   SlidersHorizontal,
+  Plus,
 } from 'lucide-react';
 
 export const ExpertisesView: React.FC = () => {
@@ -33,6 +35,7 @@ export const ExpertisesView: React.FC = () => {
   } = useApp();
 
   const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isCrmColumnsOpen, setIsCrmColumnsOpen] = useState(false);
   const [sectionMode, setSectionMode] = useState<'all' | 'zepb' | 'crm'>('all');
   const [expSearch, setExpSearch] = useState('');
@@ -100,6 +103,17 @@ export const ExpertisesView: React.FC = () => {
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            {canImport && (
+              <PearlButton
+                variant="dark"
+                size="sm"
+                onClick={() => setIsCreateDialogOpen(true)}
+                icon={<Plus className="w-3.5 h-3.5" />}
+              >
+                Создать экспертизу
+              </PearlButton>
+            )}
+
             <PearlButton
               variant="secondary"
               size="sm"
@@ -515,6 +529,11 @@ export const ExpertisesView: React.FC = () => {
       <SmartImportModal
         isOpen={isSmartImportOpen}
         onClose={() => setIsSmartImportOpen(false)}
+      />
+
+      <ExpertiseDialog
+        isOpen={isCreateDialogOpen}
+        onClose={() => setIsCreateDialogOpen(false)}
       />
 
       <TableColumnsConfigModal
