@@ -11,6 +11,7 @@ import { createBackup, restoreBackup, serializeBackup, validateBackup } from '..
 import { NomenclatureCounters } from '../../types';
 import { SectionColumnsManager } from './SectionColumnsManager';
 import { EmailTemplatesManager } from './EmailTemplatesManager';
+import { DocumentLibrary } from './DocumentLibrary';
 import { NomenclatureView } from '../nomenclature/NomenclatureView';
 import { PearlButton } from '../ui/pearl-button';
 import {
@@ -31,6 +32,7 @@ export const SettingsView: React.FC = () => {
     | 'sections'
     | 'nomenclature'
     | 'docx_templates'
+    | 'doc_library'
     | 'email_templates'
     | 'users'
     | 'audit'
@@ -133,7 +135,7 @@ export const SettingsView: React.FC = () => {
         action: 'imported_backup',
         entityType: 'backup',
         entityId: 'localStorage',
-        details: `Восстановлено разделов: ${result.appliedKeys.length}`,
+        details: `Восстановлено разделов: ${result.appliedKeys?.length ?? 0}`,
       });
       addToast({ type: 'success', title: 'Резервная копия успешно восстановлена' });
       window.location.reload();
@@ -153,7 +155,7 @@ export const SettingsView: React.FC = () => {
             Настройки и администрирование
           </h1>
           <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
-            Разделы и столбцы, номенклатура дел, шаблоны DOCX и e-mail, права доступа, аудит операций и база данных.
+            Разделы и столбцы, номенклатура дел, библиотека шаблонов документов (DOCX, PDF), шаблоны e-mail, права доступа, аудит и база данных.
           </p>
         </div>
 
@@ -176,6 +178,7 @@ export const SettingsView: React.FC = () => {
             { id: 'sections', label: 'Разделы и столбцы' },
             { id: 'nomenclature', label: 'Номенклатура дел' },
             { id: 'docx_templates', label: 'Шаблоны DOCX' },
+            { id: 'doc_library', label: 'Библиотека документов' },
             { id: 'email_templates', label: 'Шаблоны e-mail' },
             { id: 'users', label: 'Эксперты и права доступа' },
             { id: 'audit', label: 'Журнал аудита действий' },
@@ -357,8 +360,15 @@ export const SettingsView: React.FC = () => {
         <NomenclatureView embedded forcedTab="templates" />
       )}
 
+      {/* TAB 1B-2: DOCUMENT TEMPLATE LIBRARY (DOCX, PDF FOR EMAILS) */}
+      {activeSettingsTab === 'doc_library' && <DocumentLibrary />}
+
       {/* TAB 1C: EMAIL TEMPLATES */}
-      {activeSettingsTab === 'email_templates' && <EmailTemplatesManager />}
+      {activeSettingsTab === 'email_templates' && (
+        <EmailTemplatesManager
+          onOpenDocumentLibrary={() => setActiveSettingsTab('doc_library')}
+        />
+      )}
 
       {/* TAB 2: EXPERTS DIRECTORY */}
       {activeSettingsTab === 'users' && (

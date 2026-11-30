@@ -1,7 +1,9 @@
 import {
   DocumentItem,
   EmailTemplate,
+  EmailTemplateAttachment,
   EmailTemplateCategory,
+  EmailTemplateVersion,
   Expertise,
   HazardObject,
   OrgContact,
@@ -73,21 +75,37 @@ export const EMAIL_PLACEHOLDERS: EmailPlaceholderDef[] = [
     key: 'contact_name',
     label: 'Имя клиента / контакт',
     group: 'Клиент и договор',
-    aliases: ['contact_name', 'имя_клиента', 'контактное_лицо', 'контакт', 'contact.fullname'],
+    aliases: [
+      'contact_name',
+      'client_name',
+      'имя_клиента',
+      'контактное_лицо',
+      'контакт',
+      'contact.fullname',
+    ],
   },
   {
     token: '{{организация}}',
     key: 'org_name',
     label: 'Организация',
     group: 'Клиент и договор',
-    aliases: ['org_name', 'организация', 'клиент', 'наименование_организации', 'org.name'],
+    aliases: [
+      'org_name',
+      'organization_name',
+      'organization',
+      'company_name',
+      'организация',
+      'клиент',
+      'наименование_организации',
+      'org.name',
+    ],
   },
   {
     token: '{{инн_клиента}}',
     key: 'org_inn',
     label: 'ИНН организации',
     group: 'Клиент и договор',
-    aliases: ['org_inn', 'инн_клиента', 'инн', 'инн_организации', 'org.inn'],
+    aliases: ['org_inn', 'inn', 'инн_клиента', 'инн', 'инн_организации', 'org.inn'],
   },
   {
     token: '{{номер_договора}}',
@@ -220,7 +238,7 @@ export const EMAIL_PLACEHOLDERS: EmailPlaceholderDef[] = [
     key: 'current_date',
     label: 'Текущая дата',
     group: 'Менеджер и дата',
-    aliases: ['current_date', 'текущая_дата', 'дата', 'system.date'],
+    aliases: ['current_date', 'date', 'today', 'текущая_дата', 'дата', 'system.date'],
   },
 ];
 
@@ -241,19 +259,26 @@ export function normalizePlaceholderKey(rawKey: string): string {
   return rawKey.trim().toLowerCase().replace(/\s+/g, '_');
 }
 
-const PLACEHOLDER_REGEX = /\{\{\s*([\p{L}\p{N}_.-]+)\s*\}\}/gu;
+const PLACEHOLDER_REGEX = /\{\{\s*([\p{L}\p{N}_.-]+)\s*\}\}|\{\s*([\p{L}\p{N}_.-]+)\s*\}/gu;
 
-export function extractEmailPlaceholders(text: string): string[] {
+function extractPlaceholderEntries(text: string): { key: string; rawToken: string }[] {
   if (!text) return [];
-  const seen = new Set<string>();
+  const entries = new Map<string, string>();
   const matches = text.matchAll(PLACEHOLDER_REGEX);
   for (const m of matches) {
-    if (m[1]) {
-      const normalized = normalizePlaceholderKey(m[1]);
-      if (normalized) seen.add(normalized);
+    const rawKey = m[1] || m[2];
+    if (rawKey) {
+      const normalized = normalizePlaceholderKey(rawKey);
+      if (normalized && !entries.has(normalized)) {
+        entries.set(normalized, m[0]);
+      }
     }
   }
-  return Array.from(seen);
+  return Array.from(entries.entries()).map(([key, rawToken]) => ({ key, rawToken }));
+}
+
+export function extractEmailPlaceholders(text: string): string[] {
+  return extractPlaceholderEntries(text).map((entry) => entry.key);
 }
 
 export const INITIAL_EMAIL_TEMPLATES: EmailTemplate[] = [
@@ -559,14 +584,17 @@ export function inspectTemplatePlaceholders(
   context: EmailRenderContext,
   customValues?: Record<string, string>
 ): PlaceholderInspectionItem[] {
-  const keys = Array.from(
-    new Set([
-      ...extractEmailPlaceholders(template.subject),
-      ...extractEmailPlaceholders(template.body),
-    ])
-  );
+  const entryMap = new Map<string, string>();
+  for (const entry of [
+    ...extractPlaceholderEntries(template.subject),
+    ...extractPlaceholderEntries(template.body),
+  ]) {
+    if (!entryMap.has(entry.key)) {
+      entryMap.set(entry.key, entry.rawToken);
+    }
+  }
 
-  return keys.map((key) => {
+  return Array.from(entryMap.entries()).map(([key, rawToken]) => {
     const resolved = resolvePlaceholderValue(key, context, customValues);
     const label = TOKEN_LABEL_MAP.get(key) || key;
     const needsInput =
@@ -577,7 +605,7 @@ export function inspectTemplatePlaceholders(
 
     return {
       tokenKey: key,
-      token: `{{${key}}}`,
+      token: rawToken || `{{${key}}}`,
       label,
       value: resolved.matched ? resolved.value : '',
       isKnownCrmField: Boolean(resolved.canonicalKey),
@@ -592,10 +620,14 @@ export function renderEmailTemplate(
   customValues?: Record<string, string>
 ): { subject: string; body: string } {
   const replaceTokens = (text: string): string =>
-    text.replace(PLACEHOLDER_REGEX, (match, key: string) => {
-      const resolved = resolvePlaceholderValue(key, context, customValues);
-      return resolved.matched ? resolved.value : match;
-    });
+    text.replace(
+      PLACEHOLDER_REGEX,
+      (match, doubleBraceKey: string | undefined, singleBraceKey: string | undefined) => {
+        const key = doubleBraceKey || singleBraceKey || '';
+        const resolved = resolvePlaceholderValue(key, context, customValues);
+        return resolved.matched ? resolved.value : match;
+      }
+    );
 
   return {
     subject: replaceTokens(template.subject),
@@ -618,4 +650,276 @@ export function buildMailtoHref(params: {
   }
   const query = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
   return `mailto:${encodeURIComponent(recipient)}${query}`;
+}
+
+export const EMAIL_TEMPLATE_ATTACHMENT_MAX_SIZE = 2 * 1024 * 1024; // 2 МБ (для хранения в шаблонах localStorage)
+export const EMAIL_DRAFT_EXTRA_ATTACHMENT_MAX_SIZE = 10 * 1024 * 1024; // 10 МБ для доп. вложений в черновике .eml
+export const EMAIL_TEMPLATE_ACCEPTED_EXTENSIONS =
+  '.pdf,.doc,.docx,.xls,.xlsx,.rtf,.txt,.png,.jpg,.jpeg,.zip';
+
+export function formatAttachmentSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 Б';
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
+export function cloneTemplateAttachments(
+  attachments?: EmailTemplateAttachment[]
+): EmailTemplateAttachment[] {
+  if (!attachments || attachments.length === 0) return [];
+  return attachments.map((att) => ({ ...att }));
+}
+
+function sanitizeHeaderValue(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function utf8ToBase64(text: string): string {
+  return bytesToBase64(new TextEncoder().encode(text));
+}
+
+function wrapBase64(base64: string, lineLength = 76): string {
+  const clean = base64.replace(/\s+/g, '');
+  if (!clean) return '';
+  const lines: string[] = [];
+  for (let i = 0; i < clean.length; i += lineLength) {
+    lines.push(clean.slice(i, i + lineLength));
+  }
+  return lines.join('\r\n');
+}
+
+function encodeRfc2047(text: string): string {
+  const clean = sanitizeHeaderValue(text);
+  if (!clean) return '';
+  // eslint-disable-next-line no-control-regex
+  if (/^[\x20-\x7E]*$/.test(clean) && !clean.includes('=?')) {
+    return clean;
+  }
+  return `=?UTF-8?B?${utf8ToBase64(clean)}?=`;
+}
+
+function parseDataUrl(
+  dataUrl?: string,
+  fallbackType = 'application/octet-stream'
+): { mimeType: string; base64: string } | null {
+  if (!dataUrl) return null;
+  const match = dataUrl.match(/^data:([^;,]+)?(?:;charset=[^;,]+)?;base64,(.+)$/i);
+  if (match) {
+    return {
+      mimeType: match[1] || fallbackType,
+      base64: match[2],
+    };
+  }
+  return null;
+}
+
+export function buildEmlDraft(params: {
+  to?: string;
+  from?: string;
+  subject: string;
+  body: string;
+  attachments?: EmailTemplateAttachment[];
+}): string {
+  const to = sanitizeHeaderValue(params.to || '');
+  const from = sanitizeHeaderValue(params.from || '');
+  const subject = encodeRfc2047(params.subject || 'Черновик письма');
+  const normalizedBody = (params.body || '').replace(/\r?\n/g, '\r\n');
+  const bodyBase64 = wrapBase64(utf8ToBase64(normalizedBody));
+
+  const validAttachments = (params.attachments || [])
+    .map((att) => {
+      const parsed = parseDataUrl(
+        att.dataUrl,
+        att.type || 'application/octet-stream'
+      );
+      if (!parsed) return null;
+      return {
+        name: sanitizeHeaderValue(att.name || 'attachment'),
+        mimeType: sanitizeHeaderValue(parsed.mimeType),
+        base64: wrapBase64(parsed.base64),
+      };
+    })
+    .filter((item): item is { name: string; mimeType: string; base64: string } =>
+      Boolean(item)
+    );
+
+  const headers: string[] = [
+    'X-Unsent: 1',
+    `Date: ${new Date().toUTCString()}`,
+    'MIME-Version: 1.0',
+  ];
+  if (from) headers.push(`From: ${from}`);
+  if (to) headers.push(`To: ${to}`);
+  headers.push(`Subject: ${subject}`);
+
+  if (validAttachments.length === 0) {
+    return [
+      ...headers,
+      'Content-Type: text/plain; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      bodyBase64,
+      '',
+    ].join('\r\n');
+  }
+
+  const boundary = `----=_PB_CRM_${Date.now().toString(36)}_${Math.random()
+    .toString(36)
+    .slice(2, 8)}`;
+
+  const parts: string[] = [
+    ...headers,
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    bodyBase64,
+  ];
+
+  for (const att of validAttachments) {
+    const encodedName = encodeRfc2047(att.name);
+    parts.push(
+      `--${boundary}`,
+      `Content-Type: ${att.mimeType}; name="${encodedName}"`,
+      'Content-Transfer-Encoding: base64',
+      `Content-Disposition: attachment; filename="${encodedName}"`,
+      '',
+      att.base64
+    );
+  }
+
+  parts.push(`--${boundary}--`, '');
+  return parts.join('\r\n');
+}
+
+export const MAX_EMAIL_TEMPLATE_VERSIONS = 25;
+
+export function createEmailTemplateVersionSnapshot(params: {
+  version: number;
+  name: string;
+  category: EmailTemplateCategory;
+  subject: string;
+  body: string;
+  description?: string;
+  attachments?: EmailTemplateAttachment[];
+  libraryDocumentIds?: string[];
+  savedAt: string;
+  savedBy: string;
+  comment?: string;
+  restoredFromVersion?: number;
+}): EmailTemplateVersion {
+  return {
+    id: `tpl-ver-${params.version}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    version: params.version,
+    name: params.name,
+    category: params.category,
+    subject: params.subject,
+    body: params.body,
+    description: params.description || undefined,
+    attachments: cloneTemplateAttachments(params.attachments),
+    libraryDocumentIds: Array.from(new Set((params.libraryDocumentIds || []).filter(Boolean))),
+    savedAt: params.savedAt,
+    savedBy: params.savedBy,
+    comment: params.comment?.trim() || undefined,
+    restoredFromVersion: params.restoredFromVersion,
+  };
+}
+
+export function getEmailTemplateVersions(template: EmailTemplate): EmailTemplateVersion[] {
+  if (template.versions && template.versions.length > 0) {
+    return [...template.versions].sort((a, b) => b.version - a.version);
+  }
+  const baseVersion = template.version && template.version > 0 ? template.version : 1;
+  return [
+    {
+      id: `${template.id}-v${baseVersion}`,
+      version: baseVersion,
+      name: template.name,
+      category: template.category,
+      subject: template.subject,
+      body: template.body,
+      description: template.description || undefined,
+      attachments: cloneTemplateAttachments(template.attachments),
+      libraryDocumentIds: [...(template.libraryDocumentIds || [])],
+      savedAt: template.updatedAt || template.createdAt,
+      savedBy: template.authorName,
+      comment: template.isDefault ? 'Базовый шаблон' : 'Исходная версия',
+    },
+  ];
+}
+
+type EmailTemplateComparableFields = Pick<
+  EmailTemplate,
+  'name' | 'category' | 'description' | 'subject' | 'body' | 'attachments' | 'libraryDocumentIds'
+>;
+
+function normalizeAttachmentsSignature(attachments?: EmailTemplateAttachment[]): string {
+  return JSON.stringify(
+    (attachments || []).map((att) => ({
+      id: att.id,
+      name: att.name,
+      size: att.size,
+      type: att.type,
+      dataUrl: att.dataUrl || '',
+    }))
+  );
+}
+
+function normalizeLibraryIdsSignature(ids?: string[]): string {
+  return JSON.stringify(Array.from(new Set((ids || []).filter(Boolean))).sort());
+}
+
+export function getEmailTemplateVersionDiff(
+  a: EmailTemplateComparableFields,
+  b: EmailTemplateComparableFields
+) {
+  const nameChanged = a.name.trim() !== b.name.trim();
+  const categoryChanged = a.category !== b.category;
+  const descriptionChanged = (a.description || '').trim() !== (b.description || '').trim();
+  const subjectChanged = a.subject.trim() !== b.subject.trim();
+  const bodyChanged = a.body !== b.body;
+  const attachmentsChanged =
+    normalizeAttachmentsSignature(a.attachments) !==
+    normalizeAttachmentsSignature(b.attachments);
+  const libraryDocsChanged =
+    normalizeLibraryIdsSignature(a.libraryDocumentIds) !==
+    normalizeLibraryIdsSignature(b.libraryDocumentIds);
+
+  return {
+    nameChanged,
+    categoryChanged,
+    descriptionChanged,
+    subjectChanged,
+    bodyChanged,
+    attachmentsChanged,
+    libraryDocsChanged,
+    hasAnyChange:
+      nameChanged ||
+      categoryChanged ||
+      descriptionChanged ||
+      subjectChanged ||
+      bodyChanged ||
+      attachmentsChanged ||
+      libraryDocsChanged,
+  };
+}
+
+export function hasEmailTemplateChanged(
+  prev: EmailTemplateComparableFields,
+  next: EmailTemplateComparableFields
+): boolean {
+  return getEmailTemplateVersionDiff(prev, next).hasAnyChange;
 }

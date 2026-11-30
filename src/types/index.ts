@@ -613,6 +613,54 @@ export type EmailTemplateCategory =
   | 'renewal_reminder'
   | 'general';
 
+export type DocumentLibraryCategory =
+  | 'contract_form'
+  | 'regulation'
+  | 'checklist_memo'
+  | 'application_form'
+  | 'commercial_offer'
+  | 'other';
+
+export interface DocumentLibraryItem {
+  id: string;
+  name: string;
+  category: DocumentLibraryCategory;
+  description?: string;
+  fileName: string;
+  fileSize: number;
+  fileType: string;
+  dataUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+  authorName: string;
+}
+
+export interface EmailTemplateAttachment {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  dataUrl?: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+}
+
+export interface EmailTemplateVersion {
+  id: string;
+  version: number;
+  name: string;
+  category: EmailTemplateCategory;
+  subject: string;
+  body: string;
+  description?: string;
+  attachments?: EmailTemplateAttachment[];
+  libraryDocumentIds?: string[];
+  savedAt: string;
+  savedBy: string;
+  comment?: string;
+  restoredFromVersion?: number;
+}
+
 export interface EmailTemplate {
   id: string;
   name: string;
@@ -620,7 +668,11 @@ export interface EmailTemplate {
   subject: string;
   body: string;
   description?: string;
+  attachments?: EmailTemplateAttachment[];
+  libraryDocumentIds?: string[];
   isDefault?: boolean;
+  version?: number;
+  versions?: EmailTemplateVersion[];
   createdAt: string;
   updatedAt: string;
   authorName: string;

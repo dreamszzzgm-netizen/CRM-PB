@@ -240,26 +240,27 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     for (const rec of zepbRegistry) {
       if (
         matchesText(
-          rec.objectName,
+          rec.zepbName,
+          rec.expertiseObject,
           rec.regNumber,
           rec.conclusionNumber,
-          rec.applicantName,
+          rec.applicant,
           rec.applicantInnOrg,
           rec.expertOrgName
         )
       ) {
         const parts = [rec.regNumber || rec.conclusionNumber || 'ЗЭПБ'];
-        if (rec.applicantName) parts.push(rec.applicantName);
+        if (rec.applicant) parts.push(rec.applicant);
         expertiseResults.push({
           id: `zepb-${rec.id}`,
           category: 'expertise',
           kindLabel: 'Реестр ЗЭПБ',
-          title: rec.objectName || rec.conclusionNumber || rec.regNumber,
+          title: rec.zepbName || rec.expertiseObject || rec.conclusionNumber || rec.regNumber,
           subtitle: parts.join(' · '),
           meta: rec.signingDate || undefined,
           onSelect: () => {
             setActiveTab('expertises');
-            setGlobalSearch(rec.regNumber || rec.conclusionNumber || rec.objectName || '');
+            setGlobalSearch(rec.regNumber || rec.conclusionNumber || rec.zepbName || '');
           },
         });
       }

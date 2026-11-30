@@ -28,6 +28,8 @@ import {
   CalendarEventItem,
   TaskTypeCalendarColors,
   EmailTemplate,
+  DocumentLibraryCategory,
+  DocumentLibraryItem,
 } from '../types';
 import {
   INITIAL_USERS,
@@ -50,7 +52,13 @@ import {
   INITIAL_DOCX_TEMPLATES,
 } from './npa-nomenclature-seed';
 import { getDefaultTaskTypeColors, normalizeTaskTypeColors } from './calendar-colors';
-import { INITIAL_EMAIL_TEMPLATES } from './email-templates';
+import {
+  INITIAL_EMAIL_TEMPLATES,
+  MAX_EMAIL_TEMPLATE_VERSIONS,
+  createEmailTemplateVersionSnapshot,
+  getEmailTemplateVersions,
+  hasEmailTemplateChanged,
+} from './email-templates';
 
 export const STORAGE_KEYS = {
   USERS: 'pb_users_v1',
@@ -77,6 +85,7 @@ export const STORAGE_KEYS = {
   CALENDAR_EVENTS: 'pb_calendar_events_v1',
   CALENDAR_TASK_COLORS: 'pb_calendar_task_colors_v1',
   EMAIL_TEMPLATES: 'pb_email_templates_v1',
+  DOCUMENT_LIBRARY: 'pb_document_library_v1',
 };
 
 // Event emitter for storage updates
@@ -214,6 +223,9 @@ export function initStorage() {
       STORAGE_KEYS.EMAIL_TEMPLATES,
       JSON.stringify(INITIAL_EMAIL_TEMPLATES)
     );
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.DOCUMENT_LIBRARY)) {
+    localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify([]));
   }
 
   const migrationKey = 'pb_migration_checklist_epb_v1';
@@ -1755,6 +1767,7 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.NOMENCLATURE_ITEMS, JSON.stringify(INITIAL_NOMENCLATURE_ITEMS));
   localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(INITIAL_DOCX_TEMPLATES));
   localStorage.setItem(STORAGE_KEYS.EMAIL_TEMPLATES, JSON.stringify(INITIAL_EMAIL_TEMPLATES));
+  localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify([]));
   notifyListeners();
 };
 
@@ -2403,7 +2416,13 @@ export const getEmailTemplates = (): EmailTemplate[] => {
 };
 
 export const saveEmailTemplate = (
-  input: Partial<EmailTemplate> & { name: string; subject: string; body: string }
+  input: Partial<EmailTemplate> & {
+    name: string;
+    subject: string;
+    body: string;
+    versionComment?: string;
+    restoredFromVersion?: number;
+  }
 ): EmailTemplate => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') {
@@ -2420,17 +2439,110 @@ export const saveEmailTemplate = (
   const existing = !isNew ? list.find((t) => t.id === input.id) : undefined;
   const nowIso = new Date().toISOString();
 
+  const normalizedAttachments =
+    input.attachments !== undefined
+      ? input.attachments.map((att) => ({ ...att }))
+      : existing?.attachments
+      ? existing.attachments.map((att) => ({ ...att }))
+      : [];
+
+  const normalizedLibraryIds =
+    input.libraryDocumentIds !== undefined
+      ? Array.from(new Set(input.libraryDocumentIds.filter(Boolean)))
+      : existing?.libraryDocumentIds
+      ? Array.from(new Set(existing.libraryDocumentIds.filter(Boolean)))
+      : [];
+
+  const normalizedCategory = input.category || existing?.category || 'general';
+  const normalizedDescription =
+    input.description !== undefined
+      ? input.description.trim() || undefined
+      : existing?.description;
+  const normalizedSubject = input.subject.trim();
+  const normalizedBody = input.body;
+
+  let nextVersionNumber = 1;
+  let nextVersions = existing?.versions ? [...existing.versions] : [];
+
+  if (isNew || !existing) {
+    const firstSnapshot = createEmailTemplateVersionSnapshot({
+      version: 1,
+      name: trimmedName,
+      category: normalizedCategory,
+      description: normalizedDescription,
+      subject: normalizedSubject,
+      body: normalizedBody,
+      attachments: normalizedAttachments,
+      libraryDocumentIds: normalizedLibraryIds,
+      savedAt: nowIso,
+      savedBy: currentUser.fullName,
+      comment: input.versionComment?.trim() || 'Создание шаблона',
+      restoredFromVersion: input.restoredFromVersion,
+    });
+    nextVersionNumber = 1;
+    nextVersions = [firstSnapshot];
+  } else {
+    const priorVersions = getEmailTemplateVersions(existing);
+    const highestVersion = Math.max(
+      existing.version || 1,
+      ...priorVersions.map((v) => v.version)
+    );
+    const changed = hasEmailTemplateChanged(existing, {
+      name: trimmedName,
+      category: normalizedCategory,
+      description: normalizedDescription,
+      subject: normalizedSubject,
+      body: normalizedBody,
+      attachments: normalizedAttachments,
+      libraryDocumentIds: normalizedLibraryIds,
+    });
+
+    if (
+      changed ||
+      input.restoredFromVersion !== undefined ||
+      Boolean(input.versionComment?.trim())
+    ) {
+      nextVersionNumber = highestVersion + 1;
+      const newSnapshot = createEmailTemplateVersionSnapshot({
+        version: nextVersionNumber,
+        name: trimmedName,
+        category: normalizedCategory,
+        description: normalizedDescription,
+        subject: normalizedSubject,
+        body: normalizedBody,
+        attachments: normalizedAttachments,
+        libraryDocumentIds: normalizedLibraryIds,
+        savedAt: nowIso,
+        savedBy: currentUser.fullName,
+        comment:
+          input.versionComment?.trim() ||
+          (input.restoredFromVersion !== undefined
+            ? `Восстановлено из версии v${input.restoredFromVersion}`
+            : undefined),
+        restoredFromVersion: input.restoredFromVersion,
+      });
+      nextVersions = [newSnapshot, ...priorVersions].slice(
+        0,
+        MAX_EMAIL_TEMPLATE_VERSIONS
+      );
+    } else {
+      nextVersionNumber = existing.version || priorVersions[0]?.version || 1;
+      nextVersions = priorVersions;
+    }
+  }
+
   const item: EmailTemplate = {
     id: input.id || `email-tpl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name: trimmedName,
-    category: input.category || existing?.category || 'general',
-    description:
-      input.description !== undefined
-        ? input.description.trim() || undefined
-        : existing?.description,
-    subject: input.subject.trim(),
-    body: input.body,
+    category: normalizedCategory,
+    description: normalizedDescription,
+    subject: normalizedSubject,
+    body: normalizedBody,
+    attachments: normalizedAttachments,
+    libraryDocumentIds: normalizedLibraryIds,
     isDefault: input.isDefault ?? existing?.isDefault ?? false,
+    version: nextVersionNumber,
+    versions: nextVersions,
     createdAt: existing?.createdAt || nowIso,
     updatedAt: nowIso,
     authorName: existing?.authorName || currentUser.fullName,
@@ -2441,18 +2553,74 @@ export const saveEmailTemplate = (
       ? [item, ...list]
       : list.map((t) => (t.id === item.id ? item : t));
 
-  setStored(STORAGE_KEYS.EMAIL_TEMPLATES, updatedList);
+  try {
+    localStorage.setItem(STORAGE_KEYS.EMAIL_TEMPLATES, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    throw new Error(
+      'Недостаточно места в локальном хранилище браузера для сохранения прикреплённых файлов. Уменьшите размер или количество вложений.'
+    );
+  }
 
+  const totalAttCount = normalizedAttachments.length + normalizedLibraryIds.length;
   logAudit({
     userId: currentUser.id,
     username: currentUser.username,
-    action: isNew || !existing ? 'created' : 'updated',
+    action:
+      input.restoredFromVersion !== undefined
+        ? 'restored'
+        : isNew || !existing
+        ? 'created'
+        : 'updated',
     entityType: 'email_template',
     entityId: item.id,
-    details: `${isNew || !existing ? 'Создан' : 'Обновлён'} шаблон e-mail «${item.name}»`,
+    details:
+      input.restoredFromVersion !== undefined
+        ? `Восстановлена версия v${input.restoredFromVersion} шаблона e-mail «${item.name}» (новая версия v${item.version})`
+        : `${isNew || !existing ? 'Создан' : 'Обновлён'} шаблон e-mail «${item.name}» (v${item.version})${
+            totalAttCount > 0 ? `, вложений: ${totalAttCount}` : ''
+          }`,
   });
 
   return item;
+};
+
+export const restoreEmailTemplateVersion = (
+  templateId: string,
+  versionId: string
+): EmailTemplate => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error(
+      'Пользователь в режиме просмотра не может восстанавливать версии шаблонов e-mail'
+    );
+  }
+
+  const list = getEmailTemplates();
+  const template = list.find((t) => t.id === templateId);
+  if (!template) {
+    throw new Error('Шаблон e-mail не найден');
+  }
+
+  const versions = getEmailTemplateVersions(template);
+  const target = versions.find((v) => v.id === versionId);
+  if (!target) {
+    throw new Error('Указанная версия шаблона не найдена');
+  }
+
+  return saveEmailTemplate({
+    id: template.id,
+    name: target.name,
+    category: target.category,
+    description: target.description || '',
+    subject: target.subject,
+    body: target.body,
+    attachments: target.attachments ? target.attachments.map((att) => ({ ...att })) : [],
+    libraryDocumentIds: [...(target.libraryDocumentIds || [])],
+    isDefault: template.isDefault,
+    restoredFromVersion: target.version,
+    versionComment: `Восстановлено из версии v${target.version}`,
+  });
 };
 
 export const deleteEmailTemplate = (id: string) => {
@@ -2506,20 +2674,206 @@ export const recordEmailComposeAudit = (params: {
   recipientEmail?: string;
   expertiseId: string;
   expertiseLabel: string;
-  deliveryMethod: 'mailto' | 'clipboard';
+  deliveryMethod: 'mailto' | 'clipboard' | 'eml';
+  attachmentsCount?: number;
 }) => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') return;
 
+  const attSuffix =
+    params.attachmentsCount && params.attachmentsCount > 0
+      ? `, вложений: ${params.attachmentsCount}`
+      : '';
+
+  const action =
+    params.deliveryMethod === 'mailto'
+      ? 'email_opened'
+      : params.deliveryMethod === 'eml'
+      ? 'email_draft_downloaded'
+      : 'email_copied';
+
+  const details =
+    params.deliveryMethod === 'mailto'
+      ? `Открыто письмо по шаблону «${params.templateName}» для ${params.recipientEmail || 'без адреса'} (ЭПБ: ${params.expertiseLabel}${attSuffix})`
+      : params.deliveryMethod === 'eml'
+      ? `Скачан черновик .eml по шаблону «${params.templateName}» для ${params.recipientEmail || 'без адреса'} (ЭПБ: ${params.expertiseLabel}${attSuffix})`
+      : `Скопирован текст письма по шаблону «${params.templateName}» (ЭПБ: ${params.expertiseLabel}${attSuffix})`;
+
   logAudit({
     userId: currentUser.id,
     username: currentUser.username,
-    action: params.deliveryMethod === 'mailto' ? 'email_opened' : 'email_copied',
+    action,
     entityType: 'expertise_email',
     entityId: params.expertiseId,
-    details:
-      params.deliveryMethod === 'mailto'
-        ? `Открыто письмо по шаблону «${params.templateName}» для ${params.recipientEmail || 'без адреса'} (ЭПБ: ${params.expertiseLabel})`
-        : `Скопирован текст письма по шаблону «${params.templateName}» (ЭПБ: ${params.expertiseLabel})`,
+    details,
   });
+};
+
+// ==================== БИБЛИОТЕКА ШАБЛОНОВ ДОКУМЕНТОВ (DOCX, PDF) ====================
+export const getDocumentLibrary = (): DocumentLibraryItem[] => {
+  return getStored<DocumentLibraryItem[]>(STORAGE_KEYS.DOCUMENT_LIBRARY, []);
+};
+
+export const saveDocumentLibraryItem = (
+  input: Partial<DocumentLibraryItem> & {
+    name: string;
+    category: DocumentLibraryCategory;
+    fileName: string;
+    fileSize: number;
+    fileType: string;
+  }
+): DocumentLibraryItem => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять библиотеку документов');
+  }
+
+  const trimmedName = input.name.trim();
+  if (!trimmedName) {
+    throw new Error('Укажите название документа');
+  }
+
+  const trimmedFileName = input.fileName.trim();
+  const lowerName = trimmedFileName.toLowerCase();
+  if (!lowerName.endsWith('.pdf') && !lowerName.endsWith('.docx')) {
+    throw new Error('В библиотеку документов можно загружать только файлы формата DOCX или PDF');
+  }
+
+  const list = getDocumentLibrary();
+  const isNew = !input.id;
+  const existing = !isNew ? list.find((d) => d.id === input.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  const item: DocumentLibraryItem = {
+    id: input.id || `doc-lib-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmedName,
+    category: input.category || existing?.category || 'other',
+    description:
+      input.description !== undefined
+        ? input.description.trim() || undefined
+        : existing?.description,
+    fileName: trimmedFileName,
+    fileSize: input.fileSize,
+    fileType: input.fileType || existing?.fileType || 'application/octet-stream',
+    dataUrl: input.dataUrl !== undefined ? input.dataUrl : existing?.dataUrl,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+    authorName: existing?.authorName || currentUser.fullName,
+  };
+
+  const updatedList =
+    isNew || !existing
+      ? [item, ...list]
+      : list.map((d) => (d.id === item.id ? item : d));
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    throw new Error(
+      'Недостаточно места в локальном хранилище браузера для сохранения файла. Уменьшите размер файла или удалите неиспользуемые документы.'
+    );
+  }
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew || !existing ? 'created' : 'updated',
+    entityType: 'document_library',
+    entityId: item.id,
+    details: `${isNew || !existing ? 'Загружен' : 'Обновлён'} типовой документ «${item.name}» (${item.fileName})`,
+  });
+
+  return item;
+};
+
+export const deleteDocumentLibraryItem = (id: string) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять документы из библиотеки');
+  }
+
+  const list = getDocumentLibrary();
+  const target = list.find((d) => d.id === id);
+  const remaining = list.filter((d) => d.id !== id);
+  setStored(STORAGE_KEYS.DOCUMENT_LIBRARY, remaining);
+
+  // Clean up references in email templates
+  const templates = getEmailTemplates();
+  let templatesChanged = false;
+  const updatedTemplates = templates.map((tpl) => {
+    if (!tpl.libraryDocumentIds || !tpl.libraryDocumentIds.includes(id)) {
+      return tpl;
+    }
+    templatesChanged = true;
+    return {
+      ...tpl,
+      libraryDocumentIds: tpl.libraryDocumentIds.filter((docId) => docId !== id),
+    };
+  });
+  if (templatesChanged) {
+    setStored(STORAGE_KEYS.EMAIL_TEMPLATES, updatedTemplates);
+  }
+
+  if (target) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'document_library',
+      entityId: id,
+      details: `Удалён типовой документ «${target.name}» (${target.fileName})`,
+    });
+  }
+};
+
+export const syncLibraryDocumentTemplateLinks = (
+  documentId: string,
+  templateIds: string[]
+): number => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять связи с шаблонами e-mail');
+  }
+
+  const targetDoc = getDocumentLibrary().find((d) => d.id === documentId);
+  const selectedSet = new Set(templateIds.filter(Boolean));
+  const templates = getEmailTemplates();
+  const nowIso = new Date().toISOString();
+  let changedCount = 0;
+
+  const updatedTemplates = templates.map((tpl) => {
+    const existingIds = tpl.libraryDocumentIds || [];
+    const currentlyLinked = existingIds.includes(documentId);
+    const shouldBeLinked = selectedSet.has(tpl.id);
+
+    if (currentlyLinked === shouldBeLinked) {
+      return tpl;
+    }
+
+    changedCount += 1;
+    const nextIds = shouldBeLinked
+      ? Array.from(new Set([...existingIds, documentId]))
+      : existingIds.filter((id) => id !== documentId);
+
+    return {
+      ...tpl,
+      libraryDocumentIds: nextIds,
+      updatedAt: nowIso,
+    };
+  });
+
+  if (changedCount > 0) {
+    setStored(STORAGE_KEYS.EMAIL_TEMPLATES, updatedTemplates);
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'updated',
+      entityType: 'document_library',
+      entityId: documentId,
+      details: `Обновлены связи документа «${targetDoc?.name || documentId}» с шаблонами e-mail (привязано шаблонов: ${selectedSet.size})`,
+    });
+  }
+
+  return changedCount;
 };

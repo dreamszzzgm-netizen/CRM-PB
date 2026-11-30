@@ -22,6 +22,8 @@ import {
   TaskTypeCalendarColors,
   TaskChecklistItem,
   EmailTemplate,
+  DocumentLibraryCategory,
+  DocumentLibraryItem,
 } from '../types';
 import {
   initStorage,
@@ -87,9 +89,14 @@ import {
   resetCalendarTaskColors as resetStorageCalendarTaskColors,
   getEmailTemplates,
   saveEmailTemplate as saveStorageEmailTemplate,
+  restoreEmailTemplateVersion as restoreStorageEmailTemplateVersion,
   deleteEmailTemplate as deleteStorageEmailTemplate,
   resetEmailTemplatesToDefaults as resetStorageEmailTemplates,
   recordEmailComposeAudit,
+  getDocumentLibrary,
+  saveDocumentLibraryItem as saveStorageDocumentLibraryItem,
+  deleteDocumentLibraryItem as deleteStorageDocumentLibraryItem,
+  syncLibraryDocumentTemplateLinks as syncStorageLibraryDocumentTemplates,
   resetToDemoData as resetStorageDemoData,
   logAudit,
 } from '../lib/storage';
@@ -135,6 +142,7 @@ interface AppContextType {
   calendarEvents: CalendarEventItem[];
   calendarTaskColors: TaskTypeCalendarColors;
   emailTemplates: EmailTemplate[];
+  documentLibrary: DocumentLibraryItem[];
   
   // Selected items for modals
   selectedOrgId: string | null;
@@ -220,8 +228,14 @@ interface AppContextType {
   updateCalendarTaskColors: (colors: Partial<TaskTypeCalendarColors>) => TaskTypeCalendarColors;
   resetCalendarTaskColors: () => TaskTypeCalendarColors;
   createOrUpdateEmailTemplate: (
-    tpl: Partial<EmailTemplate> & { name: string; subject: string; body: string }
+    tpl: Partial<EmailTemplate> & {
+      name: string;
+      subject: string;
+      body: string;
+      versionComment?: string;
+    }
   ) => EmailTemplate;
+  restoreEmailTemplateVersion: (templateId: string, versionId: string) => EmailTemplate;
   deleteEmailTemplate: (id: string) => void;
   resetEmailTemplates: () => EmailTemplate[];
   logEmailCompose: (params: {
@@ -229,8 +243,20 @@ interface AppContextType {
     recipientEmail?: string;
     expertiseId: string;
     expertiseLabel: string;
-    deliveryMethod: 'mailto' | 'clipboard';
+    deliveryMethod: 'mailto' | 'clipboard' | 'eml';
+    attachmentsCount?: number;
   }) => void;
+  createOrUpdateLibraryDocument: (
+    doc: Partial<DocumentLibraryItem> & {
+      name: string;
+      category: DocumentLibraryCategory;
+      fileName: string;
+      fileSize: number;
+      fileType: string;
+    }
+  ) => DocumentLibraryItem;
+  deleteLibraryDocument: (id: string) => void;
+  syncLibraryDocumentTemplates: (documentId: string, templateIds: string[]) => number;
   resetData: () => void;
 }
 
@@ -260,6 +286,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     getCalendarTaskColors()
   );
   const [emailTemplates, setEmailTemplates] = useState<EmailTemplate[]>([]);
+  const [documentLibrary, setDocumentLibrary] = useState<DocumentLibraryItem[]>([]);
 
   const [selectedOrgId, setSelectedOrgIdState] = useState<string | null>(null);
   const [selectedOrgSubTab, setSelectedOrgSubTab] = useState<OrgDetailSubTab>('overview');
@@ -316,6 +343,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCalendarEvents(getCalendarEvents());
     setCalendarTaskColors(getCalendarTaskColors());
     setEmailTemplates(getEmailTemplates());
+    setDocumentLibrary(getDocumentLibrary());
     setCurUser(getCurrentUser());
   }, []);
 
@@ -325,7 +353,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsub = subscribeStorage(() => {
       refreshData();
     });
-    return unsub;
+    return () => {
+      unsub();
+    };
   }, [refreshData]);
 
   // Redirect activeTab automatically if current section is disabled or hidden for active role
@@ -732,16 +762,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const createOrUpdateEmailTemplate = (
-    tpl: Partial<EmailTemplate> & { name: string; subject: string; body: string }
+    tpl: Partial<EmailTemplate> & {
+      name: string;
+      subject: string;
+      body: string;
+      versionComment?: string;
+    }
   ) => {
     const isNew = !tpl.id;
     const saved = saveStorageEmailTemplate(tpl);
     addToast({
       type: 'success',
-      title: isNew ? 'Шаблон e-mail создан' : 'Шаблон e-mail обновлён',
+      title: isNew ? 'Шаблон e-mail создан' : `Шаблон e-mail обновлён (v${saved.version || 1})`,
       message: saved.name,
     });
     return saved;
+  };
+
+  const restoreEmailTemplateVersion = (templateId: string, versionId: string) => {
+    const restored = restoreStorageEmailTemplateVersion(templateId, versionId);
+    addToast({
+      type: 'success',
+      title: `Версия восстановлена (v${restored.version || 1})`,
+      message: restored.name,
+    });
+    return restored;
   };
 
   const deleteEmailTemplate = (id: string) => {
@@ -767,9 +812,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     recipientEmail?: string;
     expertiseId: string;
     expertiseLabel: string;
-    deliveryMethod: 'mailto' | 'clipboard';
+    deliveryMethod: 'mailto' | 'clipboard' | 'eml';
+    attachmentsCount?: number;
   }) => {
     recordEmailComposeAudit(params);
+  };
+
+  const createOrUpdateLibraryDocument = (
+    doc: Partial<DocumentLibraryItem> & {
+      name: string;
+      category: DocumentLibraryCategory;
+      fileName: string;
+      fileSize: number;
+      fileType: string;
+    }
+  ) => {
+    const isNew = !doc.id;
+    const saved = saveStorageDocumentLibraryItem(doc);
+    addToast({
+      type: 'success',
+      title: isNew
+        ? 'Документ добавлен в библиотеку'
+        : 'Документ в библиотеке обновлён',
+      message: saved.name,
+    });
+    return saved;
+  };
+
+  const deleteLibraryDocument = (id: string) => {
+    deleteStorageDocumentLibraryItem(id);
+    addToast({
+      type: 'info',
+      title: 'Документ удалён из библиотеки',
+    });
+  };
+
+  const syncLibraryDocumentTemplates = (documentId: string, templateIds: string[]) => {
+    return syncStorageLibraryDocumentTemplates(documentId, templateIds);
   };
 
   const resetData = () => {
@@ -867,9 +946,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         resetCalendarTaskColors,
         emailTemplates,
         createOrUpdateEmailTemplate,
+        restoreEmailTemplateVersion,
         deleteEmailTemplate,
         resetEmailTemplates,
         logEmailCompose,
+        documentLibrary,
+        createOrUpdateLibraryDocument,
+        deleteLibraryDocument,
+        syncLibraryDocumentTemplates,
         resetData,
       }}
     >

@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildEmailTemplateContext,
+  buildEmlDraft,
   buildMailtoHref,
+  cloneTemplateAttachments,
+  getEmailTemplateVersionDiff,
+  getEmailTemplateVersions,
   INITIAL_EMAIL_TEMPLATES,
   inspectTemplatePlaceholders,
   renderEmailTemplate,
@@ -13,6 +17,7 @@ import {
   initStorage,
   recordEmailComposeAudit,
   resetEmailTemplatesToDefaults,
+  restoreEmailTemplateVersion,
   saveEmailTemplate,
   setCurrentUser,
   STORAGE_KEYS,
@@ -221,6 +226,49 @@ describe('email template rendering and mailto formatting', () => {
     );
   });
 
+  it('supports single-brace variables such as {organization_name} and {date}', () => {
+    const organization: Organization = {
+      id: 'org-single-brace',
+      name: 'ООО «ЭнергоПром»',
+      inn: '7702334455',
+      phone: '+7 (495) 111-22-33',
+      email: 'office@energoprom.ru',
+      director: 'Смирнов С.С.',
+      addedDate: '2026-01-01',
+      allowNotifications: true,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+
+    const ctx = buildEmailTemplateContext({
+      organization,
+      manager: INITIAL_USERS[0],
+    });
+
+    const template = {
+      subject: 'Уведомление для {organization_name} от {date}',
+      body: 'Организация: {organization_name}, дата: {date}, ИНН: {inn}, менеджер: {{менеджер}}.',
+    };
+
+    const inspected = inspectTemplatePlaceholders(template, ctx);
+    expect(inspected.find((p) => p.tokenKey === 'organization_name')?.token).toBe(
+      '{organization_name}'
+    );
+    expect(inspected.find((p) => p.tokenKey === 'organization_name')?.value).toBe(
+      'ООО «ЭнергоПром»'
+    );
+    expect(inspected.find((p) => p.tokenKey === 'date')?.token).toBe('{date}');
+    expect(inspected.find((p) => p.tokenKey === 'date')?.value).toBe(ctx.current_date);
+
+    const rendered = renderEmailTemplate(template, ctx);
+    expect(rendered.subject).toBe(
+      `Уведомление для ООО «ЭнергоПром» от ${ctx.current_date}`
+    );
+    expect(rendered.body).toContain('Организация: ООО «ЭнергоПром»');
+    expect(rendered.body).toContain(`дата: ${ctx.current_date}`);
+    expect(rendered.body).toContain('ИНН: 7702334455');
+  });
+
   it('builds a properly URI-encoded mailto link', () => {
     const href = buildMailtoHref({
       to: 'client@example.ru',
@@ -323,5 +371,149 @@ describe('email templates storage CRUD and RBAC', () => {
 
     expect(getEmailTemplates().length).toBe(countBefore);
     expect(getAuditLogs().length).toBe(auditBeforeViewer);
+  });
+
+  it('persists template attachments and generates multipart .eml drafts with embedded files', () => {
+    initStorage();
+
+    const samplePdfDataUrl =
+      'data:application/pdf;base64,' + btoa('%PDF-1.4 sample contract form');
+    const saved = saveEmailTemplate({
+      name: 'Запрос документов с бланком договора',
+      category: 'documents_request',
+      subject: 'Договор и запрос для {{org_name}}',
+      body: 'Здравствуйте! Во вложении типовой бланк договора.',
+      attachments: [
+        {
+          id: 'att-contract-1',
+          name: 'Бланк_договора_ЭПБ.pdf',
+          size: 32,
+          type: 'application/pdf',
+          dataUrl: samplePdfDataUrl,
+          uploadedAt: '2026-03-01T10:00:00Z',
+          uploadedBy: 'Администратор',
+        },
+      ],
+    });
+
+    const loaded = getEmailTemplates().find((t) => t.id === saved.id);
+    expect(loaded?.attachments?.length).toBe(1);
+    expect(loaded?.attachments?.[0].name).toBe('Бланк_договора_ЭПБ.pdf');
+
+    const cloned = cloneTemplateAttachments(loaded?.attachments);
+    expect(cloned.length).toBe(1);
+    expect(cloned[0]).not.toBe(loaded?.attachments?.[0]);
+
+    const eml = buildEmlDraft({
+      to: 'client@example.ru',
+      from: 'manager@pb-crm.ru',
+      subject: 'Договор и запрос для ООО «ПромЭнерго»',
+      body: 'Здравствуйте!\nВо вложении типовой бланк договора.',
+      attachments: cloned,
+    });
+
+    expect(eml).toContain('X-Unsent: 1');
+    expect(eml).toContain('To: client@example.ru');
+    expect(eml).toContain('Content-Type: multipart/mixed; boundary="');
+    expect(eml).toContain('Content-Disposition: attachment; filename="=?UTF-8?B?');
+    expect(eml).toContain('Content-Transfer-Encoding: base64');
+
+    const emlNoAtt = buildEmlDraft({
+      to: 'client@example.ru',
+      subject: 'Plain draft',
+      body: 'Body text',
+      attachments: [],
+    });
+    expect(emlNoAtt).toContain('Content-Type: text/plain; charset="UTF-8"');
+    expect(emlNoAtt).not.toContain('multipart/mixed');
+
+    recordEmailComposeAudit({
+      templateName: saved.name,
+      recipientEmail: 'client@example.ru',
+      expertiseId: 'exp-1',
+      expertiseLabel: 'ЭПБ-01',
+      deliveryMethod: 'eml',
+      attachmentsCount: 1,
+    });
+    const latestAudit = getAuditLogs()[0];
+    expect(latestAudit.action).toBe('email_draft_downloaded');
+    expect(latestAudit.details).toContain('вложений: 1');
+  });
+
+  it('tracks version history on create/update, skips no-op saves, and restores previous versions non-destructively', () => {
+    initStorage();
+    const viewer = INITIAL_USERS.find((u) => u.role === 'viewer')!;
+
+    // Seeded template without explicit versions still exposes v1 fallback and preserves v1 on first edit
+    const seeded = getEmailTemplates()[0];
+    expect(getEmailTemplateVersions(seeded)).toHaveLength(1);
+    const updatedSeeded = saveEmailTemplate({
+      id: seeded.id,
+      name: seeded.name,
+      category: seeded.category,
+      subject: `${seeded.subject} [ред.]`,
+      body: seeded.body,
+      versionComment: 'Добавлена пометка в тему',
+    });
+    expect(updatedSeeded.version).toBe(2);
+    expect(getEmailTemplateVersions(updatedSeeded).map((v) => v.version)).toEqual([2, 1]);
+
+    // Create new template -> v1
+    const v1 = saveEmailTemplate({
+      name: 'Версионируемый шаблон',
+      category: 'documents_request',
+      subject: 'Запрос v1 для {organization_name}',
+      body: 'Первая версия текста от {date}',
+      libraryDocumentIds: ['lib-doc-1'],
+    });
+    expect(v1.version).toBe(1);
+    expect(v1.versions?.length).toBe(1);
+
+    // No-op save without changes or comment keeps version at 1
+    const noOp = saveEmailTemplate({
+      id: v1.id,
+      name: 'Версионируемый шаблон',
+      category: 'documents_request',
+      subject: 'Запрос v1 для {organization_name}',
+      body: 'Первая версия текста от {date}',
+      libraryDocumentIds: ['lib-doc-1'],
+    });
+    expect(noOp.version).toBe(1);
+    expect(noOp.versions?.length).toBe(1);
+
+    // Update content -> v2
+    const v2 = saveEmailTemplate({
+      id: v1.id,
+      name: 'Версионируемый шаблон (ред. 2)',
+      category: 'documents_request',
+      subject: 'Запрос v2 для {organization_name}',
+      body: 'Обновлённый текст от {date}',
+      libraryDocumentIds: ['lib-doc-1', 'lib-doc-2'],
+      versionComment: 'Расширен список вложений',
+    });
+    expect(v2.version).toBe(2);
+    const versionsBeforeRestore = getEmailTemplateVersions(v2);
+    expect(versionsBeforeRestore.map((v) => v.version)).toEqual([2, 1]);
+    expect(versionsBeforeRestore[0].comment).toBe('Расширен список вложений');
+
+    const v1Snapshot = versionsBeforeRestore.find((v) => v.version === 1)!;
+    const diff = getEmailTemplateVersionDiff(v1Snapshot, v2);
+    expect(diff.hasAnyChange).toBe(true);
+    expect(diff.subjectChanged).toBe(true);
+    expect(diff.bodyChanged).toBe(true);
+    expect(diff.libraryDocsChanged).toBe(true);
+
+    // Restore v1 -> creates v3 with v1 content, keeping v2 in history
+    const restored = restoreEmailTemplateVersion(v2.id, v1Snapshot.id);
+    expect(restored.version).toBe(3);
+    expect(restored.subject).toBe('Запрос v1 для {organization_name}');
+    expect(restored.body).toBe('Первая версия текста от {date}');
+    expect(restored.libraryDocumentIds).toEqual(['lib-doc-1']);
+    expect(restored.versions?.map((v) => v.version)).toEqual([3, 2, 1]);
+    expect(restored.versions?.[0].restoredFromVersion).toBe(1);
+
+    // Viewer cannot restore versions
+    setCurrentUser(viewer);
+    expect(() => restoreEmailTemplateVersion(v2.id, v1Snapshot.id)).toThrow(/просмотра/i);
   });
 });
