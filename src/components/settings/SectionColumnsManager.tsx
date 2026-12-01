@@ -47,7 +47,7 @@ const SCOPE_OPTIONS: { key: string; label: string; scope: ConfigScope; kind: 'se
   { key: 'reportViews', label: 'Подразделы «Отчёты»', scope: { type: 'reportViews' }, kind: 'section' },
   { key: 'table:organizations', label: 'Организации', scope: { type: 'table', tableId: 'organizations' }, kind: 'table' },
   { key: 'table:tasks', label: 'Задачи', scope: { type: 'table', tableId: 'tasks' }, kind: 'table' },
-  { key: 'table:expertises_crm', label: 'Экспертизы ПБ (CRM)', scope: { type: 'table', tableId: 'expertises_crm' }, kind: 'table' },
+  { key: 'table:expertises_crm', label: 'Экспертизы ПБ (единый список)', scope: { type: 'table', tableId: 'expertises_crm' }, kind: 'table' },
   { key: 'table:expertises_zepb', label: 'Реестр ЗЭПБ (импорт)', scope: { type: 'table', tableId: 'expertises_zepb' }, kind: 'table' },
 ];
 

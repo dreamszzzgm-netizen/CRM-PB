@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { countUnifiedRows } from '../../lib/expertise-unified';
 import {
   Search,
   X,
@@ -524,7 +525,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                 >
                   <div className="text-[#345064] dark:text-slate-400">Экспертизы ПБ</div>
                   <div className="text-[15px] font-semibold tabular-nums text-[#15324B] dark:text-slate-100 mt-0.5">
-                    {expertises.length + zepbRegistry.length}
+                    {countUnifiedRows(expertises, zepbRegistry)}
                   </div>
                 </button>
                 <button

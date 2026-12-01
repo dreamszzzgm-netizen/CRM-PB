@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { HazardObject, DocumentItem, Expertise, HazardClass, ExpertiseType, ExpertiseParticipant, LEGAL_FORM_OPTIONS, OrgContact, OrgContactType, ORG_CONTACT_TYPE_LABELS, ORG_TYPE_LABELS, getOrgType } from '../../types';
 import { exportOrganizationPassportPDF } from '../../lib/export-pdf';
 import { isShortNameApplicable, normalizeOrganizationShortName } from '../../lib/organization-fields';
+import { EXPERTISE_TYPE_OPTIONS } from '../../lib/expertise-draft';
 import { SmartImportModal } from '../expertises/SmartImportModal';
 import { ZepbRegistrySection } from '../expertises/ZepbRegistrySection';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
@@ -1527,10 +1528,11 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                         onChange={(e) => setExpType(e.target.value as ExpertiseType)}
                         className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       >
-                        <option value="ТУ">ТУ (Технические устройства)</option>
-                        <option value="ЗС">ЗС (Здания и сооружения)</option>
-                        <option value="ПМЛА">План ПМЛА</option>
-                        <option value="Декларация">Декларация ПБ</option>
+                        {EXPERTISE_TYPE_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>

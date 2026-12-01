@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ZepbRegistryRecord } from '../../types';
-import { ZEPB_ALL_COLUMNS, formatZepbDate, isZepbUnlimitedDate } from '../../lib/zepb-import';
+import { formatZepbDate, isZepbUnlimitedDate } from '../../lib/zepb-import';
 import { getVisibleConfigItems } from '../../lib/ui-config';
 import { ZepbBindModal } from './ZepbBindModal';
+import { ZepbRecordFieldsGrid } from './ZepbRecordFieldsGrid';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
 import { PearlButton } from '@/components/ui/pearl-button';
@@ -501,40 +502,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                     {isExpanded && (
                       <tr className="bg-slate-50/80 dark:bg-slate-900/60">
                         <td colSpan={Math.max(visibleColumns.length, 1)} className="px-6 py-4">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
-                            Полные реквизиты записи реестра ЗЭПБ
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                            {ZEPB_ALL_COLUMNS.map((col) => {
-                              const rawVal = rec[col.key] || '';
-                              const displayVal = col.isDate
-                                ? formatZepbDate(rawVal)
-                                : rawVal || '—';
-                              return (
-                                <div
-                                  key={col.key}
-                                  className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                                >
-                                  <div className="text-[10px] text-slate-400 font-semibold">
-                                    {col.header}
-                                  </div>
-                                  <div
-                                    className={`mt-1 text-slate-800 dark:text-slate-100 break-words ${
-                                      col.isInn ||
-                                      col.key === 'regNumber' ||
-                                      col.key === 'erulNumber' ||
-                                      col.key === 'conclusionNumber' ||
-                                      col.key === 'tempNumber'
-                                        ? 'font-mono font-semibold'
-                                        : ''
-                                    }`}
-                                  >
-                                    {displayVal}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
+                          <ZepbRecordFieldsGrid record={rec} />
                         </td>
                       </tr>
                     )}

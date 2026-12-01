@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, FileText, X } from 'lucide-react';
+import { AlertCircle, FileText, Sparkles, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
   buildExpertisePayload,
+  defaultExpertiseEndDate,
   EXPERTISE_STATUS_OPTIONS,
   EXPERTISE_TYPE_OPTIONS,
   validateExpertiseDraft,
 } from '../../lib/expertise-draft';
+import { pickNomenclatureForExpertise } from '../../lib/nomenclature-pick';
 import type { ExpertiseStatusVerdict, ExpertiseType } from '../../types';
 import { PearlButton } from '../ui/pearl-button';
 
@@ -23,19 +25,29 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
   onClose,
   defaultOrganizationId = '',
 }) => {
-  const { organizations, hazardObjects, currentUser, createOrUpdateExp } =
-    useApp();
+  const {
+    organizations,
+    hazardObjects,
+    currentUser,
+    createOrUpdateExp,
+    nomenclatureItems,
+    issueNomenclatureNumber,
+  } = useApp();
 
   const [organizationId, setOrganizationId] = useState('');
   const [hazardObjectId, setHazardObjectId] = useState('');
   const [name, setName] = useState('');
   const [type, setType] = useState<ExpertiseType>('ТУ');
   const [date, setDate] = useState(today);
-  const [term, setTerm] = useState(5);
+  const [endDate, setEndDate] = useState(() =>
+    defaultExpertiseEndDate(today())
+  );
+  const [endDateTouched, setEndDateTouched] = useState(false);
   const [expertName, setExpertName] = useState('');
   const [status, setStatus] =
     useState<ExpertiseStatusVerdict>('in_progress');
   const [conclusionNumber, setConclusionNumber] = useState('');
+  const [nomenclatureId, setNomenclatureId] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -45,10 +57,12 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
     setName('');
     setType('ТУ');
     setDate(today());
-    setTerm(5);
+    setEndDate(defaultExpertiseEndDate(today()));
+    setEndDateTouched(false);
     setExpertName(currentUser.fullName || '');
     setStatus('in_progress');
     setConclusionNumber('');
+    setNomenclatureId('');
     setError('');
     // Значения инициализируются при открытии диалога, а не при каждом изменении контекста
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -61,6 +75,39 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
     (opo) => opo.organizationId === organizationId
   );
   const orgOptions = organizations.filter((org) => !org.archived);
+  const activeNomenclature = nomenclatureItems.filter(
+    (item) => item.status === 'active'
+  );
+  const maxEndDate = defaultExpertiseEndDate(date);
+
+  const handleDateChange = (next: string) => {
+    setDate(next);
+    if (!endDateTouched) setEndDate(defaultExpertiseEndDate(next));
+  };
+
+  const handleIssueNumber = () => {
+    const selected = activeNomenclature.find(
+      (item) => item.id === nomenclatureId
+    );
+    const target =
+      selected || pickNomenclatureForExpertise(activeNomenclature, type);
+
+    if (!target) {
+      setError('Нет активной позиции номенклатуры для выдачи номера');
+      return;
+    }
+
+    try {
+      const result = issueNomenclatureNumber(target.id);
+      setNomenclatureId(result.item.id);
+      setConclusionNumber(result.number);
+      setError('');
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Не удалось присвоить номер'
+      );
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,7 +117,7 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
       name,
       type,
       date,
-      term,
+      endDate,
       expertName,
       status,
       conclusionNumber,
@@ -219,22 +266,25 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
                 type="date"
                 required
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => handleDateChange(e.target.value)}
                 className={inputClass}
               />
             </div>
             <div>
-              <label className={labelClass} htmlFor="expertise-term">
-                Срок, лет *
+              <label className={labelClass} htmlFor="expertise-end-date">
+                Действует до *
               </label>
               <input
-                id="expertise-term"
-                type="number"
+                id="expertise-end-date"
+                type="date"
                 required
-                min={1}
-                max={5}
-                value={term}
-                onChange={(e) => setTerm(Number(e.target.value))}
+                value={endDate}
+                min={date || undefined}
+                max={maxEndDate || undefined}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  setEndDateTouched(true);
+                }}
                 className={inputClass}
               />
             </div>
@@ -280,20 +330,47 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
               >
                 Номер заключения (необязательно)
               </label>
-              <input
-                id="expertise-conclusion-number"
-                type="text"
-                value={conclusionNumber}
-                onChange={(e) => setConclusionNumber(e.target.value)}
-                placeholder="Заполните, если номер известен"
-                className={inputClass}
-              />
+              <div className="flex gap-1.5">
+                <input
+                  id="expertise-conclusion-number"
+                  type="text"
+                  value={conclusionNumber}
+                  onChange={(e) => setConclusionNumber(e.target.value)}
+                  placeholder="Введите или присвойте номер"
+                  className={`${inputClass} flex-1 min-w-0`}
+                />
+                <PearlButton
+                  variant="amber"
+                  size="sm"
+                  icon={<Sparkles className="w-3.5 h-3.5" />}
+                  onClick={handleIssueNumber}
+                  title="Присвоить номер по номенклатуре дел"
+                  disabled={activeNomenclature.length === 0}
+                >
+                  Номер
+                </PearlButton>
+              </div>
+              <select
+                id="expertise-nomenclature"
+                aria-label="Дело номенклатуры"
+                value={nomenclatureId}
+                onChange={(e) => setNomenclatureId(e.target.value)}
+                className="mt-1.5 w-full px-2 py-1 text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Дело номенклатуры: подобрать автоматически</option>
+                {activeNomenclature.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.index} — {item.title}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
           <p className="text-[11px] text-slate-400">
-            Регистрационные номер и дата не присваиваются автоматически. Укажите
-            их отдельно после внесения сведений в реестр.
+            Регистрационный номер РТН и дата регистрации не присваиваются
+            автоматически. Номер заключения можно взять из номенклатуры дел —
+            счётчик выбранной позиции увеличится.
           </p>
 
           <div className="flex justify-end gap-2 pt-2">

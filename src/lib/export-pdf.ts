@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { Organization, HazardObject, Expertise, DocumentItem, Task, User } from '../types';
 import { TASK_TYPE_LABELS, EXPERTISE_LIFECYCLE_LABELS } from './checklist-templates';
+import { getExpertiseTypeLabel } from './expertise-draft';
 
 /**
  * Creates and triggers a print/save document dialog with rich Russian Cyrillic typography,
@@ -146,7 +147,7 @@ export function exportOrganizationPassportPDF(
             <td>${idx + 1}</td>
             <td><strong>${e.conclusionNumber || 'б/н'}</strong></td>
             <td>${e.name}</td>
-            <td>${e.type}</td>
+            <td>${getExpertiseTypeLabel(e.type)}</td>
             <td><code>${e.regNumber || 'На оформлении'}</code></td>
             <td>до ${new Date(e.endDate).toLocaleDateString('ru-RU')}</td>
             <td>${e.expertName}</td>

@@ -2,6 +2,8 @@ import * as XLSX from 'xlsx';
 import { Organization, Task, Expertise, HazardObject, User, DocumentItem, OrgContact } from '../types';
 import { TASK_TYPE_LABELS } from './checklist-templates';
 import { exportOrganizations } from './export-organizations';
+import type { ExpertiseUnifiedRow } from './expertise-unified';
+import { formatZepbDate, isZepbUnlimitedDate } from './zepb-import';
 
 export function exportOrganizationsXLS(
   organizations: Organization[],
@@ -72,38 +74,50 @@ export function exportTasksXLS(tasks: Task[], organizations: Organization[], use
   XLSX.writeFile(workbook, fileName);
 }
 
-export function exportExpertisesXLS(expertises: Expertise[], organizations: Organization[], opos: HazardObject[]) {
-  const data = expertises.map((exp, index) => {
-    const org = organizations.find((o) => o.id === exp.organizationId);
-    const opo = opos.find((o) => o.id === exp.hazardObjectId);
+const EXPERTISE_SOURCE_LABEL: Record<ExpertiseUnifiedRow['source'], string> = {
+  own: 'Своя',
+  merged: 'Своя + импорт',
+  imported: 'Импорт',
+};
 
-    const statusMap: Record<string, string> = {
-      in_progress: 'В работе / На оформлении',
-      approved: 'Заключение оформлено',
-      registered: 'Внесено в реестр Ростехнадзора',
-      expired: 'Срок действия истек',
-      rejected: 'Отклонено / Замечания',
-    };
+const EXPERTISE_STATUS_LABEL: Record<string, string> = {
+  in_progress: 'В работе / На оформлении',
+  approved: 'Заключение оформлено',
+  registered: 'Внесено в реестр Ростехнадзора',
+  expired: 'Срок действия истек',
+  rejected: 'Отклонено / Замечания',
+};
 
-    return {
-      '№ п/п': index + 1,
-      'Статус': statusMap[exp.status] || exp.status,
-      'Регистрационный №': exp.regNumber || '—',
-      'Дата регистрации': exp.regDate ? new Date(exp.regDate).toLocaleDateString('ru-RU') : '—',
-      'Временный №': '—',
-      'Дата присвоения ВР №': '—',
-      '№ заключения от экспертной организации': exp.conclusionNumber || '—',
-      'Дата подписания ЗЭПБ': exp.date ? new Date(exp.date).toLocaleDateString('ru-RU') : '—',
-      'Срок дальнейшей безопасной эксплуатации': exp.endDate ? new Date(exp.endDate).toLocaleDateString('ru-RU') : '—',
-      'ИНН Экспертной организации': '—',
-      'Вывод заключения': exp.verdict || '—',
-      'Наименование заявителя': org?.name || exp.applicantName || '—',
-      'ИНН заявителя': org?.inn || exp.applicantInn || '—',
-      'Объект экспертизы': opo?.name || exp.objectCategory || exp.type,
-      'Наименование ЗЭПБ': exp.name,
-      'Наименование Экспертной организации': exp.expertName || '—',
-    };
-  });
+const exportDate = (value: string): string =>
+  value ? formatZepbDate(value) : '—';
+
+export function exportExpertisesXLS(rows: ExpertiseUnifiedRow[]) {
+  const data = rows.map((row, index) => ({
+    '№ п/п': index + 1,
+    'Источник': EXPERTISE_SOURCE_LABEL[row.source],
+    'Статус': row.expertise
+      ? EXPERTISE_STATUS_LABEL[row.expertise.status] || row.expertise.status
+      : row.status.label,
+    'Регистрационный №': row.fields.regNumber || '—',
+    'Дата регистрации': exportDate(row.fields.regDate),
+    'Временный №': row.fields.tempNumber || '—',
+    'Дата присвоения ВР №': exportDate(row.fields.tempNumberDate),
+    'Номер ЕРУЛ': row.fields.erulNumber || '—',
+    '№ заключения от экспертной организации': row.fields.conclusionNumber || '—',
+    'Дата подписания ЗЭПБ': exportDate(row.fields.signingDate),
+    'Срок дальнейшей безопасной эксплуатации': isZepbUnlimitedDate(row.fields.termUntil)
+      ? 'Бессрочно'
+      : exportDate(row.fields.termUntil),
+    'ИНН Экспертной организации': row.fields.expertOrgInn || '—',
+    'Вывод заключения': row.fields.conclusionVerdict || '—',
+    'Наименование заявителя': row.fields.applicantName || '—',
+    'ИНН заявителя': row.fields.applicantInn || '—',
+    'Объект экспертизы': row.fields.expertiseObject || '—',
+    'Наименование ЗЭПБ': row.fields.zepbName || '—',
+    'Наименование Экспертной организации': row.fields.expertOrgName || '—',
+    'Статус реестра': row.fields.registryStatus || '—',
+    'Дата исключения из реестра': exportDate(row.fields.exclusionDate),
+  }));
 
   const worksheet = XLSX.utils.json_to_sheet(data);
   const workbook = XLSX.utils.book_new();

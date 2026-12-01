@@ -1,6 +1,6 @@
 # 08. Риски, качество и тестирование
 
-**Версия:** 0.5
+**Версия:** 0.10
 **Статус:** Актуально для ветки `test`
 
 ## 1. Атрибуты качества
@@ -30,7 +30,7 @@
 
 | Уровень | Что проверяем | Инструменты | Статус |
 |---------|---------------|-------------|--------|
-| Unit | Доменные функции заявления, маппинг, валидация, связи ОПО, backup/restore, поля организаций, черновик экспертизы | Vitest (`bun run test`) | 36 тестов: 12 registry + 9 backup + 7 organization-fields + 8 expertise-draft |
+| Unit | Доменные функции заявления, маппинг, валидация, связи ОПО, backup/restore, поля организаций, черновик экспертизы, календарь, подзадачи, библиотека документов, шаблоны e-mail, разбор ЗЭПБ, bootstrap и миграции хранилища, объединённый список экспертиз, справочник типов объекта, подбор позиции номенклатуры, показатели реестра организаций | Vitest (`bun run test`) | 120 тестов: 12 registry + 9 backup + 7 organization-fields + 15 expertise-draft + 7 calendar-events + 4 task-subtasks + 5 document-library + 8 email-templates + 13 zepb-import + 7 storage + 14 expertise-unified + 6 expertise-type + 4 nomenclature-pick + 9 org-kpi |
 | UI / smoke | Открытие разделов, модалки, сохранение | Playwright, Chrome | Сценарии в `.crm-push/` |
 | Persistence | Сохранение после перезагрузки | Playwright + localStorage | Проверено |
 | DOCX | Реальный файл без плейсхолдеров | Playwright + zipfile/XML | Проверено |

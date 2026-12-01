@@ -43,7 +43,7 @@ export interface DocumentItem {
   updatedAt: string;
 }
 
-export type ExpertiseType = 'ЗС' | 'ТУ' | 'ПМЛА' | 'Декларация' | 'Здания' | 'Технические устройства' | 'Прочее';
+export type ExpertiseType = 'ТУ' | 'ЗС' | 'ТП' | 'ДК' | 'ДЛ';
 export type ExpertiseStatusVerdict = 'in_progress' | 'approved' | 'registered' | 'expired' | 'rejected';
 
 export interface Expertise {

@@ -4,6 +4,7 @@ import { exportOrganizationsXLS, exportTasksXLS } from "../../lib/export-xls";
 import { exportTasksCSV } from "../../lib/export-csv";
 import { exportTaskAnalyticsReportPDF } from "../../lib/export-pdf";
 import { getVisibleConfigItems } from "../../lib/ui-config";
+import { EXPERTISE_TYPE_OPTIONS, getExpertiseTypeLabel } from "../../lib/expertise-draft";
 import { TableColumnsConfigModal } from "../settings/TableColumnsConfigModal";
 import {
   AlertTriangle,
@@ -266,12 +267,13 @@ export const ReportsView: React.FC = () => {
 
   // Expertise type breakdown
   const expByType = useMemo(
-    () => [
-      { type: "ТУ", label: "Технические устройства (ТУ)", count: expertises.filter((e) => e.type === "ТУ").length, tone: "blue" as const },
-      { type: "ЗС", label: "Здания и сооружения (ЗС)", count: expertises.filter((e) => e.type === "ЗС").length, tone: "ink" as const },
-      { type: "ПМЛА", label: "Планы мероприятий (ПМЛА)", count: expertises.filter((e) => e.type === "ПМЛА").length, tone: "teal" as const },
-      { type: "Декларация", label: "Декларации ПБ", count: expertises.filter((e) => e.type === "Декларация").length, tone: "ochre" as const },
-    ],
+    () =>
+      EXPERTISE_TYPE_OPTIONS.map((option, index) => ({
+        type: option.value,
+        label: option.label,
+        count: expertises.filter((e) => e.type === option.value).length,
+        tone: (['blue', 'ink', 'teal', 'ochre', 'coral'] as const)[index % 5],
+      })),
     [expertises]
   );
 
@@ -288,7 +290,7 @@ export const ReportsView: React.FC = () => {
       return {
         id: e.id,
         kind: "exp" as const,
-        title: `${e.name} (${e.type})`,
+        title: `${e.name} (${getExpertiseTypeLabel(e.type)})`,
         organizationId: e.organizationId,
         regOrFile: e.regNumber || e.fileName || "На оформлении",
         endDate: e.endDate,
@@ -1567,10 +1569,11 @@ export const ReportsView: React.FC = () => {
                               onChange={(e) => setExpTypeFilter(e.target.value)}
                             >
                               <option value="all">Все типы</option>
-                              <option value="ТУ">ТУ</option>
-                              <option value="ЗС">ЗС</option>
-                              <option value="ПМЛА">ПМЛА</option>
-                              <option value="Декларация">Декларация</option>
+                              {EXPERTISE_TYPE_OPTIONS.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
                             </select>
                           </label>
                         </div>

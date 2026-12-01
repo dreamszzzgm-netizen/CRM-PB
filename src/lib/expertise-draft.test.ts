@@ -3,6 +3,8 @@ import type { ExpertiseDraft } from './expertise-draft';
 import {
   buildExpertisePayload,
   calculateExpertiseEndDate,
+  defaultExpertiseEndDate,
+  deriveTermYears,
   validateExpertiseDraft,
 } from './expertise-draft';
 import { getExpertises, saveExpertise } from './storage';
@@ -48,7 +50,7 @@ const validDraft: ExpertiseDraft = {
   name: '  ЭПБ парового котла ДКВР-10/13  ',
   type: 'ТУ',
   date: '2026-11-30',
-  term: 5,
+  endDate: '2031-11-30',
   expertName: '  Иванов И.И.  ',
   status: 'in_progress',
   hazardObjectId: 'opo-1',
@@ -69,6 +71,34 @@ describe('calculateExpertiseEndDate', () => {
   });
 });
 
+describe('defaultExpertiseEndDate', () => {
+  it('даёт дату через пять лет — подсказку для календаря', () => {
+    expect(defaultExpertiseEndDate('2026-11-30')).toBe('2031-11-30');
+    expect(defaultExpertiseEndDate('2024-02-29')).toBe('2029-02-28');
+  });
+
+  it('возвращает пустую строку для некорректной даты', () => {
+    expect(defaultExpertiseEndDate('')).toBe('');
+    expect(defaultExpertiseEndDate('30.11.2026')).toBe('');
+  });
+});
+
+describe('deriveTermYears', () => {
+  it('считает срок в годах по двум датам с округлением вверх', () => {
+    expect(deriveTermYears('2026-11-30', '2031-11-30')).toBe(5);
+    expect(deriveTermYears('2026-11-30', '2027-11-30')).toBe(1);
+    expect(deriveTermYears('2026-11-30', '2027-11-29')).toBe(1);
+    expect(deriveTermYears('2026-11-30', '2029-05-30')).toBe(3);
+  });
+
+  it('возвращает null, если окончание не позже заключения или даты некорректны', () => {
+    expect(deriveTermYears('2026-11-30', '2026-11-30')).toBeNull();
+    expect(deriveTermYears('2026-11-30', '2026-11-29')).toBeNull();
+    expect(deriveTermYears('2026-02-30', '2031-11-30')).toBeNull();
+    expect(deriveTermYears('2026-11-30', '')).toBeNull();
+  });
+});
+
 describe('validateExpertiseDraft', () => {
   it('принимает заполненный черновик', () => {
     expect(validateExpertiseDraft(validDraft)).toEqual({ ok: true, errors: [] });
@@ -81,11 +111,37 @@ describe('validateExpertiseDraft', () => {
       name: '   ',
       expertName: '',
       date: '2026-02-30',
-      term: 6,
+      endDate: '2026-02-30',
     });
 
     expect(result.ok).toBe(false);
     expect(result.errors).toHaveLength(5);
+  });
+
+  it('не принимает дату окончания раньше даты заключения', () => {
+    const result = validateExpertiseDraft({
+      ...validDraft,
+      date: '2026-11-30',
+      endDate: '2026-11-29',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.errors).toEqual([
+      'Дата окончания должна быть позже даты заключения',
+    ]);
+  });
+
+  it('не принимает срок больше пяти лет', () => {
+    const result = validateExpertiseDraft({
+      ...validDraft,
+      date: '2026-11-30',
+      endDate: '2032-01-01',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.errors).toEqual([
+      'Срок действия не может превышать 5 лет',
+    ]);
   });
 
   it('использует fallback-эксперта, если поле пусто', () => {
@@ -116,6 +172,17 @@ describe('buildExpertisePayload', () => {
     expect(payload?.conclusionNumber).toBeUndefined();
     expect(payload?.regNumber).toBeUndefined();
     expect(payload?.regDate).toBeUndefined();
+  });
+
+  it('берёт дату окончания из календаря и вычисляет срок в годах', () => {
+    const payload = buildExpertisePayload({
+      ...validDraft,
+      date: '2026-11-30',
+      endDate: '2029-05-30',
+    });
+
+    expect(payload?.endDate).toBe('2029-05-30');
+    expect(payload?.term).toBe(3);
   });
 
   it('возвращает null для невалидного черновика', () => {
