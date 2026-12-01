@@ -46,6 +46,7 @@ interface ExpertiseEmailModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialExpertise?: Expertise | null;
+  initialOrganizationId?: string | null;
 }
 
 interface RecipientOption {
@@ -74,6 +75,7 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
   isOpen,
   onClose,
   initialExpertise,
+  initialOrganizationId,
 }) => {
   const {
     expertises,
@@ -113,9 +115,13 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
     () =>
       selectedExpertise
         ? organizations.find((o) => o.id === selectedExpertise.organizationId)
+        : initialOrganizationId
+        ? organizations.find((o) => o.id === initialOrganizationId)
         : undefined,
-    [organizations, selectedExpertise]
+    [organizations, selectedExpertise, initialOrganizationId]
   );
+
+  const hasComposeTarget = Boolean(selectedExpertise || selectedOrg);
 
   const selectedOpo = useMemo(
     () =>
@@ -237,7 +243,13 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
   // Initialize state when modal opens
   useEffect(() => {
     if (!isOpen) return;
-    const expId = initialExpertise?.id || expertises[0]?.id || '';
+    const orgExp = initialOrganizationId
+      ? expertises.find((e) => e.organizationId === initialOrganizationId)
+      : undefined;
+    const expId =
+      initialExpertise?.id ||
+      orgExp?.id ||
+      (initialOrganizationId ? '' : expertises[0]?.id || '');
     setSelectedExpId(expId);
 
     const firstTemplate = emailTemplates[0] || null;
@@ -248,7 +260,7 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
     setIsLibraryPickerOpen(false);
     setCustomValues({});
     setCopied(false);
-  }, [isOpen, initialExpertise, expertises, emailTemplates, documentLibrary]);
+  }, [isOpen, initialExpertise, initialOrganizationId, expertises, emailTemplates, documentLibrary]);
 
   // Reset custom overrides when switching template or expertise
   useEffect(() => {
@@ -411,7 +423,7 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
   };
 
   const handleDownloadEmlDraft = () => {
-    if (!selectedExpertise || !selectedTemplate) return;
+    if (!hasComposeTarget || !selectedTemplate) return;
     const eml = buildEmlDraft({
       to: recipientEmail,
       from: currentUser.email,
@@ -422,8 +434,9 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
     const blob = new Blob([eml], { type: 'message/rfc822;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const baseName = (
-      selectedExpertise.conclusionNumber ||
-      selectedExpertise.name ||
+      selectedExpertise?.conclusionNumber ||
+      selectedExpertise?.name ||
+      selectedOrg?.name ||
       'Черновик_письма'
     )
       .replace(/[\\/:*?"<>|]+/g, '_')
@@ -440,9 +453,12 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
     logEmailCompose({
       templateName: selectedTemplate.name,
       recipientEmail: recipientEmail.trim() || undefined,
-      expertiseId: selectedExpertise.id,
+      expertiseId: selectedExpertise?.id || selectedOrg?.id || '',
       expertiseLabel:
-        selectedExpertise.conclusionNumber || selectedExpertise.name,
+        selectedExpertise?.conclusionNumber ||
+        selectedExpertise?.name ||
+        selectedOrg?.name ||
+        'Организация',
       deliveryMethod: 'eml',
       attachmentsCount: draftAttachments.length,
     });
@@ -463,13 +479,16 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
     try {
       await navigator.clipboard.writeText(content);
       setCopied(true);
-      if (selectedExpertise && selectedTemplate) {
+      if (hasComposeTarget && selectedTemplate) {
         logEmailCompose({
           templateName: selectedTemplate.name,
           recipientEmail: recipientEmail.trim() || undefined,
-          expertiseId: selectedExpertise.id,
+          expertiseId: selectedExpertise?.id || selectedOrg?.id || '',
           expertiseLabel:
-            selectedExpertise.conclusionNumber || selectedExpertise.name,
+            selectedExpertise?.conclusionNumber ||
+            selectedExpertise?.name ||
+            selectedOrg?.name ||
+            'Организация',
           deliveryMethod: 'clipboard',
           attachmentsCount: draftAttachments.length,
         });
@@ -489,13 +508,16 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
   };
 
   const handleOpenMailto = () => {
-    if (!selectedExpertise || !selectedTemplate) return;
+    if (!hasComposeTarget || !selectedTemplate) return;
     logEmailCompose({
       templateName: selectedTemplate.name,
       recipientEmail: recipientEmail.trim() || undefined,
-      expertiseId: selectedExpertise.id,
+      expertiseId: selectedExpertise?.id || selectedOrg?.id || '',
       expertiseLabel:
-        selectedExpertise.conclusionNumber || selectedExpertise.name,
+        selectedExpertise?.conclusionNumber ||
+        selectedExpertise?.name ||
+        selectedOrg?.name ||
+        'Организация',
       deliveryMethod: 'mailto',
       attachmentsCount: draftAttachments.length,
     });
@@ -557,9 +579,9 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4">
-          {expertises.length === 0 ? (
+          {!hasComposeTarget && expertises.length === 0 ? (
             <div className="p-6 text-center text-sm text-[#345064] dark:text-slate-400">
-              В CRM пока нет экспертиз для формирования письма.
+              В CRM пока нет экспертиз или выбранной организации для формирования письма.
             </div>
           ) : (
             <>
@@ -576,7 +598,7 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#345064] dark:text-slate-300 mb-1">
-                    Экспертиза ПБ
+                    {initialOrganizationId ? 'Основание / Экспертиза ПБ' : 'Экспертиза ПБ'}
                   </label>
                   <select
                     value={selectedExpId}
@@ -584,7 +606,15 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
                     disabled={Boolean(initialExpertise)}
                     className="w-full h-9 px-2.5 bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 rounded-md text-xs text-[#15324B] dark:text-slate-100 focus:outline-none focus:border-[#0358A1] disabled:opacity-75"
                   >
-                    {expertises.map((exp) => {
+                    {initialOrganizationId && (
+                      <option value="">
+                        Общее письмо организации ({selectedOrg?.name || 'клиент'})
+                      </option>
+                    )}
+                    {(initialOrganizationId
+                      ? expertises.filter((exp) => exp.organizationId === initialOrganizationId)
+                      : expertises
+                    ).map((exp) => {
                       const org = organizations.find(
                         (o) => o.id === exp.organizationId
                       );
@@ -1031,7 +1061,7 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
             <PearlButton
               variant="secondary"
               size="sm"
-              disabled={!selectedExpertise}
+              disabled={!hasComposeTarget}
               onClick={handleCopyFullEmail}
               icon={
                 copied ? (
@@ -1044,7 +1074,7 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
               {copied ? 'Скопировано' : 'Копировать письмо'}
             </PearlButton>
 
-            {!isReadOnly && selectedExpertise && (
+            {!isReadOnly && hasComposeTarget && (
               <>
                 <PearlButton
                   variant={draftAttachments.length > 0 ? 'primary' : 'secondary'}

@@ -1,12 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { useApp } from '../../context/AppContext';
-import { HazardObject, DocumentItem, Expertise, HazardClass, ExpertiseType, ExpertiseParticipant, LEGAL_FORM_OPTIONS, OrgContact, OrgContactType, ORG_CONTACT_TYPE_LABELS, ORG_TYPE_LABELS, getOrgType } from '../../types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useApp, OrgDetailSubTab } from '../../context/AppContext';
+import { HazardObject, DocumentItem, Expertise, HazardClass, LEGAL_FORM_OPTIONS, OrgContact, OrgContactType, ORG_CONTACT_TYPE_LABELS, ORG_TYPE_LABELS, getOrgType } from '../../types';
 import { exportOrganizationPassportPDF } from '../../lib/export-pdf';
 import { isShortNameApplicable, normalizeOrganizationShortName } from '../../lib/organization-fields';
-import { EXPERTISE_TYPE_OPTIONS } from '../../lib/expertise-draft';
+import { buildOrgCalendarEntries, buildOrgContracts, buildOrgHistoryTimeline } from '../../lib/org-hub';
 import { SmartImportModal } from '../expertises/SmartImportModal';
-import { ZepbRegistrySection } from '../expertises/ZepbRegistrySection';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
+import { OrgContactsTab, OrgCalendarTab, OrgContractsTab, OrgHistoryTab } from './OrgLinkedSectionsTabs';
+import { OrgExpertisesTab } from './OrgExpertisesTab';
 import { PearlButton } from '../ui/pearl-button';
 import {
   Building2,
@@ -40,7 +41,6 @@ import {
   ArchiveRestore,
   Landmark,
   User,
-  Sparkles,
 } from 'lucide-react';
 
 // Локализация статусов задач для вкладки «Задачи» (те же метки, что в канбане/поиске)
@@ -67,10 +67,6 @@ const DOC_TYPE_SUGGESTIONS = [
 const ALLOWED_DOC_EXTENSIONS = ['png', 'pdf', 'doc', 'docx', 'xls', 'xlsx'];
 const ACCEPT_DOC_FILES =
   '.png,.pdf,.doc,.docx,.xls,.xlsx,image/png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
-const ALLOWED_EXP_EXTENSIONS = ['png', 'pdf', 'doc', 'docx'];
-const ACCEPT_EXP_FILES =
-  '.png,.pdf,.doc,.docx,image/png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 function getFileFormatMeta(fileName: string): { label: string; badgeClass: string } {
   const ext = fileName.split('.').pop()?.toLowerCase() || '';
@@ -116,15 +112,17 @@ interface OrganizationDetailModalProps {
   onClose: () => void;
   orgId: string | null;
   onEditOrg: () => void;
+  onComposeEmail?: (orgId: string) => void;
 }
 
-type DetailTab = 'overview' | 'opos' | 'expertises' | 'documents' | 'tasks';
+type DetailTab = OrgDetailSubTab;
 
 export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = ({
   isOpen,
   onClose,
   orgId,
   onEditOrg,
+  onComposeEmail,
 }) => {
   const {
     organizations,
@@ -133,7 +131,11 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
     expertises,
     zepbRegistry,
     tasks,
+    auditLogs,
+    calendarEvents,
+    createOrUpdateCalendarEvent,
     currentUser,
+    users,
     createOrUpdateOrg,
     orgContacts,
     createOrUpdateOrgContact,
@@ -189,30 +191,8 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
   const [docOpoId, setDocOpoId] = useState('');
   const [expandedDocTypes, setExpandedDocTypes] = useState<Record<string, boolean>>({});
 
-  // New Expertise form state
-  const [isAddingExp, setIsAddingExp] = useState(false);
-  const [expName, setExpName] = useState('');
-  const [expType, setExpType] = useState<ExpertiseType>('ТУ');
-  const [expConclusionNumber, setExpConclusionNumber] = useState('');
-  const [expDate, setExpDate] = useState(new Date().toISOString().split('T')[0]);
-  const [expTerm, setExpTerm] = useState(5);
-  const [expExpertName, setExpExpertName] = useState(currentUser.fullName);
-  const [expOpoId, setExpOpoId] = useState('');
-  const [expVerdict, setExpVerdict] = useState('Соответствует требованиям промышленной безопасности');
-  const [expStatus, setExpStatus] = useState<'in_progress' | 'approved' | 'registered'>('approved');
-  const [expRegNumber, setExpRegNumber] = useState('');
-  const [expFileName, setExpFileName] = useState('');
-  const [expFileSize, setExpFileSize] = useState<number | undefined>(undefined);
-  const [expFileType, setExpFileType] = useState<string | undefined>(undefined);
-  const [expFileDataUrl, setExpFileDataUrl] = useState<string | undefined>(undefined);
-  const [expUploadError, setExpUploadError] = useState('');
-  const [isDraggingExp, setIsDraggingExp] = useState(false);
+  // Expertise modals state
   const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
-  const [expNomenclatureId, setExpNomenclatureId] = useState('');
-  const [expNomenclatureIndex, setExpNomenclatureIndex] = useState('');
-  const [expParticipants, setExpParticipants] = useState<ExpertiseParticipant[]>([]);
-  const [newParticipantName, setNewParticipantName] = useState('');
-  const [newParticipantRole, setNewParticipantRole] = useState('Эксперт по ПБ');
   const [docxExpertise, setDocxExpertise] = useState<Expertise | null>(null);
 
   // Контактные лица: встроенная форма добавления/редактирования
@@ -225,28 +205,85 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
   const [contactType, setContactType] = useState<OrgContactType>('other');
   const [contactPrimary, setContactPrimary] = useState(false);
 
-  if (!isOpen || !orgId) return null;
-
   const org = organizations.find((o) => o.id === orgId);
-  if (!org) return null;
 
-  const orgOpos = hazardObjects.filter((o) => o.organizationId === orgId);
-  const orgDocs = documents.filter((d) => d.organizationId === orgId);
-  const orgExps = expertises.filter((e) => e.organizationId === orgId);
+  const orgOpos = useMemo(
+    () => (orgId ? hazardObjects.filter((o) => o.organizationId === orgId) : []),
+    [hazardObjects, orgId]
+  );
+  const orgDocs = useMemo(
+    () => (orgId ? documents.filter((d) => d.organizationId === orgId) : []),
+    [documents, orgId]
+  );
+  const orgExps = useMemo(
+    () => (orgId ? expertises.filter((e) => e.organizationId === orgId) : []),
+    [expertises, orgId]
+  );
+  const orgTasks = useMemo(
+    () => (orgId ? tasks.filter((t) => t.organizationId === orgId) : []),
+    [tasks, orgId]
+  );
+  const orgContactsList = useMemo(
+    () =>
+      orgId
+        ? orgContacts.filter((c) => c.organizationId === orgId && !c.deletedAt)
+        : [],
+    [orgContacts, orgId]
+  );
+
+  const orgCalendarEntries = useMemo(
+    () =>
+      orgId
+        ? buildOrgCalendarEntries({
+            orgId,
+            calendarEvents,
+            tasks,
+            documents,
+            expertises,
+          })
+        : [],
+    [orgId, calendarEvents, tasks, documents, expertises]
+  );
+
+  const orgContractsList = useMemo(
+    () =>
+      orgId
+        ? buildOrgContracts({ orgId, tasks, documents })
+        : [],
+    [orgId, tasks, documents]
+  );
+
+  const orgHistoryList = useMemo(
+    () =>
+      org
+        ? buildOrgHistoryTimeline({
+            org,
+            auditLogs,
+            hazardObjects,
+            expertises,
+            documents,
+            tasks,
+            orgContacts,
+            calendarEvents,
+          })
+        : [],
+    [org, auditLogs, hazardObjects, expertises, documents, tasks, orgContacts, calendarEvents]
+  );
+
+  if (!isOpen || !orgId || !org) return null;
+
   const orgExpIds = new Set(orgExps.map((e) => e.id));
   const orgZepbRecords = zepbRegistry.filter(
     (z) =>
       (z.linkedExpertiseId && orgExpIds.has(z.linkedExpertiseId)) ||
       (org.inn && (z.applicantInnOrg === org.inn || z.applicantInnIp === org.inn))
   );
-  const orgTasks = tasks.filter((t) => t.organizationId === orgId);
 
   const isReadOnly = currentUser.role === 'viewer';
   const orgType = getOrgType(org);
   const parentOrg = org.parentOrganizationId
     ? organizations.find((o) => o.id === org.parentOrganizationId)
     : undefined;
-  const orgContactsList = orgContacts.filter((c) => c.organizationId === orgId);
   const canEditContacts = !isReadOnly && !org.archived;
 
   // Контактные лица: сброс и сохранение встроенной формы
@@ -369,131 +406,16 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
     resetDocFormFields();
   };
 
-  const resetExpFileFields = () => {
-    setExpFileName('');
-    setExpFileSize(undefined);
-    setExpFileType(undefined);
-    setExpFileDataUrl(undefined);
-    setExpUploadError('');
-    setIsDraggingExp(false);
-  };
-
-  const handleExpFileSelect = (file: File) => {
-    const ext = file.name.split('.').pop()?.toLowerCase() || '';
-    if (!ALLOWED_EXP_EXTENSIONS.includes(ext)) {
-      setExpUploadError('Неподдерживаемый формат файла. Допустимы: PNG, PDF, DOC, DOCX.');
-      return;
-    }
-
-    setExpUploadError('');
-    setExpFileName(file.name);
-    setExpFileSize(file.size);
-    setExpFileType(file.type || '');
-
-    if (!expName.trim()) {
-      const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ');
-      setExpName(baseName);
-    }
-
-    if (file.size <= 3 * 1024 * 1024) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setExpFileDataUrl(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
-    } else {
-      setExpFileDataUrl(undefined);
-    }
-  };
-
-  const handleAttachFileToExistingExp = (exp: Expertise, file: File) => {
-    const ext = file.name.split('.').pop()?.toLowerCase() || '';
-    if (!ALLOWED_EXP_EXTENSIONS.includes(ext)) {
-      setExpUploadError('Неподдерживаемый формат файла. Допустимы: PNG, PDF, DOC, DOCX.');
-      return;
-    }
-    setExpUploadError('');
-
-    if (file.size <= 3 * 1024 * 1024) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        createOrUpdateExp({
-          id: exp.id,
-          organizationId: exp.organizationId,
-          name: exp.name,
-          fileName: file.name,
-          fileSize: file.size,
-          fileType: file.type || '',
-          fileDataUrl: typeof reader.result === 'string' ? reader.result : undefined,
-        });
-      };
-      reader.readAsDataURL(file);
-    } else {
-      createOrUpdateExp({
-        id: exp.id,
-        organizationId: exp.organizationId,
-        name: exp.name,
-        fileName: file.name,
-        fileSize: file.size,
-        fileType: file.type || '',
-        fileDataUrl: undefined,
-      });
-    }
-  };
-
-  const handleSaveExp = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!expName.trim()) return;
-    const endDate = new Date(new Date(expDate).getTime() + expTerm * 365 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .split('T')[0];
-
-    createOrUpdateExp({
-      organizationId: orgId,
-      hazardObjectId: expOpoId || undefined,
-      name: expName.trim(),
-      type: expType,
-      conclusionNumber: expConclusionNumber.trim() || undefined,
-      date: expDate,
-      term: Number(expTerm),
-      endDate,
-      expertName: expExpertName.trim() || currentUser.fullName,
-      verdict: expVerdict.trim(),
-      status: expStatus,
-      regNumber: expRegNumber.trim() || undefined,
-      regDate: expStatus === 'registered' ? expDate : undefined,
-      fileName: expFileName.trim() || undefined,
-      fileSize: expFileSize,
-      fileType: expFileType,
-      fileDataUrl: expFileDataUrl,
-      nomenclatureId: expNomenclatureId || undefined,
-      nomenclatureIndex: expNomenclatureIndex || undefined,
-      participants: expParticipants.length > 0 ? expParticipants : undefined,
-    });
-
-    setIsAddingExp(false);
-    setExpName('');
-    setExpConclusionNumber('');
-    setExpRegNumber('');
-    setExpOpoId('');
-    setExpNomenclatureId('');
-    setExpNomenclatureIndex('');
-    setExpParticipants([]);
-    resetExpFileFields();
-  };
-
   const handleExportPassport = () => {
     exportOrganizationPassportPDF(org, orgOpos, orgExps, orgDocs);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-5xl w-full h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-6xl w-full h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
         
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-start justify-between">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="p-2.5 rounded-xl bg-blue-100 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 shrink-0">
               <Building2 className="w-6 h-6" />
@@ -518,17 +440,30 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-3 flex-wrap">
                 <span>В системе с: {new Date(org.addedDate).toLocaleDateString('ru-RU')}</span>
                 <span>•</span>
                 <span>ОПО: {orgOpos.length} ед.</span>
                 <span>•</span>
                 <span>Экспертиз: {orgExps.length}</span>
+                <span>•</span>
+                <span>Задач: {orgTasks.length}</span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+            {onComposeEmail && (
+              <PearlButton
+                variant="secondary"
+                size="xs"
+                onClick={() => onComposeEmail(org.id)}
+                icon={<Mail className="w-3.5 h-3.5 text-[#0358A1]" />}
+                title="Написать письмо организации"
+              >
+                Написать письмо
+              </PearlButton>
+            )}
             <PearlButton
               variant="secondary"
               size="xs"
@@ -582,70 +517,47 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
           </div>
         )}
 
-        {/* Sub-tab Navigation */}
-        <div className="flex items-center gap-2 px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <button
-            onClick={() => setActiveSubTab('overview')}
-            className={`py-3 px-3 border-b-2 text-sm font-semibold transition-colors ${
-              activeSubTab === 'overview'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            Общие сведения
-          </button>
-          <button
-            onClick={() => setActiveSubTab('opos')}
-            className={`py-3 px-3 border-b-2 text-sm font-semibold transition-colors flex items-center gap-1.5 ${
-              activeSubTab === 'opos'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            <span>ОПО</span>
-            <span className="text-xs px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800 rounded-full font-bold">
-              {orgOpos.length}
-            </span>
-          </button>
-          <button
-            onClick={() => setActiveSubTab('expertises')}
-            className={`py-3 px-3 border-b-2 text-sm font-semibold transition-colors flex items-center gap-1.5 ${
-              activeSubTab === 'expertises'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            <span>Экспертизы (ЭПБ)</span>
-            <span className="text-xs px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800 rounded-full font-bold">
-              {orgExps.length}
-            </span>
-          </button>
-          <button
-            onClick={() => setActiveSubTab('documents')}
-            className={`py-3 px-3 border-b-2 text-sm font-semibold transition-colors flex items-center gap-1.5 ${
-              activeSubTab === 'documents'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            <span>Документы</span>
-            <span className="text-xs px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800 rounded-full font-bold">
-              {orgDocs.length}
-            </span>
-          </button>
-          <button
-            onClick={() => setActiveSubTab('tasks')}
-            className={`py-3 px-3 border-b-2 text-sm font-semibold transition-colors flex items-center gap-1.5 ${
-              activeSubTab === 'tasks'
-                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            <span>Задачи</span>
-            <span className="text-xs px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800 rounded-full font-bold">
-              {orgTasks.length}
-            </span>
-          </button>
+        {/* Sub-tab Navigation — 9 Linked Sections */}
+        <div className="flex items-center gap-1 px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto shrink-0">
+          {(
+            [
+              { id: 'overview', label: 'Основная карточка' },
+              { id: 'opos', label: 'Объекты ОПО', count: orgOpos.length },
+              { id: 'expertises', label: 'Экспертизы ПБ', count: orgExps.length },
+              { id: 'tasks', label: 'Задачи', count: orgTasks.length },
+              { id: 'documents', label: 'Документы', count: orgDocs.length },
+              { id: 'calendar', label: 'Календарь', count: orgCalendarEntries.length },
+              { id: 'contacts', label: 'Контакты', count: orgContactsList.length },
+              { id: 'contracts', label: 'Договоры', count: orgContractsList.length },
+              { id: 'history', label: 'История работы', count: orgHistoryList.length },
+            ] as { id: DetailTab; label: string; count?: number }[]
+          ).map((tab, index) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveSubTab(tab.id)}
+              className={`py-2.5 px-3 border-b-2 text-[13px] font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                activeSubTab === tab.id
+                  ? 'border-[#0358A1] text-[#0358A1] dark:text-sky-400'
+                  : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <span
+                className={
+                  index === 0
+                    ? "font-bold font-['Times_New_Roman'] text-[#000000]"
+                    : undefined
+                }
+              >
+                {tab.label}
+              </span>
+              {typeof tab.count === 'number' && (
+                <span className="text-[11px] px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800 rounded-full font-bold tabular-nums">
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
 
         {/* Tab Content Body */}
@@ -1094,46 +1006,75 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                   </div>
                 )}
               </div>
-              {/* Status Summary & OPO Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+              {/* Status Summary & Hub Navigation Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('opos')}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#0358A1]/50 rounded-xl p-3.5 text-left transition-colors cursor-pointer"
+                >
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-500 font-semibold">Объекты ОПО</span>
-                    <ShieldCheck className="w-4 h-4 text-blue-500" />
+                    <ShieldCheck className="w-4 h-4 text-[#0358A1]" />
                   </div>
-                  <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-2">
+                  <div className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1.5 tabular-nums">
                     {orgOpos.length}
                   </div>
-                  <div className="text-xs text-slate-400 mt-1">
-                    {orgOpos.map((o) => `${o.hazardClass} кл.`).join(', ') || 'Нет зарегистрированных'}
+                  <div className="text-[11.5px] text-slate-400 mt-0.5 truncate">
+                    {orgOpos.map((o) => `${o.hazardClass} кл.`).join(', ') || 'Перейти к ОПО'}
                   </div>
-                </div>
+                </button>
 
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('expertises')}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#0358A1]/50 rounded-xl p-3.5 text-left transition-colors cursor-pointer"
+                >
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-500 font-semibold">Экспертизы ПБ</span>
                     <Award className="w-4 h-4 text-emerald-500" />
                   </div>
-                  <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-2">
+                  <div className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1.5 tabular-nums">
                     {orgExps.length}
                   </div>
-                  <div className="text-xs text-slate-400 mt-1">
+                  <div className="text-[11.5px] text-slate-400 mt-0.5">
                     В реестре РТН: {orgExps.filter((e) => e.status === 'registered').length}
                   </div>
-                </div>
+                </button>
 
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4">
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('tasks')}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#0358A1]/50 rounded-xl p-3.5 text-left transition-colors cursor-pointer"
+                >
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-500 font-semibold">Задачи в работе</span>
                     <CheckSquare className="w-4 h-4 text-amber-500" />
                   </div>
-                  <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-2">
+                  <div className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1.5 tabular-nums">
                     {orgTasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length}
                   </div>
-                  <div className="text-xs text-slate-400 mt-1">
-                    Всего задач по клиенту: {orgTasks.length}
+                  <div className="text-[11.5px] text-slate-400 mt-0.5">
+                    Всего задач: {orgTasks.length}
                   </div>
-                </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('contracts')}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#0358A1]/50 rounded-xl p-3.5 text-left transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-slate-500 font-semibold">Договоры / Сроки</span>
+                    <Calendar className="w-4 h-4 text-[#0358A1]" />
+                  </div>
+                  <div className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-1.5 tabular-nums">
+                    {orgContractsList.length}
+                  </div>
+                  <div className="text-[11.5px] text-slate-400 mt-0.5">
+                    Событий календаря: {orgCalendarEntries.length}
+                  </div>
+                </button>
               </div>
 
               {/* Quick Actions Bar */}
@@ -1356,558 +1297,23 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
 
           {/* TAB 3: EXPERTISES (ЭПБ) */}
           {activeSubTab === 'expertises' && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
-                    Экспертизы промышленной безопасности (ЭПБ)
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Заключения ЭПБ технических устройств (ТУ) и зданий/сооружений (ЗС)
-                  </p>
-                </div>
-                {!isReadOnly && !isAddingExp && (
-                  <PearlButton
-                    variant="primary"
-                    size="xs"
-                    onClick={() => {
-                      setIsAddingExp(true);
-                      setExpName('');
-                      setExpConclusionNumber('');
-                      setExpRegNumber('');
-                      resetExpFileFields();
-                    }}
-                    icon={<Plus className="w-3.5 h-3.5" />}
-                  >
-                    Добавить / Импорт ЭПБ
-                  </PearlButton>
-                )}
-              </div>
-
-              {expUploadError && !isAddingExp && (
-                <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{expUploadError}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setExpUploadError('')}
-                    className="pearl-btn pearl-btn-secondary h-6 w-6 p-0 rounded-md"
-                    aria-label="Скрыть ошибку"
-                  >
-                    <X className="w-3.5 h-3.5 relative z-10" />
-                  </button>
-                </div>
-              )}
-
-              {/* Add Expertise Form */}
-              {isAddingExp && (
-                <form
-                  onSubmit={handleSaveExp}
-                  className="p-4 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 rounded-2xl space-y-3 shadow-md animate-in fade-in"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">
-                      Новое заключение экспертизы ПБ
-                    </div>
-                    <div className="flex items-center gap-1 flex-wrap">
-                      {['PNG', 'PDF', 'DOC / DOCX'].map((fmt) => (
-                        <span
-                          key={fmt}
-                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-                        >
-                          {fmt}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Expertise File Import Dropzone */}
-                  <div
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDraggingExp(true);
-                    }}
-                    onDragLeave={() => setIsDraggingExp(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setIsDraggingExp(false);
-                      const file = e.dataTransfer.files?.[0];
-                      if (file) handleExpFileSelect(file);
-                    }}
-                    className={`border-2 border-dashed rounded-xl p-3.5 text-center transition-colors ${
-                      isDraggingExp
-                        ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30'
-                        : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/30 hover:border-blue-400'
-                    }`}
-                  >
-                    <label className="cursor-pointer flex flex-col items-center gap-1">
-                      <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                        <Upload className="w-4 h-4" />
-                      </div>
-                      <div className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        Импорт файла заключения ЭПБ — перетащите сюда или{' '}
-                        <span className="text-blue-600 dark:text-blue-400 underline">
-                          выберите на компьютере
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        Допустимые форматы: PNG, PDF, DOC, DOCX
-                      </div>
-                      <input
-                        type="file"
-                        accept={ACCEPT_EXP_FILES}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) handleExpFileSelect(file);
-                          e.target.value = '';
-                        }}
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-
-                  {expUploadError && (
-                    <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{expUploadError}</span>
-                    </div>
-                  )}
-
-                  {expFileName && (
-                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                            getFileFormatMeta(expFileName).badgeClass
-                          }`}
-                        >
-                          {getFileFormatMeta(expFileName).label}
-                        </span>
-                        <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                          {expFileName}
-                        </span>
-                        {expFileSize ? (
-                          <span className="text-[11px] text-slate-400 shrink-0">
-                            ({formatFileSize(expFileSize)})
-                          </span>
-                        ) : null}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={resetExpFileFields}
-                        className="pearl-btn pearl-btn-secondary h-6 w-6 p-0 rounded-md hover:text-rose-600"
-                        title="Убрать файл"
-                      >
-                        <X className="w-3.5 h-3.5 relative z-10" />
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
-                        Наименование экспертизы *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={expName}
-                        onChange={(e) => setExpName(e.target.value)}
-                        placeholder="ЭПБ парового котла ДКВР-10/13 ст. №2"
-                        className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
-                        Тип объекта
-                      </label>
-                      <select
-                        value={expType}
-                        onChange={(e) => setExpType(e.target.value as ExpertiseType)}
-                        className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      >
-                        {EXPERTISE_TYPE_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
-                        ОПО объекта
-                      </label>
-                      <select
-                        value={expOpoId}
-                        onChange={(e) => setExpOpoId(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      >
-                        <option value="">Не привязан к ОПО</option>
-                        {orgOpos.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.name} ({o.regNumber || 'б/н'})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
-                        Дело номенклатуры
-                      </label>
-                      <select
-                        value={expNomenclatureId}
-                        onChange={(e) => {
-                          const id = e.target.value;
-                          setExpNomenclatureId(id);
-                          const found = nomenclatureItems.find((n) => n.id === id);
-                          setExpNomenclatureIndex(found?.index || '');
-                        }}
-                        className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      >
-                        <option value="">Выберите позицию номенклатуры...</option>
-                        {nomenclatureItems
-                          .filter((n) => n.status === 'active')
-                          .map((n) => (
-                            <option key={n.id} value={n.id}>
-                              {n.index} — {n.title}
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
-                        Номер заключения (внутренний)
-                      </label>
-                      <div className="flex gap-1.5">
-                        <input
-                          type="text"
-                          value={expConclusionNumber}
-                          onChange={(e) => setExpConclusionNumber(e.target.value)}
-                          placeholder="ЭПБ-03-01-012/2026"
-                          className="flex-1 min-w-0 px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                        />
-                        <PearlButton
-                          type="button"
-                          variant="amber"
-                          size="xs"
-                          icon={<Sparkles className="w-3.5 h-3.5" />}
-                          onClick={() => {
-                            const targetId =
-                              expNomenclatureId ||
-                              nomenclatureItems.find((n) => n.status === 'active' && n.taskType === 'expertiza_pb')?.id;
-                            if (!targetId) {
-                              addToast({ type: 'warning', title: 'Выберите позицию номенклатуры' });
-                              return;
-                            }
-                            try {
-                              const res = issueNomenclatureNumber(targetId);
-                              setExpNomenclatureId(res.item.id);
-                              setExpNomenclatureIndex(res.item.index);
-                              setExpConclusionNumber(res.number);
-                            } catch (err: any) {
-                              addToast({ type: 'error', title: 'Ошибка нумерации', message: err.message });
-                            }
-                          }}
-                          title="Присвоить номер по номенклатуре"
-                        >
-                          Номер
-                        </PearlButton>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
-                        Дата заключения
-                      </label>
-                      <input
-                        type="date"
-                        value={expDate}
-                        onChange={(e) => setExpDate(e.target.value)}
-                        className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
-                        Срок действия (лет)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={10}
-                        value={expTerm}
-                        onChange={(e) => setExpTerm(Number(e.target.value))}
-                        className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Участники экспертизы */}
-                  <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
-                    <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase">
-                      Участники экспертизы ({expParticipants.length})
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                      <input
-                        type="text"
-                        value={newParticipantName}
-                        onChange={(e) => setNewParticipantName(e.target.value)}
-                        placeholder="ФИО участника..."
-                        className="sm:col-span-5 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                      />
-                      <input
-                        type="text"
-                        value={newParticipantRole}
-                        onChange={(e) => setNewParticipantRole(e.target.value)}
-                        placeholder="Роль (напр. Эксперт 1 категории)"
-                        className="sm:col-span-5 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
-                      />
-                      <PearlButton
-                        type="button"
-                        variant="secondary"
-                        size="xs"
-                        className="sm:col-span-2 justify-center"
-                        icon={<Plus className="w-3.5 h-3.5" />}
-                        onClick={() => {
-                          if (!newParticipantName.trim()) return;
-                          setExpParticipants((prev) => [
-                            ...prev,
-                            {
-                              id: `part-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-                              fullName: newParticipantName.trim(),
-                              role: newParticipantRole.trim() || 'Участник',
-                            },
-                          ]);
-                          setNewParticipantName('');
-                        }}
-                      >
-                        Добавить
-                      </PearlButton>
-                    </div>
-                    {expParticipants.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {expParticipants.map((p) => (
-                          <span
-                            key={p.id}
-                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px]"
-                          >
-                            <span className="font-semibold text-slate-800 dark:text-slate-100">{p.fullName}</span>
-                            <span className="text-slate-400">({p.role})</span>
-                            <button
-                              type="button"
-                              onClick={() => setExpParticipants((prev) => prev.filter((x) => x.id !== p.id))}
-                              className="text-slate-400 hover:text-rose-500"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
-                        Статус регистрации в РТН
-                      </label>
-                      <select
-                        value={expStatus}
-                        onChange={(e) => setExpStatus(e.target.value as any)}
-                        className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      >
-                        <option value="in_progress">На оформлении</option>
-                        <option value="approved">Заключение оформлено</option>
-                        <option value="registered">Внесено в реестр Ростехнадзора</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
-                        Рег. номер Ростехнадзора
-                      </label>
-                      <input
-                        type="text"
-                        value={expRegNumber}
-                        onChange={(e) => setExpRegNumber(e.target.value)}
-                        placeholder="77-ТУ-04918-2026"
-                        className="w-full px-3 py-1.5 text-sm font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end gap-2 pt-2">
-                    <PearlButton
-                      variant="secondary"
-                      size="xs"
-                      onClick={() => {
-                        setIsAddingExp(false);
-                        resetExpFileFields();
-                      }}
-                    >
-                      Отмена
-                    </PearlButton>
-                    <PearlButton
-                      type="submit"
-                      variant="primary"
-                      size="xs"
-                    >
-                      Сохранить ЭПБ
-                    </PearlButton>
-                  </div>
-                </form>
-              )}
-
-              {/* Expertises List */}
-              {orgExps.length === 0 ? (
-                <div className="p-8 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-400">
-                  Экспертизы промышленной безопасности пока не добавлены
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {orgExps.map((exp) => {
-                    const expFmt = exp.fileName ? getFileFormatMeta(exp.fileName) : null;
-                    const isExpPng =
-                      exp.fileType === 'image/png' ||
-                      (exp.fileName || '').toLowerCase().endsWith('.png');
-
-                    return (
-                      <div
-                        key={exp.id}
-                        className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl flex items-start justify-between gap-4 shadow-xs"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800 dark:bg-blue-950/80 dark:text-blue-300">
-                              {exp.conclusionNumber || 'б/н'}
-                            </span>
-                            <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-                              {exp.name}
-                            </span>
-                            <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
-                              {exp.type}
-                            </span>
-                          </div>
-                          {exp.verdict && (
-                            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed pt-1">
-                              {exp.verdict}
-                            </p>
-                          )}
-                          <div className="text-xs text-slate-500 flex items-center gap-4 pt-1 flex-wrap">
-                            <span>Эксперт: <strong>{exp.expertName}</strong></span>
-                            <span>•</span>
-                            <span>Рег. номер РТН: <code className="font-mono text-slate-800 dark:text-slate-200">{exp.regNumber || 'На оформлении'}</code></span>
-                            <span>•</span>
-                            <span>Срок действия: <strong>до {new Date(exp.endDate).toLocaleDateString('ru-RU')}</strong></span>
-                          </div>
-                          {exp.fileName && expFmt && (
-                            <div className="flex items-center gap-2 pt-1.5 flex-wrap">
-                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${expFmt.badgeClass}`}>
-                                {expFmt.label}
-                              </span>
-                              <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate max-w-[320px]">
-                                {exp.fileName}
-                              </span>
-                              {exp.fileSize ? (
-                                <span className="text-[11px] text-slate-400">
-                                  ({formatFileSize(exp.fileSize)})
-                                </span>
-                              ) : null}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <PearlButton
-                            variant="primary"
-                            size="xs"
-                            icon={<FileText className="w-3.5 h-3.5" />}
-                            onClick={() => setDocxExpertise(exp)}
-                            title="Сформировать документ DOCX по шаблону"
-                          >
-                            DOCX
-                          </PearlButton>
-                          {exp.fileDataUrl && isExpPng && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPreviewFile({
-                                  fileName: exp.fileName || 'ЭПБ.png',
-                                  subtitle: exp.name,
-                                  fileDataUrl: exp.fileDataUrl!,
-                                })
-                              }
-                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-blue-600"
-                              title="Просмотр PNG"
-                            >
-                              <Eye className="w-3.5 h-3.5 relative z-10" />
-                            </button>
-                          )}
-                          {exp.fileDataUrl && (
-                            <a
-                              href={exp.fileDataUrl}
-                              download={exp.fileName || `${exp.name}`}
-                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-emerald-600"
-                              title="Скачать файл ЭПБ"
-                            >
-                              <Download className="w-3.5 h-3.5 relative z-10" />
-                            </a>
-                          )}
-                          {!isReadOnly && (
-                            <label
-                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-blue-600 cursor-pointer"
-                              title={
-                                exp.fileName
-                                  ? 'Заменить файл (PNG, PDF, DOC, DOCX)'
-                                  : 'Импортировать файл (PNG, PDF, DOC, DOCX)'
-                              }
-                            >
-                              <Upload className="w-3.5 h-3.5 relative z-10" />
-                              <input
-                                type="file"
-                                accept={ACCEPT_EXP_FILES}
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  if (file) handleAttachFileToExistingExp(exp, file);
-                                  e.target.value = '';
-                                }}
-                                className="hidden"
-                              />
-                            </label>
-                          )}
-                          {!isReadOnly && (
-                            <button
-                              type="button"
-                              onClick={() => deleteExp(exp.id)}
-                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-lg hover:text-rose-600"
-                              title="Удалить"
-                            >
-                              <Trash2 className="w-3.5 h-3.5 relative z-10" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Separate List: Imported ZEPB Registry Records */}
-              <div className="pt-2">
-                <ZepbRegistrySection
-                  compact
-                  records={orgZepbRecords}
-                  title="Импортированные записи реестра ЗЭПБ (по ИНН организации и привязкам)"
-                  subtitle="Отдельный список записей из выписки «выписка ЭПБ.xlsx». Записи не меняют экспертизы автоматически и привязываются вручную."
-                  onOpenSmartImport={() => setIsSmartImportOpen(true)}
-                />
-              </div>
-            </div>
+            <OrgExpertisesTab
+              org={org}
+              orgOpos={orgOpos}
+              orgExps={orgExps}
+              orgZepbRecords={orgZepbRecords}
+              nomenclatureItems={nomenclatureItems}
+              currentUser={currentUser}
+              users={users}
+              isReadOnly={isReadOnly}
+              onSaveExp={createOrUpdateExp}
+              onDeleteExp={deleteExp}
+              onIssueNomenclatureNumber={issueNomenclatureNumber}
+              onAddToast={addToast}
+              onOpenDocx={(exp) => setDocxExpertise(exp)}
+              onOpenPreview={(preview) => setPreviewFile(preview)}
+              onOpenSmartImport={() => setIsSmartImportOpen(true)}
+            />
           )}
 
           {/* TAB 4: DOCUMENTS */}
@@ -2433,6 +1839,78 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                 </div>
               )}
             </div>
+          )}
+
+          {/* TAB 6: CALENDAR */}
+          {activeSubTab === 'calendar' && (
+            <OrgCalendarTab
+              org={org}
+              calendarEvents={calendarEvents}
+              tasks={tasks}
+              documents={documents}
+              expertises={expertises}
+              isReadOnly={isReadOnly}
+              onCreateCalendarEvent={(ev) => createOrUpdateCalendarEvent(ev)}
+              onOpenCalendarSection={() => {
+                onClose();
+                setActiveTab('calendar');
+              }}
+              onOpenTask={(taskId) => {
+                onClose();
+                setSelectedTaskId(taskId);
+                setActiveTab('tasks');
+              }}
+            />
+          )}
+
+          {/* TAB 7: CONTACTS */}
+          {activeSubTab === 'contacts' && (
+            <OrgContactsTab
+              org={org}
+              orgContactsList={orgContactsList}
+              canEditContacts={canEditContacts}
+              onSaveContact={(input) => createOrUpdateOrgContact(input)}
+              onDeleteContact={(id) => deleteOrgContact(id)}
+              onComposeEmail={onComposeEmail ? () => onComposeEmail(org.id) : undefined}
+            />
+          )}
+
+          {/* TAB 8: CONTRACTS */}
+          {activeSubTab === 'contracts' && (
+            <OrgContractsTab
+              org={org}
+              tasks={tasks}
+              documents={documents}
+              isReadOnly={isReadOnly}
+              onOpenTask={(taskId) => {
+                onClose();
+                setSelectedTaskId(taskId);
+                setActiveTab('tasks');
+              }}
+              onCreateContractTask={() => {
+                onClose();
+                setIsNewTaskOpen(true);
+              }}
+              onAddContractDoc={() => {
+                resetDocFormFields('Договор с аварийно-спасательным формированием (ПАСФ)');
+                setIsAddingDoc(true);
+                setActiveSubTab('documents');
+              }}
+            />
+          )}
+
+          {/* TAB 9: HISTORY */}
+          {activeSubTab === 'history' && (
+            <OrgHistoryTab
+              org={org}
+              auditLogs={auditLogs}
+              hazardObjects={hazardObjects}
+              expertises={expertises}
+              documents={documents}
+              tasks={tasks}
+              orgContacts={orgContacts}
+              calendarEvents={calendarEvents}
+            />
           )}
 
         </div>

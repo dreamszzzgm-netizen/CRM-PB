@@ -109,7 +109,16 @@ import {
 } from '../lib/registry-application';
 
 export type ActiveTab = SectionId;
-export type OrgDetailSubTab = 'overview' | 'opos' | 'expertises' | 'documents' | 'tasks';
+export type OrgDetailSubTab =
+  | 'overview'
+  | 'opos'
+  | 'expertises'
+  | 'tasks'
+  | 'documents'
+  | 'calendar'
+  | 'contacts'
+  | 'contracts'
+  | 'history';
 export type OrgQuickViewFilter = 'all' | 'attention' | 'archived';
 
 export interface ToastMessage {

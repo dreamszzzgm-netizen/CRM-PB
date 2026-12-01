@@ -419,7 +419,7 @@ export const ExpertisesView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="space-y-5 max-w-[1680px] mx-auto">
       {/* Page Title & KPI Strip */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">

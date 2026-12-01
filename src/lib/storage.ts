@@ -30,6 +30,7 @@ import {
   EmailTemplate,
   DocumentLibraryCategory,
   DocumentLibraryItem,
+  ExpertOrgProfile,
 } from '../types';
 import {
   INITIAL_USERS,
@@ -86,6 +87,7 @@ export const STORAGE_KEYS = {
   CALENDAR_TASK_COLORS: 'pb_calendar_task_colors_v1',
   EMAIL_TEMPLATES: 'pb_email_templates_v1',
   DOCUMENT_LIBRARY: 'pb_document_library_v1',
+  EXPERT_ORG_PROFILE: 'pb_expert_org_profile_v1',
 };
 
 // Event emitter for storage updates
@@ -728,6 +730,7 @@ export const saveExpertise = (exp: Partial<Expertise> & { organizationId: string
     term: exp.term || existing?.term || 5,
     endDate: exp.endDate || existing?.endDate || new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     expertName: exp.expertName || existing?.expertName || currentUser.fullName,
+    expertNames: exp.expertNames !== undefined ? exp.expertNames : existing?.expertNames,
     importKey: exp.importKey !== undefined ? exp.importKey : existing?.importKey,
     status: exp.status || existing?.status || 'in_progress',
     regNumber: exp.regNumber !== undefined ? exp.regNumber : existing?.regNumber,
@@ -749,6 +752,10 @@ export const saveExpertise = (exp: Partial<Expertise> & { organizationId: string
     nomenclatureId: exp.nomenclatureId !== undefined ? exp.nomenclatureId : existing?.nomenclatureId,
     nomenclatureIndex: exp.nomenclatureIndex !== undefined ? exp.nomenclatureIndex : existing?.nomenclatureIndex,
     participants: exp.participants !== undefined ? exp.participants : existing?.participants,
+    orderNumber: exp.orderNumber !== undefined ? exp.orderNumber : existing?.orderNumber,
+    orderDate: exp.orderDate !== undefined ? exp.orderDate : existing?.orderDate,
+    objectSerialNumber: exp.objectSerialNumber !== undefined ? exp.objectSerialNumber : existing?.objectSerialNumber,
+    objectUsageMode: exp.objectUsageMode !== undefined ? exp.objectUsageMode : existing?.objectUsageMode,
     createdAt: exp.createdAt || existing?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -2876,4 +2883,47 @@ export const syncLibraryDocumentTemplateLinks = (
   }
 
   return changedCount;
+};
+
+export const DEFAULT_EXPERT_ORG_PROFILE: ExpertOrgProfile = {
+  fullName: '',
+  shortName: '',
+  legalAddress: '',
+  postalAddress: '',
+  inn: '',
+  kpp: '',
+  phone: '',
+  email: '',
+  directorPosition: 'Генеральный директор',
+  directorName: '',
+  city: '',
+  licenseNumber: '',
+  licenseDate: '',
+  licenseTempNumber: '',
+  licenseTerm: 'бессрочно',
+  lnkCertNumber: '',
+  lnkRegDate: '',
+  lnkValidUntil: '',
+};
+
+export const getExpertOrgProfile = (): ExpertOrgProfile => {
+  const stored = getStored<Partial<ExpertOrgProfile>>(
+    STORAGE_KEYS.EXPERT_ORG_PROFILE,
+    DEFAULT_EXPERT_ORG_PROFILE
+  );
+  return {
+    ...DEFAULT_EXPERT_ORG_PROFILE,
+    ...stored,
+  };
+};
+
+export const saveExpertOrgProfile = (
+  profile: Partial<ExpertOrgProfile>
+): ExpertOrgProfile => {
+  const merged: ExpertOrgProfile = {
+    ...getExpertOrgProfile(),
+    ...profile,
+  };
+  setStored(STORAGE_KEYS.EXPERT_ORG_PROFILE, merged);
+  return merged;
 };

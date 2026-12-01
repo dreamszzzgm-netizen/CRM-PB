@@ -56,6 +56,7 @@ export interface Expertise {
   term: number; // 1-5 лет
   endDate: string;
   expertName: string;
+  expertNames?: string[];
   importKey?: string;
   status: ExpertiseStatusVerdict;
   regNumber?: string;
@@ -77,6 +78,10 @@ export interface Expertise {
   nomenclatureId?: string;
   nomenclatureIndex?: string;
   participants?: ExpertiseParticipant[];
+  orderNumber?: string;
+  orderDate?: string;
+  objectSerialNumber?: string;
+  objectUsageMode?: 'planned' | 'operating';
   createdAt: string;
   updatedAt: string;
 }
@@ -556,6 +561,31 @@ export interface ExpertiseParticipant {
   role: string;
   certificateType?: string;
   certificateNumber?: string;
+  attestationArea?: string;
+  category?: string;
+  issuedAt?: string;
+  validUntil?: string;
+}
+
+export interface ExpertOrgProfile {
+  fullName: string;
+  shortName: string;
+  legalAddress: string;
+  postalAddress: string;
+  inn: string;
+  kpp: string;
+  phone: string;
+  email: string;
+  directorPosition: string;
+  directorName: string;
+  city: string;
+  licenseNumber: string;
+  licenseDate: string;
+  licenseTempNumber: string;
+  licenseTerm: string;
+  lnkCertNumber: string;
+  lnkRegDate: string;
+  lnkValidUntil: string;
 }
 
 export type CalendarEventType =

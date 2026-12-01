@@ -2,7 +2,6 @@ import React from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/layout/Header';
 import { TopHeader } from './components/layout/TopHeader';
-import { DashboardView } from './components/dashboard/DashboardView';
 import { ToastContainer } from './components/common/Toast';
 
 const CHUNK_RELOAD_KEY = 'pb_chunk_reload_ts';
@@ -92,7 +91,7 @@ class SectionErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="max-w-[1440px] mx-auto bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
+        <div className="max-w-[1680px] mx-auto bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
           <div className="text-[15px] font-semibold text-[#15324B] dark:text-slate-100">
             Не удалось загрузить раздел
           </div>
@@ -160,10 +159,7 @@ const MainContent: React.FC = () => {
       {/* Right Content Column: Top Header + Workspace + Footer */}
       <div className="flex-1 min-w-0 w-full flex flex-col min-h-screen">
         <TopHeader />
-        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6">
-          <div className="max-w-[1440px] mx-auto mb-5">
-            <DashboardView />
-          </div>
+        <main className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5">
           <SectionErrorBoundary resetKey={activeTab}>
             <React.Suspense
               fallback={
