@@ -1,3 +1,4 @@
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ZepbRegistryRecord } from '../../types';
@@ -125,10 +126,10 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
 
           {onOpenSmartImport && canEdit && (
             <PearlButton
-              variant="primary"
+              variant="secondary"
               size="sm"
               onClick={onOpenSmartImport}
-              icon={<Upload className="w-3.5 h-3.5" />}
+              icon={<Upload className="w-3.5 h-3.5 text-[#0358A1]" />}
             >
               Smart Import (XLSX)
             </PearlButton>
@@ -222,7 +223,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
           По заданному поиску и фильтру записей реестра ЗЭПБ не найдено
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <TableScrollArea className="overflow-x-auto" title="Таблица прокручивается по горизонтали">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-800 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <tr>
@@ -511,7 +512,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
               })}
             </tbody>
           </table>
-        </div>
+        </TableScrollArea>
       )}
 
       {/* Manual Bind Modal */}

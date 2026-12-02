@@ -773,7 +773,7 @@ export const CalendarView: React.FC = () => {
             {/* Day of Week Headers */}
             <div className="grid grid-cols-7 border-b border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA] dark:bg-slate-800/80 text-center py-2.5 text-[12px] font-semibold uppercase text-[#345064] dark:text-slate-400">
               {weekDayNames.map((d, i) => (
-                <div key={d} className={i >= 5 ? 'text-[#D9364F]' : ''}>
+                <div key={d} className={i >= 5 ? 'text-[#BA2138]' : ''}>
                   {d}
                 </div>
               ))}

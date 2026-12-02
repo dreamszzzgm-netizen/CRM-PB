@@ -195,13 +195,13 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
           <div className="w-full h-2 rounded-full bg-[#E8EFF3] dark:bg-slate-800 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-300 ${
-                allChecked ? 'bg-[#159B72]' : 'bg-[#0358A1]'
+                allChecked ? 'bg-[#0E7354]' : 'bg-[#0358A1]'
               }`}
               style={{ width: `${progressPercent}%` }}
             />
           </div>
           {allChecked && (
-            <div className="flex items-center gap-1 text-[11px] font-medium text-[#159B72] dark:text-emerald-400">
+            <div className="flex items-center gap-1 text-[11px] font-medium text-[#0E7354] dark:text-emerald-400">
               <Check className="w-3.5 h-3.5" />
               <span>Все подзадачи выполнены</span>
             </div>
@@ -242,7 +242,7 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
               <button
                 type="button"
                 onClick={onClearCompleted}
-                className="text-[11px] font-medium text-[#345064] dark:text-slate-400 hover:text-[#D9364F] dark:hover:text-rose-400 transition-colors cursor-pointer"
+                className="text-[11px] font-medium text-[#345064] dark:text-slate-400 hover:text-[#BA2138] dark:hover:text-rose-400 transition-colors cursor-pointer"
               >
                 Очистить выполненные
               </button>
@@ -383,7 +383,7 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
                           <span
                             className={`inline-flex items-center gap-1 text-[10.5px] px-1.5 py-0.5 rounded tabular-nums ${
                               isStepOverdue
-                                ? 'bg-rose-50 text-[#D9364F] dark:bg-rose-950/50 dark:text-rose-300 font-semibold'
+                                ? 'bg-rose-50 text-[#BA2138] dark:bg-rose-950/50 dark:text-rose-300 font-semibold'
                                 : 'bg-slate-100 text-[#345064] dark:bg-slate-800 dark:text-slate-300'
                             }`}
                           >
@@ -434,7 +434,7 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
                     <button
                       type="button"
                       onClick={() => onDelete(step.id)}
-                      className="h-6 w-6 inline-flex items-center justify-center rounded text-[#345064] dark:text-slate-400 hover:text-[#D9364F] hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      className="h-6 w-6 inline-flex items-center justify-center rounded text-[#345064] dark:text-slate-400 hover:text-[#BA2138] hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                       title="Удалить подзадачу"
                       aria-label={`Удалить «${step.text}»`}
                     >
@@ -528,7 +528,7 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
                     setNewAssigneeId('');
                     setNewDueDate('');
                   }}
-                  className="h-7 px-1.5 rounded text-[11px] text-[#345064] hover:text-[#D9364F] inline-flex items-center gap-0.5 cursor-pointer"
+                  className="h-7 px-1.5 rounded text-[11px] text-[#345064] hover:text-[#BA2138] inline-flex items-center gap-0.5 cursor-pointer"
                   title="Сбросить детали"
                 >
                   <X className="w-3 h-3" />

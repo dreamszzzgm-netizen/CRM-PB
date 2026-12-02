@@ -1,3 +1,4 @@
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -439,7 +440,7 @@ export const SettingsView: React.FC = () => {
             </span>
           </div>
 
-          <div className="overflow-x-auto max-h-[600px]">
+          <TableScrollArea className="overflow-x-auto max-h-[600px]" title="Таблица прокручивается по горизонтали">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-800 text-[10px] font-bold uppercase text-slate-500 sticky top-0">
                 <tr>
@@ -474,7 +475,7 @@ export const SettingsView: React.FC = () => {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScrollArea>
         </div>
       )}
 

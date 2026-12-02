@@ -331,7 +331,7 @@ export const TasksView: React.FC = () => {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
-              Задачи и ЭПБ
+              Контроль сроков и ЭПБ
             </h1>
             <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
               Контроль сроков исполнения, выездов на ОПО и регистрации заключений в Ростехнадзоре.
@@ -388,7 +388,7 @@ export const TasksView: React.FC = () => {
               Внесено в РТН
             </div>
             <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#159B72] dark:text-emerald-400">
+              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#0E7354] dark:text-emerald-400">
                 {registeredExps}
               </span>
               <span className="text-[12px] text-[#345064] dark:text-slate-400">
@@ -409,7 +409,7 @@ export const TasksView: React.FC = () => {
               <span
                 className={`text-[28px] leading-none font-semibold tabular-nums ${
                   overdueTasks > 0
-                    ? 'text-[#D9364F] dark:text-rose-400'
+                    ? 'text-[#BA2138] dark:text-rose-400'
                     : 'text-[#15324B] dark:text-slate-100'
                 }`}
               >
@@ -418,7 +418,7 @@ export const TasksView: React.FC = () => {
               <span
                 className={`text-[12px] ${
                   overdueTasks > 0
-                    ? 'text-[#D9364F] dark:text-rose-400 font-medium'
+                    ? 'text-[#BA2138] dark:text-rose-400 font-medium'
                     : 'text-[#345064] dark:text-slate-400'
                 }`}
               >
@@ -512,7 +512,7 @@ export const TasksView: React.FC = () => {
               variant="secondary"
               size="sm"
               onClick={handleExportXLS}
-              icon={<FileSpreadsheet className="w-3.5 h-3.5 text-[#159B72]" />}
+              icon={<FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354]" />}
               title="Экспорт в Excel"
             >
               <span className="hidden sm:inline">XLS</span>
@@ -534,7 +534,7 @@ export const TasksView: React.FC = () => {
                 variant="secondary"
                 size="sm"
                 onClick={() => setIsProjectTemplateOpen(true)}
-                icon={<Sparkles className="w-3.5 h-3.5 text-[#D98B25]" />}
+                icon={<Sparkles className="w-3.5 h-3.5 text-[#965510]" />}
               >
                 <span className="hidden sm:inline">Из шаблона</span>
               </PearlButton>
@@ -682,11 +682,11 @@ export const TasksView: React.FC = () => {
             </div>
             <div className="hidden sm:flex items-center gap-2.5 text-[11px] text-[#345064] dark:text-slate-400 tabular-nums">
               <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-[#D98B25]" />
+                <span className="w-2 h-2 rounded-full bg-[#965510]" />
                 <span>До 48 ч ({deadlineCounts.soon48h})</span>
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-[#D9364F]" />
+                <span className="w-2 h-2 rounded-full bg-[#BA2138]" />
                 <span>Просрочено ({deadlineCounts.overdue})</span>
               </span>
             </div>
@@ -739,9 +739,9 @@ export const TasksView: React.FC = () => {
             </button>
             {(
               [
-                { id: 'high', label: 'Высокий', count: priorityCounts.high, tone: 'text-[#D9364F] dark:text-rose-400' },
-                { id: 'medium', label: 'Средний', count: priorityCounts.medium, tone: 'text-[#D98B25] dark:text-amber-400' },
-                { id: 'low', label: 'Низкий', count: priorityCounts.low, tone: 'text-[#159B72] dark:text-emerald-400' },
+                { id: 'high', label: 'Высокий', count: priorityCounts.high, tone: 'text-[#BA2138] dark:text-rose-400' },
+                { id: 'medium', label: 'Средний', count: priorityCounts.medium, tone: 'text-[#965510] dark:text-amber-400' },
+                { id: 'low', label: 'Низкий', count: priorityCounts.low, tone: 'text-[#0E7354] dark:text-emerald-400' },
               ] as const
             ).map((item) => {
               const active = priorityFilter === item.id;

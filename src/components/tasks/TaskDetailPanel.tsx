@@ -40,17 +40,17 @@ const PRIORITY_META: Record<
   high: {
     label: 'Высокий',
     badgeClass:
-      'bg-rose-50 text-[#D9364F] border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60',
+      'bg-rose-50 text-[#BA2138] border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60',
   },
   medium: {
     label: 'Средний',
     badgeClass:
-      'bg-amber-50 text-[#D98B25] border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60',
+      'bg-amber-50 text-[#965510] border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60',
   },
   low: {
     label: 'Низкий',
     badgeClass:
-      'bg-emerald-50 text-[#159B72] border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60',
+      'bg-emerald-50 text-[#0E7354] border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60',
   },
 };
 

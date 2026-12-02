@@ -88,7 +88,7 @@ export const DashboardView: React.FC = () => {
             <span className="text-[12.5px] font-medium text-[#345064] dark:text-slate-400 truncate">
               Всего экспертиз (собственных)
             </span>
-            <FileCheck2 className="w-4 h-4 text-[#159B72] dark:text-emerald-400 shrink-0" />
+            <FileCheck2 className="w-4 h-4 text-[#0E7354] dark:text-emerald-400 shrink-0" />
           </div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <span className="text-[24px] leading-none font-semibold tabular-nums text-[#15324B] dark:text-slate-100">
@@ -118,8 +118,8 @@ export const DashboardView: React.FC = () => {
             <FileText
               className={`w-4 h-4 shrink-0 ${
                 stats.expiredDocsCount > 0
-                  ? 'text-[#D9364F] dark:text-rose-400'
-                  : 'text-[#159B72] dark:text-emerald-400'
+                  ? 'text-[#BA2138] dark:text-rose-400'
+                  : 'text-[#0E7354] dark:text-emerald-400'
               }`}
             />
           </div>
@@ -130,7 +130,7 @@ export const DashboardView: React.FC = () => {
             <span
               className={`text-[11.5px] tabular-nums truncate ${
                 stats.expiredDocsCount > 0
-                  ? 'text-[#D9364F] dark:text-rose-400 font-medium'
+                  ? 'text-[#BA2138] dark:text-rose-400 font-medium'
                   : 'text-[#345064] dark:text-slate-400'
               }`}
             >
@@ -159,21 +159,21 @@ export const DashboardView: React.FC = () => {
               Требуют внимания
             </span>
             {stats.expiredOrgsCount > 0 ? (
-              <AlertTriangle className="w-4 h-4 text-[#D9364F] dark:text-rose-400 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-[#BA2138] dark:text-rose-400 shrink-0" />
             ) : stats.expiringOrgsCount > 0 ? (
-              <Clock className="w-4 h-4 text-[#D98B25] dark:text-amber-400 shrink-0" />
+              <Clock className="w-4 h-4 text-[#965510] dark:text-amber-400 shrink-0" />
             ) : (
-              <ShieldCheck className="w-4 h-4 text-[#159B72] dark:text-emerald-400 shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-[#0E7354] dark:text-emerald-400 shrink-0" />
             )}
           </div>
           <div className="mt-2 flex items-baseline justify-between gap-2">
             <span
               className={`text-[24px] leading-none font-semibold tabular-nums ${
                 stats.expiredOrgsCount > 0
-                  ? 'text-[#D9364F] dark:text-rose-400'
+                  ? 'text-[#BA2138] dark:text-rose-400'
                   : stats.expiringOrgsCount > 0
-                  ? 'text-[#D98B25] dark:text-amber-400'
-                  : 'text-[#159B72] dark:text-emerald-400'
+                  ? 'text-[#965510] dark:text-amber-400'
+                  : 'text-[#0E7354] dark:text-emerald-400'
               }`}
             >
               {stats.attentionOrgsCount}

@@ -673,8 +673,8 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
       {viewMode === 'crm' && (
         <>
           {orgExps.length === 0 ? (
-            <div className="p-8 text-center bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-2xl space-y-2.5">
-              <FileText className="w-7 h-7 mx-auto text-slate-300 dark:text-slate-600" />
+            <div className="p-6 text-center bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-2xl space-y-2.5">
+              <FileText className="w-6 h-6 mx-auto text-slate-300 dark:text-slate-600" />
               <div className="text-sm font-semibold text-[#15324B] dark:text-slate-200">
                 Экспертизы промышленной безопасности пока не добавлены
               </div>
@@ -938,7 +938,10 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                         <div className="text-[10.5px] font-medium text-[#345064]/80 dark:text-slate-400">
                           ОПО / Объект
                         </div>
-                        <div className="mt-0.5 font-medium text-[#15324B] dark:text-slate-200 truncate">
+                        <div
+                          title={linkedOpo ? linkedOpo.name : 'Не привязан'}
+                          className="mt-0.5 font-medium text-[#15324B] dark:text-slate-200 truncate"
+                        >
                           {linkedOpo ? linkedOpo.name : 'Не привязан'}
                         </div>
                       </div>
@@ -963,7 +966,10 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                         <div className="text-[10.5px] font-medium text-[#345064]/80 dark:text-slate-400">
                           Рег. № РТН
                         </div>
-                        <div className="mt-0.5 font-mono font-semibold text-[#15324B] dark:text-slate-200 truncate">
+                        <div
+                          title={exp.regNumber || 'Не внесён'}
+                          className="mt-0.5 font-mono font-semibold text-[#15324B] dark:text-slate-200 truncate"
+                        >
                           {exp.regNumber || (
                             <span className="font-sans font-normal text-slate-400">
                               Не внесён
@@ -986,12 +992,12 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                             {formatDateRu(exp.endDate)}
                           </span>
                           {deadlineMeta.tone === 'expired' && (
-                            <span className="text-[10.5px] font-semibold text-[#D9364F] dark:text-rose-400">
+                            <span className="text-[10.5px] font-semibold text-[#BA2138] dark:text-rose-400">
                               · {deadlineMeta.label}
                             </span>
                           )}
                           {deadlineMeta.tone === 'expiring' && (
-                            <span className="text-[10.5px] font-semibold text-[#D98B25] dark:text-amber-400">
+                            <span className="text-[10.5px] font-semibold text-[#965510] dark:text-amber-400">
                               · {deadlineMeta.label}
                             </span>
                           )}
@@ -1011,7 +1017,10 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                               >
                                 {expFmt.label}
                               </span>
-                              <span className="text-xs font-medium text-[#15324B] dark:text-slate-200 truncate max-w-[220px] sm:max-w-[300px]">
+                              <span
+                                title={exp.fileName}
+                                className="text-xs font-medium text-[#15324B] dark:text-slate-200 truncate max-w-[220px] sm:max-w-[300px]"
+                              >
                                 {exp.fileName}
                               </span>
                               {exp.fileSize ? (

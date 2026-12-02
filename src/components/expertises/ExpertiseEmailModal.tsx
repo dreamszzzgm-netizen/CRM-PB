@@ -1065,7 +1065,7 @@ export const ExpertiseEmailModal: React.FC<ExpertiseEmailModalProps> = ({
               onClick={handleCopyFullEmail}
               icon={
                 copied ? (
-                  <Check className="w-3.5 h-3.5 text-[#159B72]" />
+                  <Check className="w-3.5 h-3.5 text-[#0E7354]" />
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )

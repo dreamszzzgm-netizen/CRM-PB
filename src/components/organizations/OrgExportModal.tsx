@@ -257,7 +257,7 @@ export const OrgExportModal: React.FC<OrgExportModalProps> = ({
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-[13px] font-medium text-[#15324B] dark:text-slate-100">
-                    <FileSpreadsheet className="w-4 h-4 text-[#159B72] shrink-0" />
+                    <FileSpreadsheet className="w-4 h-4 text-[#0E7354] shrink-0" />
                     <span>Excel (.xlsx)</span>
                   </div>
                   <p className="text-[11.5px] text-[#345064] dark:text-slate-400 mt-0.5">
@@ -365,7 +365,7 @@ export const OrgExportModal: React.FC<OrgExportModalProps> = ({
                   зап. ({format === 'xlsx' ? '.xlsx' : '.csv'})
                 </>
               ) : (
-                <span className="text-[#D9364F] dark:text-rose-400 font-medium">
+                <span className="text-[#BA2138] dark:text-rose-400 font-medium">
                   В выбранном списке нет организаций
                 </span>
               )}

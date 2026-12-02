@@ -390,9 +390,9 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       case 'organization':
         return <Building2 className="w-4 h-4 text-[#0358A1] dark:text-sky-400 shrink-0" />;
       case 'opo':
-        return <ShieldAlert className="w-4 h-4 text-[#D98B25] dark:text-amber-400 shrink-0" />;
+        return <ShieldAlert className="w-4 h-4 text-[#965510] dark:text-amber-400 shrink-0" />;
       case 'expertise':
-        return <FileCheck2 className="w-4 h-4 text-[#159B72] dark:text-emerald-400 shrink-0" />;
+        return <FileCheck2 className="w-4 h-4 text-[#0E7354] dark:text-emerald-400 shrink-0" />;
       case 'task':
         return <CheckSquare className="w-4 h-4 text-[#345064] dark:text-slate-300 shrink-0" />;
     }

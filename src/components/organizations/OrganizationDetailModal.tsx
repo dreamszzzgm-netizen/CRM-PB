@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp, OrgDetailSubTab } from '../../context/AppContext';
-import { HazardObject, DocumentItem, Expertise, HazardClass, LEGAL_FORM_OPTIONS, OrgContact, OrgContactType, ORG_CONTACT_TYPE_LABELS, ORG_TYPE_LABELS, getOrgType } from '../../types';
+import { HazardObject, DocumentItem, Expertise, HazardClass, OrgContact, OrgContactType, ORG_CONTACT_TYPE_LABELS, ORG_TYPE_LABELS, getOrgType } from '../../types';
 import { exportOrganizationPassportPDF } from '../../lib/export-pdf';
-import { isShortNameApplicable, normalizeOrganizationShortName } from '../../lib/organization-fields';
+import { isShortNameApplicable } from '../../lib/organization-fields';
 import { buildOrgCalendarEntries, buildOrgContracts, buildOrgHistoryTimeline } from '../../lib/org-hub';
 import { SmartImportModal } from '../expertises/SmartImportModal';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
@@ -136,7 +136,6 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
     createOrUpdateCalendarEvent,
     currentUser,
     users,
-    createOrUpdateOrg,
     orgContacts,
     createOrUpdateOrgContact,
     deleteOrgContact,
@@ -412,7 +411,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-6xl w-full h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-6xl w-full max-h-[90vh] min-h-[420px] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
         
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-start justify-between gap-3">
@@ -579,31 +578,9 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-xs text-slate-400 mb-1">Организационно-правовая форма</div>
-                      {isReadOnly ? (
-                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {org.legalForm || 'Не указана'}
-                        </div>
-                      ) : (
-                        <select
-                          value={org.legalForm || ''}
-                          onChange={(e) =>
-                            createOrUpdateOrg({
-                              id: org.id,
-                              name: org.name,
-                              inn: org.inn,
-                              legalForm: e.target.value,
-                            })
-                          }
-                          className="w-full max-w-md px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        >
-                          <option value="">— Выберите организационно-правовую форму —</option>
-                          {LEGAL_FORM_OPTIONS.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
-                      )}
+                      <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {org.legalForm || 'Не указана'}
+                      </div>
                     </div>
                   </div>
                   <div className="flex items-start gap-3">
@@ -630,34 +607,9 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-xs text-slate-400">Сокращённое наименование</div>
-                        {isReadOnly ? (
-                          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                            {org.shortName || 'Не указано'}
-                          </div>
-                        ) : (
-                          <input
-                            type="text"
-                            key={`${org.id}-${org.shortName || ''}`}
-                            defaultValue={org.shortName || ''}
-                            placeholder="Не указано"
-                            aria-label="Сокращённое наименование"
-                            className="w-full max-w-md mt-0.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            onBlur={(e) => {
-                              const next = normalizeOrganizationShortName(
-                                orgType,
-                                e.target.value
-                              );
-                              if (next !== (org.shortName || '')) {
-                                createOrUpdateOrg({
-                                  id: org.id,
-                                  name: org.name,
-                                  inn: org.inn,
-                                  shortName: next,
-                                });
-                              }
-                            }}
-                          />
-                        )}
+                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {org.shortName || 'Не указано'}
+                        </div>
                       </div>
                     </div>
                   )}
@@ -1223,7 +1175,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
 
               {/* OPO List */}
               {orgOpos.length === 0 ? (
-                <div className="p-8 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-400">
+                <div className="p-5 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-400">
                   Объекты промышленной безопасности пока не добавлены
                 </div>
               ) : (

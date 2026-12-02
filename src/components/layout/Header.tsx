@@ -5,6 +5,7 @@ import { getVisibleConfigItems } from '../../lib/ui-config';
 import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
 import { PearlButton } from '@/components/ui/pearl-button';
 import { GlobalSearch } from './GlobalSearch';
+import { ThemeToggle } from '../common/ThemeToggle';
 import {
   Building2,
   CheckSquare,
@@ -168,6 +169,39 @@ export const Header: React.FC = () => {
     }
   };
 
+  const quickAddItems: Array<{
+    action: 'org' | 'task' | 'exp' | 'opo' | 'doc';
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    { action: 'org', label: 'Организацию', icon: <Building2 className="w-4 h-4 text-sky-400 shrink-0" /> },
+    { action: 'task', label: 'Задачу', icon: <CheckSquare className="w-4 h-4 text-sky-400 shrink-0" /> },
+    { action: 'exp', label: 'Экспертизу ПБ', icon: <FileCheck2 className="w-4 h-4 text-sky-400 shrink-0" /> },
+    { action: 'opo', label: 'Объект ОПО', icon: <ShieldAlert className="w-4 h-4 text-sky-400 shrink-0" /> },
+    { action: 'doc', label: 'Документ', icon: <FilePlus2 className="w-4 h-4 text-sky-400 shrink-0" /> },
+  ];
+
+  const renderQuickAddMenu = (positionClass: string) => (
+    <>
+      <div className="fixed inset-0 z-20" onClick={() => setIsQuickAddOpen(false)} />
+      <div
+        className={`${positionClass} mt-1.5 bg-slate-900 border border-slate-700 rounded-lg shadow-xl py-1.5 z-30`}
+      >
+        {quickAddItems.map((item) => (
+          <button
+            key={item.action}
+            type="button"
+            onClick={() => handleQuickCreateAction(item.action)}
+            className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
+          >
+            {item.icon}
+            <span className="font-medium truncate">{item.label}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+
   const renderSidebarBody = (isMobile = false) => (
     <>
       {/* Logo */}
@@ -219,53 +253,7 @@ export const Header: React.FC = () => {
               Создать
             </PearlButton>
 
-            {isQuickAddOpen && (
-              <>
-                <div className="fixed inset-0 z-20" onClick={() => setIsQuickAddOpen(false)} />
-                <div className="absolute left-0 right-0 mt-1.5 bg-slate-900 border border-slate-700 rounded-lg shadow-xl py-1.5 z-30">
-                  <button
-                    type="button"
-                    onClick={() => handleQuickCreateAction('org')}
-                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <Building2 className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span className="font-medium truncate">Организацию</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickCreateAction('task')}
-                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <CheckSquare className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span className="font-medium truncate">Задачу</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickCreateAction('exp')}
-                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <FileCheck2 className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span className="font-medium truncate">Экспертизу ПБ</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickCreateAction('opo')}
-                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <ShieldAlert className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span className="font-medium truncate">Объект ОПО</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickCreateAction('doc')}
-                    className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <FilePlus2 className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span className="font-medium truncate">Документ</span>
-                  </button>
-                </div>
-              </>
-            )}
+            {isQuickAddOpen && renderQuickAddMenu('absolute left-0 right-0')}
           </div>
         </div>
       )}
@@ -293,7 +281,7 @@ export const Header: React.FC = () => {
               {tab.alertBadge !== undefined && (
                 <span
                   title={`Просрочено задач: ${tab.alertBadge}`}
-                  className="text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded bg-[#D9364F] text-white leading-none shrink-0"
+                  className="text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded bg-[#BA2138] text-white leading-none shrink-0"
                 >
                   {tab.alertBadge}
                 </span>
@@ -412,7 +400,7 @@ export const Header: React.FC = () => {
       </aside>
 
       {/* Mobile Compact Header + Slide-over Sidebar */}
-      <header className="md:hidden sticky top-0 z-40 bg-[#0F1E2E] border-b border-slate-800 text-slate-100">
+      <header className="md:hidden sticky top-0 z-40 bg-[#0F1E2E] border-b border-slate-800 text-slate-100 relative">
         <div className="h-14 px-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -432,6 +420,7 @@ export const Header: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle surface="dark" />
             <button
               type="button"
               onClick={() => setIsMobileSearchOpen((prev) => !prev)}
@@ -446,14 +435,24 @@ export const Header: React.FC = () => {
               <PearlButton
                 variant="primary"
                 size="xs"
-                onClick={() => setIsNewTaskOpen(true)}
+                onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
+                aria-expanded={isQuickAddOpen}
                 icon={<Plus className="w-3.5 h-3.5" />}
+                trailingIcon={
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 opacity-80 transition-transform ${
+                      isQuickAddOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                }
               >
                 Создать
               </PearlButton>
             )}
           </div>
         </div>
+
+        {isQuickAddOpen && !isMobileMenuOpen && currentUser.role !== 'viewer' && renderQuickAddMenu('absolute right-4 top-full w-56')}
 
         {isMobileSearchOpen && (
           <div className="px-4 pb-3 pt-1 border-t border-slate-800/80 bg-[#0F1E2E]">

@@ -1,3 +1,4 @@
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   FolderKanban,
@@ -427,7 +428,7 @@ export const NomenclatureView: React.FC<NomenclatureViewProps> = ({
       {/* TAB 1: NOMENCLATURE TABLE */}
       {activeSubTab === 'nomenclature' && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
-          <div className="overflow-x-auto">
+          <TableScrollArea className="overflow-x-auto" title="Таблица прокручивается по горизонтали">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -525,7 +526,7 @@ export const NomenclatureView: React.FC<NomenclatureViewProps> = ({
                 })}
               </tbody>
             </table>
-          </div>
+          </TableScrollArea>
         </div>
       )}
 

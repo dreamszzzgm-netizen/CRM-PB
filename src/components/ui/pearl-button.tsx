@@ -7,8 +7,7 @@ export type PearlButtonVariant =
   | "emerald"
   | "amber"
   | "danger"
-  | "ghost"
-  | "showcase";
+  | "ghost";
 
 export type PearlButtonSize = "xs" | "sm" | "md" | "lg";
 
@@ -37,7 +36,6 @@ const VARIANT_CLASSES: Record<PearlButtonVariant, string> = {
   amber: "pearl-btn-amber",
   danger: "pearl-btn-danger",
   ghost: "pearl-btn-ghost",
-  showcase: "pearl-btn-showcase",
 };
 
 export const PearlButton: React.FC<PearlButtonProps> = ({
@@ -53,7 +51,7 @@ export const PearlButton: React.FC<PearlButtonProps> = ({
   type = "button",
   ...props
 }) => {
-  const displaySparkle = showSparkle || variant === "showcase";
+  const displaySparkle = showSparkle;
 
   return (
     <button

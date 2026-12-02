@@ -92,7 +92,7 @@ export const TasksAnalyticsDashboard: React.FC<TasksAnalyticsDashboardProps> = (
   onToggleStatusFilter,
   onToggleDeadlineFilter,
 }) => {
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(true);
 
   const { statusData, deadlineData, overdueCount, overdueShare, activeOverdueShare, activeTasksCount } = useMemo(() => {
     const countsByStatus: Record<TaskStatus, number> = {

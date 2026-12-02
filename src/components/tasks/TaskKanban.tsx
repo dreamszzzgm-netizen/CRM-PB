@@ -234,10 +234,10 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
                           <span
                             className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
                               task.priority === 'high'
-                                ? 'bg-rose-100 text-[#D9364F] dark:bg-rose-950/60 dark:text-rose-300'
+                                ? 'bg-rose-100 text-[#BA2138] dark:bg-rose-950/60 dark:text-rose-300'
                                 : task.priority === 'medium'
-                                ? 'bg-amber-100 text-[#D98B25] dark:bg-amber-950/60 dark:text-amber-300'
-                                : 'bg-emerald-50 text-[#159B72] dark:bg-emerald-950/50 dark:text-emerald-300'
+                                ? 'bg-amber-100 text-[#965510] dark:bg-amber-950/60 dark:text-amber-300'
+                                : 'bg-emerald-50 text-[#0E7354] dark:bg-emerald-950/50 dark:text-emerald-300'
                             }`}
                           >
                             {task.priority === 'high'

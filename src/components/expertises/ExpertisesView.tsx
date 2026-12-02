@@ -1,3 +1,4 @@
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { exportExpertisesXLS } from '../../lib/export-xls';
@@ -103,6 +104,25 @@ export const ExpertisesView: React.FC = () => {
     [uiConfig.tables.expertises_crm, currentUser.role]
   );
 
+  const EMPTY_CELL = 'нет данных';
+  const formatCellDate = (value?: string) => (value ? formatZepbDate(value) : EMPTY_CELL);
+
+  const COLUMN_PRIORITY: Record<string, string> = {
+    tempNumber: 'col-priority-low',
+    tempNumberDate: 'col-priority-low',
+    erulNumber: 'col-priority-low',
+    expertOrgInn: 'col-priority-low',
+    applicantInn: 'col-priority-low',
+    exclusionDate: 'col-priority-low',
+    zepbName: 'col-priority-low',
+    expertOrgName: 'col-priority-low',
+    conclusionVerdict: 'col-priority-low',
+    source: 'col-priority-mid',
+    conclusionNumber: 'col-priority-mid',
+    signingDate: 'col-priority-mid',
+    termUntil: 'col-priority-mid',
+  };
+
   const rows = useMemo(
     () =>
       buildExpertiseUnifiedRows({
@@ -193,7 +213,7 @@ export const ExpertisesView: React.FC = () => {
       case 'registryStatus':
         return (
           <td key={colId} className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
-            {row.fields.registryStatus || '—'}
+            {row.fields.registryStatus || EMPTY_CELL}
           </td>
         );
       case 'regNumber':
@@ -202,13 +222,13 @@ export const ExpertisesView: React.FC = () => {
             key={colId}
             className="py-3 px-3 font-mono text-slate-800 dark:text-slate-200 whitespace-nowrap"
           >
-            {row.fields.regNumber || '—'}
+            {row.fields.regNumber || EMPTY_CELL}
           </td>
         );
       case 'regDate':
         return (
           <td key={colId} className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-            {formatZepbDate(row.fields.regDate)}
+            {formatCellDate(row.fields.regDate)}
           </td>
         );
       case 'tempNumber':
@@ -217,13 +237,13 @@ export const ExpertisesView: React.FC = () => {
             key={colId}
             className="py-3 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap"
           >
-            {row.fields.tempNumber || '—'}
+            {row.fields.tempNumber || EMPTY_CELL}
           </td>
         );
       case 'tempNumberDate':
         return (
           <td key={colId} className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-            {formatZepbDate(row.fields.tempNumberDate)}
+            {formatCellDate(row.fields.tempNumberDate)}
           </td>
         );
       case 'erulNumber':
@@ -232,7 +252,7 @@ export const ExpertisesView: React.FC = () => {
             key={colId}
             className="py-3 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap"
           >
-            {row.fields.erulNumber || '—'}
+            {row.fields.erulNumber || EMPTY_CELL}
           </td>
         );
       case 'conclusionNumber':
@@ -251,7 +271,7 @@ export const ExpertisesView: React.FC = () => {
       case 'signingDate':
         return (
           <td key={colId} className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-            {formatZepbDate(row.fields.signingDate)}
+            {formatCellDate(row.fields.signingDate)}
           </td>
         );
       case 'termUntil':
@@ -262,7 +282,7 @@ export const ExpertisesView: React.FC = () => {
                 Бессрочно
               </span>
             ) : (
-              <div>{formatZepbDate(row.fields.termUntil)}</div>
+              <div>{formatCellDate(row.fields.termUntil)}</div>
             )}
             {row.expertise?.term ? (
               <div className="text-[10px] text-slate-400">({row.expertise.term} л.)</div>
@@ -275,7 +295,7 @@ export const ExpertisesView: React.FC = () => {
             key={colId}
             className="py-3 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap"
           >
-            {row.fields.expertOrgInn || '—'}
+            {row.fields.expertOrgInn || EMPTY_CELL}
           </td>
         );
       case 'conclusionVerdict':
@@ -285,7 +305,7 @@ export const ExpertisesView: React.FC = () => {
             className="py-3 px-3 min-w-[200px] max-w-[260px] text-slate-600 dark:text-slate-300"
           >
             <div className="line-clamp-2" title={row.fields.conclusionVerdict}>
-              {row.fields.conclusionVerdict || '—'}
+              {row.fields.conclusionVerdict || EMPTY_CELL}
             </div>
           </td>
         );
@@ -299,11 +319,11 @@ export const ExpertisesView: React.FC = () => {
                 className="inline-flex items-center gap-1 text-blue-600 hover:underline font-medium text-left cursor-pointer"
               >
                 <Building2 className="w-3 h-3 shrink-0" />
-                <span className="line-clamp-2">{row.fields.applicantName || '—'}</span>
+                <span className="line-clamp-2">{row.fields.applicantName || EMPTY_CELL}</span>
                 <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-60" />
               </button>
             ) : (
-              <span>{row.fields.applicantName || '—'}</span>
+              <span>{row.fields.applicantName || EMPTY_CELL}</span>
             )}
           </td>
         );
@@ -313,7 +333,7 @@ export const ExpertisesView: React.FC = () => {
             key={colId}
             className="py-3 px-3 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap"
           >
-            {row.fields.applicantInn || '—'}
+            {row.fields.applicantInn || EMPTY_CELL}
           </td>
         );
       case 'expertiseObject':
@@ -323,7 +343,7 @@ export const ExpertisesView: React.FC = () => {
             className="py-3 px-3 min-w-[200px] max-w-[260px] text-slate-700 dark:text-slate-300"
           >
             <div className="line-clamp-2" title={row.fields.expertiseObject}>
-              {row.fields.expertiseObject || '—'}
+              {row.fields.expertiseObject || EMPTY_CELL}
             </div>
           </td>
         );
@@ -334,7 +354,7 @@ export const ExpertisesView: React.FC = () => {
             className="py-3 px-3 min-w-[220px] max-w-[300px] font-medium text-slate-900 dark:text-slate-100"
           >
             <div className="line-clamp-2" title={row.fields.zepbName}>
-              {row.fields.zepbName || '—'}
+              {row.fields.zepbName || EMPTY_CELL}
             </div>
           </td>
         );
@@ -345,14 +365,14 @@ export const ExpertisesView: React.FC = () => {
             className="py-3 px-3 min-w-[190px] max-w-[250px] text-slate-600 dark:text-slate-300"
           >
             <div className="line-clamp-2" title={row.fields.expertOrgName}>
-              {row.fields.expertOrgName || '—'}
+              {row.fields.expertOrgName || EMPTY_CELL}
             </div>
           </td>
         );
       case 'exclusionDate':
         return (
           <td key={colId} className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-            {formatZepbDate(row.fields.exclusionDate)}
+            {formatCellDate(row.fields.exclusionDate)}
           </td>
         );
       case 'linkedZepb':
@@ -367,13 +387,16 @@ export const ExpertisesView: React.FC = () => {
                 {row.registryRecords.length}
               </span>
             ) : (
-              <span className="text-slate-400">—</span>
+              <span className="text-slate-400">{EMPTY_CELL}</span>
             )}
           </td>
         );
       case 'actions':
         return (
-          <td key={colId} className="py-2.5 px-3 text-center whitespace-nowrap">
+          <td
+            key={colId}
+            className="py-2.5 px-3 text-center whitespace-nowrap sticky right-0 z-20 bg-inherit border-l border-[#DFE6ED]/70 dark:border-slate-700/70 shadow-[-8px_0_12px_-10px_rgba(21,50,75,0.35)]"
+          >
             <div className="inline-flex items-center gap-1.5">
               {row.expertise && (
                 <PearlButton
@@ -393,7 +416,7 @@ export const ExpertisesView: React.FC = () => {
                   variant="secondary"
                   size="sm"
                   onClick={() => setRecordToBind(row.primaryRegistryRecord ?? null)}
-                  icon={<Link2 className="w-3.5 h-3.5 text-[#159B72]" />}
+                  icon={<Link2 className="w-3.5 h-3.5 text-[#0E7354]" />}
                   title="Привязать запись реестра к экспертизе CRM"
                 >
                   {row.source === 'merged' ? 'Изменить' : 'Привязать'}
@@ -425,7 +448,7 @@ export const ExpertisesView: React.FC = () => {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
-              Экспертизы промышленной безопасности
+              Реестр экспертиз и ЗЭПБ
             </h1>
             <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
               Единый список: свои экспертизы CRM и импортированные записи реестра ЗЭПБ.
@@ -458,17 +481,17 @@ export const ExpertisesView: React.FC = () => {
               variant="secondary"
               size="sm"
               onClick={() => exportExpertisesXLS(rows)}
-              icon={<FileSpreadsheet className="w-3.5 h-3.5 text-[#159B72]" />}
+              icon={<FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354]" />}
             >
               Экспорт ЭПБ XLS
             </PearlButton>
 
             {canEdit && (
               <PearlButton
-                variant="primary"
+                variant="secondary"
                 size="sm"
                 onClick={() => setIsSmartImportOpen(true)}
-                icon={<Upload className="w-3.5 h-3.5" />}
+                icon={<Upload className="w-3.5 h-3.5 text-[#0358A1]" />}
               >
                 Smart Import (ЗЭПБ XLSX)
               </PearlButton>
@@ -614,8 +637,13 @@ export const ExpertisesView: React.FC = () => {
             По заданным фильтрам ничего не найдено
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <TableScrollArea className="overflow-x-auto" title="Таблица прокручивается по горизонтали">
             <table className="w-full text-left text-[13px]">
+              <colgroup>
+                {visibleColumns.map((col) => (
+                  <col key={col.id} className={COLUMN_PRIORITY[col.id] || ''} />
+                ))}
+              </colgroup>
               <thead className="bg-[#F5F7FA] dark:bg-slate-800/80 border-b border-[#DFE6ED] dark:border-slate-800 text-[12px] font-semibold uppercase tracking-wider text-[#345064] dark:text-slate-400">
                 <tr>
                   {visibleColumns.map((col) => (
@@ -627,6 +655,10 @@ export const ExpertisesView: React.FC = () => {
                         col.id === 'expand' ||
                         col.id === 'source'
                           ? 'text-center'
+                          : ''
+                      } ${
+                        col.id === 'actions'
+                          ? 'sticky right-0 z-30 bg-[#F5F7FA] dark:bg-slate-800/95 border-l border-[#DFE6ED]/70 dark:border-slate-700/70 shadow-[-8px_0_12px_-10px_rgba(21,50,75,0.35)]'
                           : ''
                       }`}
                     >
@@ -640,7 +672,7 @@ export const ExpertisesView: React.FC = () => {
                   const isExpanded = Boolean(expandedKeys[row.key]);
                   return (
                     <React.Fragment key={row.key}>
-                      <tr className="hover:bg-blue-50/25 dark:hover:bg-slate-800/40 transition-colors align-top">
+                      <tr className="bg-white dark:bg-slate-900 hover:bg-blue-50/25 dark:hover:bg-slate-800/40 transition-colors align-top">
                         {visibleColumns.map((col) => renderCell(row, col.id))}
                       </tr>
                       {isExpanded && (
@@ -671,7 +703,7 @@ export const ExpertisesView: React.FC = () => {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableScrollArea>
         )}
       </div>
 
