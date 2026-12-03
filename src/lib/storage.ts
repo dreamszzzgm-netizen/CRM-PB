@@ -952,7 +952,7 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     assigneeIds: taskData.assigneeIds && taskData.assigneeIds.length > 0 ? taskData.assigneeIds : [taskData.assigneeId || currentUser.id],
     headExecutorId: taskData.headExecutorId || taskData.assigneeId || currentUser.id,
     authorId: taskData.authorId || currentUser.id,
-    createdAt: taskData.createdAt || new Date().toISOString(),
+    createdAt: taskData.createdAt || existingTask?.createdAt || new Date().toISOString(),
     deadline: taskData.deadline || new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
     reminder: taskData.reminder,
     priority: taskData.priority || 'medium',
