@@ -5,6 +5,7 @@ import { TASK_TYPE_LABELS } from '../../lib/checklist-templates';
 import { getCalendarColorOption } from '../../lib/calendar-colors';
 import { PearlButton } from '@/components/ui/pearl-button';
 import { TearOffCalendar, type CalendarNotes } from '@/components/ui/tear-off-calendar';
+import MagicCalendar, { type CalendarEffect, type CalendarMoment } from '@/components/ui/magic-calendar';
 import { CalendarEventModal } from './CalendarEventModal';
 import { TaskTypeColorsModal } from './TaskTypeColorsModal';
 import {
@@ -18,6 +19,9 @@ import {
   Pin,
   LayoutGrid,
   Calendar as CalendarIcon,
+  CalendarDays,
+  Volume2,
+  VolumeX,
   Plus,
   Link2,
   CalendarCheck,
@@ -80,7 +84,8 @@ export const CalendarView: React.FC = () => {
     setSelectedOrgId,
   } = useApp();
 
-  const [viewMode, setViewMode] = useState<'tear_off' | 'grid'>('tear_off');
+  const [viewMode, setViewMode] = useState<'tear_off' | 'grid' | 'magic'>('tear_off');
+  const [magicSound, setMagicSound] = useState(true);
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedDay, setSelectedDay] = useState<string | null>(() => toLocalDateKey(new Date()));
   const [filterType, setFilterType] = useState<string>('all');
@@ -257,6 +262,34 @@ export const CalendarView: React.FC = () => {
     return { eventCounts: counts, eventDots: dots };
   }, [filteredEvents, getEventColorStyle]);
 
+  // Map CRM events to MagicCalendar moments
+  const magicMoments = useMemo<CalendarMoment[]>(() => {
+    const effectByType: Record<CalendarEvent['type'], CalendarEffect> = {
+      custom: 'confetti',
+      visit: 'kites',
+      deadline: 'glitter',
+      doc_expiry: 'bonfire',
+      exp_expiry: 'fireworks',
+    };
+    return filteredEvents
+      .map((ev) => {
+        const [yStr, mStr, dStr] = ev.dateStr.split('-');
+        const yNum = Number(yStr);
+        const mNum = Number(mStr);
+        const dNum = Number(dStr);
+        if (!yNum || !mNum || !dNum) return null;
+        return {
+          year: yNum,
+          month: mNum,
+          day: dNum,
+          title: ev.title,
+          effect: effectByType[ev.type] || 'confetti',
+          color: getEventColorStyle(ev).dotHex,
+        } satisfies CalendarMoment;
+      })
+      .filter((item): item is CalendarMoment => item !== null);
+  }, [filteredEvents, getEventColorStyle]);
+
   // Task types currently appearing in events (for compact legend display)
   const visibleTaskTypes = useMemo(() => {
     const present = new Set<TaskType>();
@@ -404,7 +437,7 @@ export const CalendarView: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
-            {viewMode === 'tear_off' ? 'Календарь' : `${monthNames[month]} ${year}`}
+            {viewMode === 'grid' ? `${monthNames[month]} ${year}` : 'Календарь'}
           </h1>
           <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
             График выездов на ОПО, дедлайнов задач, пользовательских событий и контрольных сроков по 116-ФЗ.
@@ -432,11 +465,11 @@ export const CalendarView: React.FC = () => {
             </PearlButton>
           )}
 
-          <div className="flex items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800/80 p-1 rounded-lg border border-[#DFE6ED] dark:border-slate-700">
+          <div className="flex flex-wrap items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800/80 p-1 rounded-lg border border-[#DFE6ED] dark:border-slate-700">
             <button
               type="button"
               onClick={() => setViewMode('tear_off')}
-              className={`h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 viewMode === 'tear_off'
                   ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-xs border border-[#DFE6ED] dark:border-slate-700'
                   : 'text-[#345064] dark:text-slate-300 hover:text-[#15324B]'
@@ -448,7 +481,7 @@ export const CalendarView: React.FC = () => {
             <button
               type="button"
               onClick={() => setViewMode('grid')}
-              className={`h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 viewMode === 'grid'
                   ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-xs border border-[#DFE6ED] dark:border-slate-700'
                   : 'text-[#345064] dark:text-slate-300 hover:text-[#15324B]'
@@ -456,6 +489,18 @@ export const CalendarView: React.FC = () => {
             >
               <LayoutGrid className="w-3.5 h-3.5" />
               Сетка месяца
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('magic')}
+              className={`h-7 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                viewMode === 'magic'
+                  ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-xs border border-[#DFE6ED] dark:border-slate-700'
+                  : 'text-[#345064] dark:text-slate-300 hover:text-[#15324B]'
+              }`}
+            >
+              <CalendarDays className="w-3.5 h-3.5" />
+              Календарь событий
             </button>
           </div>
 
@@ -552,23 +597,68 @@ export const CalendarView: React.FC = () => {
         </button>
       </div>
 
-      {viewMode === 'tear_off' ? (
-        <div className="grid grid-cols-1 min-[1380px]:grid-cols-[minmax(0,880px)_minmax(320px,1fr)] gap-5 items-start">
-          {/* Interactive Tear-Off Calendar Pad */}
-          <div className="w-full overflow-hidden">
-            <TearOffCalendar
-              defaultMonth={currentDate}
-              locale="ru-RU"
-              weekStartsOn={1}
-              accent="#0358A1"
-              notes={notes}
-              onNotesChange={setNotes}
-              eventCounts={eventCounts}
-              eventDots={eventDots}
-              onSelectDay={handleTearOffSelectDay}
-              onMonthChange={handleTearOffMonthChange}
-            />
-          </div>
+      {viewMode === 'tear_off' || viewMode === 'magic' ? (
+        <div
+          className={`grid grid-cols-1 gap-5 items-start ${
+            viewMode === 'tear_off'
+              ? 'min-[1380px]:grid-cols-[minmax(0,880px)_minmax(320px,1fr)]'
+              : 'lg:grid-cols-[minmax(320px,420px)_minmax(0,1fr)]'
+          }`}
+        >
+          {viewMode === 'tear_off' ? (
+            /* Interactive Tear-Off Calendar Pad */
+            <div className="w-full overflow-hidden">
+              <TearOffCalendar
+                defaultMonth={currentDate}
+                locale="ru-RU"
+                weekStartsOn={1}
+                accent="#0358A1"
+                notes={notes}
+                onNotesChange={setNotes}
+                eventCounts={eventCounts}
+                eventDots={eventDots}
+                onSelectDay={handleTearOffSelectDay}
+                onMonthChange={handleTearOffMonthChange}
+              />
+            </div>
+          ) : (
+            /* Third Calendar Mode: Interactive Events & Moments Calendar */
+            <div className="w-full flex flex-col items-center lg:items-start gap-3">
+              <MagicCalendar
+                locale="ru"
+                weekStart={1}
+                birthday={null}
+                defaultMonth={currentDate}
+                defaultSelectedDate={selectedDay}
+                moments={magicMoments}
+                sound={magicSound}
+                volume={0.45}
+                onSelectDay={handleTearOffSelectDay}
+                onMonthChange={handleTearOffMonthChange}
+                className="max-w-[420px]"
+              />
+              <div className="w-full max-w-[420px] flex items-center justify-between px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 text-xs text-[#345064] dark:text-slate-400">
+                <span>Анимации праздников и событий CRM</span>
+                <button
+                  type="button"
+                  onClick={() => setMagicSound((v) => !v)}
+                  className="inline-flex items-center gap-1.5 font-medium text-[#0358A1] dark:text-sky-300 hover:underline cursor-pointer"
+                >
+                  {magicSound ? (
+                    <>
+                      <Volume2 className="w-3.5 h-3.5" />
+                      Звук вкл.
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="w-3.5 h-3.5" />
+                      Без звука
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Synced CRM Control Events Panel */}
           <aside className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-4 space-y-4">

@@ -3,9 +3,12 @@ import type { Expertise, HazardObject, Organization, ZepbRegistryRecord } from '
 import { isZepbUnlimitedDate } from './zepb-import';
 import {
   buildExpertiseUnifiedRows,
+  buildUnifiedRowForZepbRecord,
   countExpertiseUnifiedRows,
   countUnifiedRows,
   filterExpertiseUnifiedRows,
+  isInteractiveTableTarget,
+  resolveExpertiseExperts,
   type BuildExpertiseUnifiedRowsInput,
 } from './expertise-unified';
 
@@ -385,5 +388,77 @@ describe('краевые случаи', () => {
     expect(rows[0].fields.applicantName).toBe('ООО «СинтезПромСервис»');
     expect(rows[0].fields.applicantInn).toBe('7708123456');
     expect(rows[0].fields.expertiseObject).toBe('Резервуар РВС-3000');
+  });
+});
+
+describe('помощники карточки экспертизы и двойного клика', () => {
+  it('resolveExpertiseExperts учитывает expertNames и legacy expertName', () => {
+    expect(
+      resolveExpertiseExperts(
+        makeExpertise({
+          expertName: 'Иванов И.И.',
+          expertNames: ['Иванов И.И.', 'Петров П.П.'],
+        })
+      )
+    ).toEqual(['Иванов И.И.', 'Петров П.П.']);
+
+    expect(
+      resolveExpertiseExperts(
+        makeExpertise({
+          expertName: 'Сидоров С.С., Козлов К.К.',
+          expertNames: undefined,
+        })
+      )
+    ).toEqual(['Сидоров С.С.', 'Козлов К.К.']);
+
+    expect(resolveExpertiseExperts(null)).toEqual([]);
+  });
+
+  it('buildUnifiedRowForZepbRecord строит merged-карточку при наличии привязки и imported без неё', () => {
+    const exp = makeExpertise({ id: 'exp-1', hazardObjectId: 'opo-1' });
+    const linkedRecord = makeRecord({ id: 'zepb-1', linkedExpertiseId: 'exp-1' });
+    const freeRecord = makeRecord({ id: 'zepb-2', regNumber: '00-ТУ-99999-2026' });
+
+    const mergedRow = buildUnifiedRowForZepbRecord({
+      record: linkedRecord,
+      expertises: [exp],
+      zepbRegistry: [linkedRecord, freeRecord],
+      organizations: [makeOrganization()],
+      hazardObjects: [makeHazardObject()],
+    });
+
+    expect(mergedRow.source).toBe('merged');
+    expect(mergedRow.key).toBe('exp:exp-1');
+    expect(mergedRow.expertise?.id).toBe('exp-1');
+    expect(mergedRow.organization?.id).toBe('org-1');
+    expect(mergedRow.hazardObject?.id).toBe('opo-1');
+
+    const importedRow = buildUnifiedRowForZepbRecord({
+      record: freeRecord,
+      expertises: [exp],
+      zepbRegistry: [linkedRecord, freeRecord],
+      organizations: [makeOrganization()],
+      hazardObjects: [makeHazardObject()],
+    });
+
+    expect(importedRow.source).toBe('imported');
+    expect(importedRow.key).toBe('zepb:zepb-2');
+    expect(importedRow.expertise).toBeUndefined();
+    expect(importedRow.primaryRegistryRecord?.id).toBe('zepb-2');
+  });
+
+  it('isInteractiveTableTarget распознаёт кнопки и ссылки, но пропускает обычные ячейки', () => {
+    expect(isInteractiveTableTarget(null)).toBe(false);
+    expect(
+      isInteractiveTableTarget({
+        closest: (selector: string) =>
+          selector.includes('button') ? ({} as Element) : null,
+      } as unknown as EventTarget)
+    ).toBe(true);
+    expect(
+      isInteractiveTableTarget({
+        closest: () => null,
+      } as unknown as EventTarget)
+    ).toBe(false);
   });
 });

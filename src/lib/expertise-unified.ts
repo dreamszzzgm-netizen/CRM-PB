@@ -381,3 +381,70 @@ export function countUnifiedRows(
 
   return expertises.length + imported;
 }
+
+const INTERACTIVE_ROW_SELECTOR =
+  'button, a, input, select, textarea, label, [role="button"], [role="link"]';
+
+/** Проверяет, пришёлся ли клик/двойной клик на интерактивный элемент внутри строки таблицы. */
+export function isInteractiveTableTarget(target: EventTarget | null): boolean {
+  if (!target || typeof (target as Element).closest !== 'function') return false;
+  return Boolean((target as Element).closest(INTERACTIVE_ROW_SELECTOR));
+}
+
+/** Возвращает список ФИО экспертов из карточки ЭПБ (учитывает expertNames и legacy expertName). */
+export function resolveExpertiseExperts(
+  expertise?: Pick<Expertise, 'expertName' | 'expertNames'> | null
+): string[] {
+  if (!expertise) return [];
+  if (Array.isArray(expertise.expertNames) && expertise.expertNames.length > 0) {
+    const cleaned = expertise.expertNames.map((item) => item.trim()).filter(Boolean);
+    if (cleaned.length > 0) return cleaned;
+  }
+  return (expertise.expertName || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+/** Строит объединённую карточку строки для отдельной записи реестра ЗЭПБ. */
+export function buildUnifiedRowForZepbRecord(params: {
+  record: ZepbRegistryRecord;
+  expertises: Expertise[];
+  zepbRegistry: ZepbRegistryRecord[];
+  organizations: Organization[];
+  hazardObjects: HazardObject[];
+}): ExpertiseUnifiedRow {
+  const { record, expertises, zepbRegistry, organizations, hazardObjects } = params;
+  const linkedExpertise = record.linkedExpertiseId
+    ? expertises.find((item) => item.id === record.linkedExpertiseId)
+    : undefined;
+
+  if (linkedExpertise) {
+    const linkedRecords = zepbRegistry.filter(
+      (item) => item.linkedExpertiseId === linkedExpertise.id
+    );
+    const organization = organizations.find(
+      (item) => item.id === linkedExpertise.organizationId
+    );
+    const hazardObject = linkedExpertise.hazardObjectId
+      ? hazardObjects.find((item) => item.id === linkedExpertise.hazardObjectId)
+      : undefined;
+
+    return createRow({
+      key: `exp:${linkedExpertise.id}`,
+      source: 'merged',
+      expertise: linkedExpertise,
+      registryRecords: linkedRecords.length > 0 ? linkedRecords : [record],
+      organization,
+      hazardObject,
+      danglingLink: false,
+    });
+  }
+
+  return createRow({
+    key: `zepb:${record.id}`,
+    source: 'imported',
+    registryRecords: [record],
+    danglingLink: Boolean(record.linkedExpertiseId),
+  });
+}

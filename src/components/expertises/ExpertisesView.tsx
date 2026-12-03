@@ -9,6 +9,8 @@ import {
   buildExpertiseUnifiedRows,
   countExpertiseUnifiedRows,
   filterExpertiseUnifiedRows,
+  isInteractiveTableTarget,
+  resolveExpertiseExperts,
   UNIFIED_STATUS_FILTER_OPTIONS,
   type ExpertiseUnifiedRow,
   type ExpertiseUnifiedSource,
@@ -16,12 +18,18 @@ import {
   type ExpertiseUnifiedStatusFilter,
   type ExpertiseUnifiedStatusTone,
 } from '../../lib/expertise-unified';
-import { Expertise, ZepbRegistryRecord } from '../../types';
+import { Expertise, HazardObject, Organization, ZepbRegistryRecord } from '../../types';
 import { SmartImportModal } from './SmartImportModal';
 import { ExpertiseDialog } from './ExpertiseDialog';
+import { ExpertiseCardModal } from './ExpertiseCardModal';
 import { ExpertiseEmailModal } from './ExpertiseEmailModal';
 import { ExpertiseUnifiedRowDetails } from './ExpertiseUnifiedRowDetails';
 import { ZepbBindModal } from './ZepbBindModal';
+import { DocxGenerateModal } from '../common/DocxGenerateModal';
+import {
+  EpbConclusionExportModal,
+  type EpbConclusionDraftInput,
+} from '../organizations/EpbConclusionExportModal';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { PearlButton } from '@/components/ui/pearl-button';
@@ -40,6 +48,7 @@ import {
   ChevronRight,
   Trash2,
   AlertTriangle,
+  X,
 } from 'lucide-react';
 
 const STATUS_TONE_CLASS: Record<ExpertiseUnifiedStatusTone, string> = {
@@ -77,18 +86,38 @@ export const ExpertisesView: React.FC = () => {
     uiConfig,
     globalSearch,
     setSelectedOrgId,
+    openOrganizationDetail,
     setActiveTab,
+    createOrUpdateExp,
+    deleteExp,
     linkZepbToExpertise,
     deleteZepbRecord,
+    addToast,
   } = useApp();
 
   const [isSmartImportOpen, setIsSmartImportOpen] = useState(false);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isCrmColumnsOpen, setIsCrmColumnsOpen] = useState(false);
+  const [activeCardKey, setActiveCardKey] = useState<string | null>(null);
   const [emailModalState, setEmailModalState] = useState<{
     isOpen: boolean;
     expertise: Expertise | null;
   }>({ isOpen: false, expertise: null });
+  const [docxTarget, setDocxTarget] = useState<{
+    expertise: Expertise;
+    organization?: Organization;
+    hazardObject?: HazardObject;
+  } | null>(null);
+  const [conclusionExportState, setConclusionExportState] = useState<{
+    isOpen: boolean;
+    expertise?: Expertise;
+    draft: EpbConclusionDraftInput | null;
+  }>({ isOpen: false, draft: null });
+  const [previewFile, setPreviewFile] = useState<{
+    fileName: string;
+    subtitle: string;
+    fileDataUrl: string;
+  } | null>(null);
   const [sourceFilter, setSourceFilter] = useState<ExpertiseUnifiedSourceFilter>('all');
   const [expSearch, setExpSearch] = useState('');
   const [expStatusFilter, setExpStatusFilter] =
@@ -96,6 +125,7 @@ export const ExpertisesView: React.FC = () => {
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [recordToBind, setRecordToBind] = useState<ZepbRegistryRecord | null>(null);
   const [recordToDelete, setRecordToDelete] = useState<ZepbRegistryRecord | null>(null);
+  const [expertiseToDelete, setExpertiseToDelete] = useState<Expertise | null>(null);
 
   const canEdit = currentUser.role !== 'viewer';
 
@@ -146,11 +176,24 @@ export const ExpertisesView: React.FC = () => {
     [rows, sourceFilter, expStatusFilter, globalSearch, expSearch]
   );
 
+  const activeCardRow = useMemo(() => {
+    if (!activeCardKey) return null;
+    const direct = rows.find((r) => r.key === activeCardKey);
+    if (direct) return direct;
+    if (activeCardKey.startsWith('zepb:')) {
+      const recordId = activeCardKey.slice(5);
+      return (
+        rows.find((r) => r.registryRecords.some((rec) => rec.id === recordId)) ?? null
+      );
+    }
+    return null;
+  }, [rows, activeCardKey]);
+
   const toggleExpanded = (key: string) =>
     setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const openOrganization = (organizationId: string) => {
-    setSelectedOrgId(organizationId);
+    openOrganizationDetail(organizationId, 'expertises');
     setActiveTab('organizations');
   };
 
@@ -672,7 +715,18 @@ export const ExpertisesView: React.FC = () => {
                   const isExpanded = Boolean(expandedKeys[row.key]);
                   return (
                     <React.Fragment key={row.key}>
-                      <tr className="bg-white dark:bg-slate-900 hover:bg-blue-50/25 dark:hover:bg-slate-800/40 transition-colors align-top">
+                      <tr
+                        onDoubleClick={(e) => {
+                          if (isInteractiveTableTarget(e.target)) return;
+                          setActiveCardKey(row.key);
+                        }}
+                        title={
+                          row.expertise
+                            ? 'Дважды нажмите на строку, чтобы открыть карточку экспертизы'
+                            : 'Дважды нажмите на строку, чтобы открыть карточку записи ЗЭПБ'
+                        }
+                        className="bg-white dark:bg-slate-900 hover:bg-blue-50/25 dark:hover:bg-slate-800/40 transition-colors align-top cursor-pointer"
+                      >
                         {visibleColumns.map((col) => renderCell(row, col.id))}
                       </tr>
                       {isExpanded && (
@@ -732,8 +786,126 @@ export const ExpertisesView: React.FC = () => {
 
       <ZepbBindModal record={recordToBind} onClose={() => setRecordToBind(null)} />
 
+      <ExpertiseCardModal
+        isOpen={Boolean(activeCardRow)}
+        row={activeCardRow}
+        onClose={() => setActiveCardKey(null)}
+        onOpenOrganization={(organizationId) => {
+          setActiveCardKey(null);
+          openOrganization(organizationId);
+        }}
+        onOpenDocx={(exp, org, opo) =>
+          setDocxTarget({ expertise: exp, organization: org, hazardObject: opo })
+        }
+        onOpenConclusionExport={(exp, org, opo) =>
+          setConclusionExportState({
+            isOpen: true,
+            expertise: exp,
+            draft: {
+              expertiseId: exp.id,
+              name: exp.name,
+              type: exp.type,
+              conclusionNumber: exp.conclusionNumber,
+              date: exp.date,
+              regNumber: exp.regNumber,
+              expertNames: resolveExpertiseExperts(exp),
+              participants: exp.participants || [],
+              opo,
+              customerOrg: org,
+              orderNumber: exp.orderNumber,
+              orderDate: exp.orderDate,
+              objectSerialNumber: exp.objectSerialNumber,
+              objectUsageMode: exp.objectUsageMode,
+            },
+          })
+        }
+        onOpenEmail={(exp) => setEmailModalState({ isOpen: true, expertise: exp })}
+        onBindRecord={(rec) => setRecordToBind(rec)}
+        onRequestDeleteExpertise={(exp) => setExpertiseToDelete(exp)}
+        onRequestDeleteRecord={(rec) => setRecordToDelete(rec)}
+        onOpenPreview={(preview) => setPreviewFile(preview)}
+      />
+
+      {docxTarget && (
+        <DocxGenerateModal
+          scope="expertise"
+          org={docxTarget.organization}
+          opo={docxTarget.hazardObject}
+          expertise={docxTarget.expertise}
+          participants={docxTarget.expertise.participants}
+          onClose={() => setDocxTarget(null)}
+        />
+      )}
+
+      {conclusionExportState.isOpen && conclusionExportState.draft && (
+        <EpbConclusionExportModal
+          isOpen={conclusionExportState.isOpen}
+          onClose={() =>
+            setConclusionExportState((prev) => ({ ...prev, isOpen: false }))
+          }
+          draft={conclusionExportState.draft}
+          onAddToast={addToast}
+          onApplyDraftUpdates={(updates) => {
+            const targetExp = conclusionExportState.expertise;
+            if (!targetExp || !canEdit) return;
+            createOrUpdateExp({
+              id: targetExp.id,
+              organizationId: targetExp.organizationId,
+              name: targetExp.name,
+              orderNumber: updates.orderNumber,
+              orderDate: updates.orderDate,
+              objectSerialNumber: updates.objectSerialNumber,
+              objectUsageMode: updates.objectUsageMode,
+              participants:
+                updates.participants.length > 0
+                  ? updates.participants
+                  : targetExp.participants,
+            });
+          }}
+        />
+      )}
+
+      {previewFile && (
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          onClick={() => setPreviewFile(null)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3 border-b border-[#DFE6ED] dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-[#15324B] dark:text-slate-100 truncate">
+                  {previewFile.fileName}
+                </div>
+                <div className="text-xs text-[#345064] dark:text-slate-400 truncate">
+                  {previewFile.subtitle}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewFile(null)}
+                className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg"
+                aria-label="Закрыть просмотр"
+              >
+                <X className="w-4 h-4 relative z-10" />
+              </button>
+            </div>
+            <div className="p-4 overflow-auto flex-1 flex items-center justify-center bg-[#F5F7FA] dark:bg-slate-950">
+              <img
+                src={previewFile.fileDataUrl}
+                alt={previewFile.fileName}
+                className="max-w-full max-h-[75vh] object-contain rounded-lg"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmDialog
         isOpen={Boolean(recordToDelete)}
+        zIndexClass="z-[80]"
         title="Удалить запись из реестра ЗЭПБ?"
         message={`Запись «${recordToDelete?.regNumber || ''}» будет удалена из реестра. Связанная экспертиза CRM затронута не будет.`}
         confirmText="Удалить"
@@ -744,6 +916,25 @@ export const ExpertisesView: React.FC = () => {
             deleteZepbRecord(recordToDelete.id);
           }
           setRecordToDelete(null);
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(expertiseToDelete)}
+        zIndexClass="z-[80]"
+        title="Удалить экспертизу?"
+        message={`Заключение «${expertiseToDelete?.name || ''}» будет удалено из реестра. Привязанные записи реестра ЗЭПБ останутся в реестре без привязки.`}
+        confirmText="Удалить"
+        isDestructive
+        onCancel={() => setExpertiseToDelete(null)}
+        onConfirm={() => {
+          if (expertiseToDelete) {
+            deleteExp(expertiseToDelete.id);
+            if (activeCardKey === `exp:${expertiseToDelete.id}`) {
+              setActiveCardKey(null);
+            }
+          }
+          setExpertiseToDelete(null);
         }}
       />
     </div>
