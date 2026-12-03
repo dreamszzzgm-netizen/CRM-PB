@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Task, TaskPriority, TaskStatus } from '../../types';
 import {
@@ -113,16 +113,25 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
     }
   };
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   return (
     <div
-      className="fixed inset-0 z-40 bg-slate-950/45 backdrop-blur-xs flex justify-end xl:static xl:inset-auto xl:z-auto xl:bg-transparent xl:backdrop-blur-none xl:block"
+      className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-4 bg-slate-950/55 backdrop-blur-xs animate-in fade-in"
       onClick={onClose}
-      role="complementary"
-      aria-label={`Детали задачи: ${task.title}`}
     >
-      <aside
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="task-detail-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[480px] xl:max-w-none h-full xl:h-auto xl:max-h-[calc(100vh-2rem)] xl:sticky xl:top-4 bg-white dark:bg-slate-900 border-l xl:border border-[#DFE6ED] dark:border-slate-800 xl:rounded-xl shadow-xl xl:shadow-xs flex flex-col overflow-hidden"
+        className="w-full max-w-3xl max-h-[92vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
       >
         {/* Top Header */}
         <div className="px-4 py-3.5 border-b border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA]/70 dark:bg-slate-900 flex items-start justify-between gap-2">
@@ -137,7 +146,10 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                 </span>
               )}
             </div>
-            <h2 className="text-[15px] font-semibold leading-snug text-[#15324B] dark:text-slate-100 break-words">
+            <h2
+              id="task-detail-title"
+              className="text-[15px] font-semibold leading-snug text-[#15324B] dark:text-slate-100 break-words"
+            >
               {task.title}
             </h2>
           </div>
@@ -165,8 +177,8 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
               type="button"
               onClick={onClose}
               className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md"
-              title="Закрыть панель деталей"
-              aria-label="Закрыть панель деталей"
+              title="Закрыть карточку задачи"
+              aria-label="Закрыть карточку задачи"
             >
               <X className="w-3.5 h-3.5 relative z-10" />
             </button>
@@ -367,7 +379,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             {isReadOnly ? 'Открыть карточку' : 'Редактировать задачу'}
           </PearlButton>
         </div>
-      </aside>
+      </div>
     </div>
   );
 };

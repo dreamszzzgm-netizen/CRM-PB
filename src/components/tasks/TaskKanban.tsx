@@ -17,7 +17,6 @@ import {
 interface TaskKanbanProps {
   tasks: Task[];
   selectedTaskId?: string | null;
-  hasDetailPanel?: boolean;
   onOpenTask: (taskId: string) => void;
 }
 
@@ -32,7 +31,6 @@ const KANBAN_COLUMNS: { id: TaskStatus; title: string; color: string; badgeBg: s
 export const TaskKanban: React.FC<TaskKanbanProps> = ({
   tasks,
   selectedTaskId,
-  hasDetailPanel = false,
   onOpenTask,
 }) => {
   const { organizations, users, createOrUpdateTask, currentUser } = useApp();
@@ -136,11 +134,7 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
   };
 
   return (
-    <div
-      className={`grid grid-cols-1 md:grid-cols-2 ${
-        hasDetailPanel ? 'xl:grid-cols-3 2xl:grid-cols-4' : 'xl:grid-cols-5'
-      } gap-3.5 items-start`}
-    >
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5 items-start">
       {KANBAN_COLUMNS.map((col) => {
         const colTasks = tasks.filter((t) => t.status === col.id);
         const isDropTarget = Boolean(

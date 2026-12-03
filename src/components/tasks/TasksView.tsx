@@ -897,47 +897,38 @@ export const TasksView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Content: Kanban/List + Task Detail Panel */}
-      <div
-        className={
-          detailTask
-            ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_440px] gap-4 items-start'
-            : ''
-        }
-      >
-        <div className="min-w-0">
-          {viewMode === 'kanban' ? (
-            <TaskKanban
-              tasks={sortedTasks}
-              selectedTaskId={detailTask?.id || null}
-              hasDetailPanel={Boolean(detailTask)}
-              onOpenTask={(id) => setDetailTaskId(id)}
-            />
-          ) : (
-            <TaskList
-              tasks={sortedTasks}
-              selectedTaskId={detailTask?.id || null}
-              sortBy={sortBy}
-              sortOrder={sortOrder}
-              onSortColumn={handleSortColumn}
-              onOpenTask={(id) => setDetailTaskId(id)}
-              onDeleteTask={(task) => setTaskToDelete(task)}
-              onOpenColumnsConfig={() => setIsColumnsModalOpen(true)}
-            />
-          )}
-        </div>
-
-        {detailTask && (
-          <TaskDetailPanel
-            task={detailTask}
-            onClose={() => setDetailTaskId(null)}
-            onOpenFullEdit={(id) => {
-              setSelectedTaskId(id);
-              setIsNewTaskOpen(true);
-            }}
+      {/* Main Content: Kanban/List (task card opens as a separate modal) */}
+      <div className="min-w-0">
+        {viewMode === 'kanban' ? (
+          <TaskKanban
+            tasks={sortedTasks}
+            selectedTaskId={detailTask?.id || null}
+            onOpenTask={(id) => setDetailTaskId(id)}
+          />
+        ) : (
+          <TaskList
+            tasks={sortedTasks}
+            selectedTaskId={detailTask?.id || null}
+            sortBy={sortBy}
+            sortOrder={sortOrder}
+            onSortColumn={handleSortColumn}
+            onOpenTask={(id) => setDetailTaskId(id)}
+            onDeleteTask={(task) => setTaskToDelete(task)}
+            onOpenColumnsConfig={() => setIsColumnsModalOpen(true)}
           />
         )}
       </div>
+
+      {detailTask && (
+        <TaskDetailPanel
+          task={detailTask}
+          onClose={() => setDetailTaskId(null)}
+          onOpenFullEdit={(id) => {
+            setSelectedTaskId(id);
+            setIsNewTaskOpen(true);
+          }}
+        />
+      )}
 
       {/* Task Edit / Create Dialog */}
       <TaskDialog
