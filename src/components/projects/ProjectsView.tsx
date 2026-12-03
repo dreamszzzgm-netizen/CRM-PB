@@ -24,10 +24,12 @@ import {
   Search,
   Sparkles,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { ProjectFormDialog } from './ProjectFormDialog';
 import { ProjectTemplateWizard } from './ProjectTemplateWizard';
 import { ProjectDetailModal } from './ProjectDetailModal';
+import { ProjectStatusDialog } from './ProjectStatusDialog';
 
 type SortMode = 'deadline' | 'start' | 'progress' | 'name';
 
@@ -56,6 +58,7 @@ export const ProjectsView: React.FC = () => {
     selectedProjectTab,
     setSelectedProjectTab,
     setSelectedProjectId,
+    setProjectStatus,
   } = useApp();
 
   const [search, setSearch] = useState('');
@@ -63,6 +66,7 @@ export const ProjectsView: React.FC = () => {
   const [managerFilter, setManagerFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all');
   const [sortBy, setSortBy] = useState<SortMode>('deadline');
+  const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
 
   const isReadOnly = currentUser.role === 'viewer';
   const query = (globalSearch || search).trim().toLowerCase();
@@ -133,13 +137,14 @@ export const ProjectsView: React.FC = () => {
       (project) => project.status === 'new' || project.status === 'in_progress'
     ).length;
     const completed = projects.filter((project) => project.status === 'completed').length;
+    const cancelled = projects.filter((project) => project.status === 'cancelled').length;
     const problematic = projects.filter(
       (project) =>
         project.status !== 'completed' &&
         project.status !== 'cancelled' &&
         (projectMetrics.get(project.id)?.overdue || 0) > 0
     ).length;
-    return { total: projects.length, active, completed, problematic };
+    return { total: projects.length, active, completed, problematic, cancelled };
   }, [projects, projectMetrics]);
 
   const openProject = (project: Project) => {
@@ -185,7 +190,10 @@ export const ProjectsView: React.FC = () => {
           {
             label: 'Всего проектов',
             value: summary.total,
-            hint: 'в реестре',
+            hint:
+              summary.cancelled > 0
+                ? `в реестре · отменено: ${summary.cancelled}`
+                : 'в реестре',
             icon: <FolderKanban className="w-4 h-4" />,
             tone: 'text-[#0358A1] bg-[#E8EFF3] dark:bg-sky-950/50 dark:text-sky-300',
           },
@@ -342,7 +350,9 @@ export const ProjectsView: React.FC = () => {
                     <tr
                       key={project.id}
                       onClick={() => openProject(project)}
-                      className="bg-white dark:bg-slate-900 hover:bg-blue-50/30 dark:hover:bg-slate-800/40 transition-colors cursor-pointer align-top"
+                      className={`bg-white dark:bg-slate-900 hover:bg-blue-50/30 dark:hover:bg-slate-800/40 transition-colors cursor-pointer align-top ${
+                        project.status === 'cancelled' ? 'opacity-65' : ''
+                      }`}
                     >
                       <td className="py-3 px-4 max-w-[280px]">
                         <div className="flex items-start gap-2">
@@ -423,18 +433,36 @@ export const ProjectsView: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            openProject(project);
-                          }}
-                          className="pearl-btn pearl-btn-secondary h-7 px-2.5 rounded-md text-[11px]"
-                        >
-                          <span className="relative z-10 inline-flex items-center gap-1">
-                            Открыть <ArrowRight className="w-3 h-3" />
-                          </span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          {!isReadOnly &&
+                            project.status !== 'completed' &&
+                            project.status !== 'cancelled' && (
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setCancelTargetId(project.id);
+                                }}
+                                title="Отменить проект"
+                                aria-label={`Отменить проект ${project.number}`}
+                                className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md text-[#BA2138]"
+                              >
+                                <XCircle className="w-3.5 h-3.5 relative z-10" />
+                              </button>
+                            )}
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openProject(project);
+                            }}
+                            className="pearl-btn pearl-btn-secondary h-7 px-2.5 rounded-md text-[11px]"
+                          >
+                            <span className="relative z-10 inline-flex items-center gap-1">
+                              Открыть <ArrowRight className="w-3 h-3" />
+                            </span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -461,6 +489,21 @@ export const ProjectsView: React.FC = () => {
           onClose={() => setSelectedProjectId(null)}
         />
       )}
+      <ProjectStatusDialog
+        isOpen={cancelTargetId !== null}
+        status="cancelled"
+        projectName={(() => {
+          const target = projects.find((item) => item.id === cancelTargetId);
+          return target ? `${target.number} · ${target.name}` : '';
+        })()}
+        onClose={() => setCancelTargetId(null)}
+        onConfirm={(reason) => {
+          if (cancelTargetId) {
+            setProjectStatus(cancelTargetId, 'cancelled', reason);
+          }
+          setCancelTargetId(null);
+        }}
+      />
     </div>
   );
 };
