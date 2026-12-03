@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { countUnifiedRows } from '../../lib/expertise-unified';
+import { PROJECT_STATUS_META } from '../../lib/project-management';
 import {
   Search,
   X,
@@ -8,10 +9,11 @@ import {
   ShieldAlert,
   FileCheck2,
   CheckSquare,
+  FolderKanban,
   ArrowUpRight,
 } from 'lucide-react';
 
-type SearchCategory = 'all' | 'organization' | 'opo' | 'expertise' | 'task';
+type SearchCategory = 'all' | 'organization' | 'opo' | 'expertise' | 'task' | 'project';
 
 interface GlobalSearchResult {
   id: string;
@@ -29,6 +31,7 @@ const CATEGORY_TABS: { id: SearchCategory; label: string }[] = [
   { id: 'opo', label: 'ОПО' },
   { id: 'expertise', label: 'Экспертизы' },
   { id: 'task', label: 'Задачи' },
+  { id: 'project', label: 'Проекты' },
 ];
 
 const TASK_STATUS_LABELS: Record<string, string> = {
@@ -67,12 +70,14 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     expertises,
     zepbRegistry,
     tasks,
+    projects,
     users,
     globalSearch,
     setGlobalSearch,
     setActiveTab,
     openOrganizationDetail,
     setSelectedTaskId,
+    openProjectDetail,
   } = useApp();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -306,7 +311,41 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       }
     }
 
-    return [...orgResults, ...opoResults, ...expertiseResults, ...taskResults];
+    const projectResults: GlobalSearchResult[] = [];
+    for (const project of projects) {
+      const parentOrg = orgById.get(project.organizationId);
+      const manager = userById.get(project.managerId);
+      if (
+        matchesText(
+          project.name,
+          project.number,
+          project.description,
+          parentOrg?.name,
+          parentOrg?.inn,
+          manager?.fullName
+        )
+      ) {
+        const parts = [project.number];
+        parts.push(PROJECT_STATUS_META[project.status]?.label || project.status);
+        if (parentOrg) parts.push(parentOrg.name);
+        projectResults.push({
+          id: `project-${project.id}`,
+          category: 'project',
+          kindLabel: 'Проект',
+          title: project.name,
+          subtitle: parts.join(' · '),
+          meta: project.plannedEndDate
+            ? `до ${new Date(project.plannedEndDate).toLocaleDateString('ru-RU')}`
+            : undefined,
+          onSelect: () => {
+            setActiveTab('projects');
+            openProjectDetail(project.id);
+          },
+        });
+      }
+    }
+
+    return [...orgResults, ...opoResults, ...expertiseResults, ...taskResults, ...projectResults];
   }, [
     normalizedQuery,
     compactQuery,
@@ -315,11 +354,13 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     expertises,
     zepbRegistry,
     tasks,
+    projects,
     orgById,
     userById,
     setActiveTab,
     openOrganizationDetail,
     setSelectedTaskId,
+    openProjectDetail,
     setGlobalSearch,
   ]);
 
@@ -330,6 +371,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       opo: 0,
       expertise: 0,
       task: 0,
+      project: 0,
     };
     for (const item of allResults) {
       counts[item.category] += 1;
@@ -395,6 +437,8 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
         return <FileCheck2 className="w-4 h-4 text-[#0E7354] dark:text-emerald-400 shrink-0" />;
       case 'task':
         return <CheckSquare className="w-4 h-4 text-[#345064] dark:text-slate-300 shrink-0" />;
+      case 'project':
+        return <FolderKanban className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />;
     }
   };
 
@@ -413,7 +457,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
             if (!isOpen) setIsOpen(true);
           }}
           onKeyDown={handleInputKeyDown}
-          placeholder="Поиск по организациям, ИНН, ОПО, ЭПБ и задачам..."
+          placeholder="Поиск по организациям, ИНН, ОПО, ЭПБ, задачам и проектам..."
           aria-label="Глобальный поиск по CRM"
           aria-expanded={isOpen}
           role="combobox"

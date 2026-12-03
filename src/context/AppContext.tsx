@@ -24,6 +24,8 @@ import {
   EmailTemplate,
   DocumentLibraryCategory,
   DocumentLibraryItem,
+  Project,
+  ProjectStatus,
 } from '../types';
 import {
   initStorage,
@@ -34,6 +36,14 @@ import {
   getOrganizations,
   getOrgContacts,
   getTasks,
+  getProjects,
+  createProject as createStorageProject,
+  updateProject as updateStorageProject,
+  setProjectStatus as setStorageProjectStatus,
+  addProjectTask as addStorageProjectTask,
+  activateProjectStage as activateStorageProjectStage,
+  skipProjectStage as skipStorageProjectStage,
+  reorderProjectStages as reorderStorageProjectStages,
   getHazardObjects,
   getDocuments,
   getExpertises,
@@ -99,8 +109,10 @@ import {
   syncLibraryDocumentTemplateLinks as syncStorageLibraryDocumentTemplates,
   resetToDemoData as resetStorageDemoData,
   logAudit,
+  type CreateProjectInput,
 } from '../lib/storage';
 import { getDefaultUiConfig, getVisibleConfigItems } from '../lib/ui-config';
+import { PROJECT_STATUS_META } from '../lib/project-management';
 import { ZepbParsedRow } from '../lib/zepb-import';
 import {
   buildRegistryApplicationValues,
@@ -120,6 +132,14 @@ export type OrgDetailSubTab =
   | 'contracts'
   | 'history';
 export type OrgQuickViewFilter = 'all' | 'attention' | 'archived';
+export type ProjectDetailTab =
+  | 'overview'
+  | 'tasks'
+  | 'stages'
+  | 'documents'
+  | 'participants'
+  | 'calendar'
+  | 'history';
 
 export interface ToastMessage {
   id: string;
@@ -136,6 +156,7 @@ interface AppContextType {
   users: User[];
   organizations: Organization[];
   tasks: Task[];
+  projects: Project[];
   hazardObjects: HazardObject[];
   documents: DocumentItem[];
   expertises: Expertise[];
@@ -161,6 +182,11 @@ interface AppContextType {
   openOrganizationDetail: (orgId: string, subTab?: OrgDetailSubTab) => void;
   selectedTaskId: string | null;
   setSelectedTaskId: (id: string | null) => void;
+  selectedProjectId: string | null;
+  setSelectedProjectId: (id: string | null) => void;
+  selectedProjectTab: ProjectDetailTab;
+  setSelectedProjectTab: (tab: ProjectDetailTab) => void;
+  openProjectDetail: (projectId: string, tab?: ProjectDetailTab) => void;
   
   // Modal states
   isNewOrgOpen: boolean;
@@ -169,6 +195,8 @@ interface AppContextType {
   setIsNewTaskOpen: (open: boolean) => void;
   isProjectTemplateOpen: boolean;
   setIsProjectTemplateOpen: (open: boolean) => void;
+  isProjectCreateOpen: boolean;
+  setIsProjectCreateOpen: (open: boolean) => void;
 
   // Global search & organization quick view filter
   globalSearch: string;
@@ -215,6 +243,20 @@ interface AppContextType {
   linkZepbToExpertise: (recordId: string, expertiseId: string | null) => void;
   deleteZepbRecord: (recordId: string) => void;
   applyTemplate: (templateId: string, orgId: string, assigneeId?: string) => Task[];
+  createProject: (input: CreateProjectInput) => { project: Project; tasks: Task[]; created: boolean };
+  updateProject: (projectId: string, patch: Partial<Project>, options?: { reason?: string }) => Project;
+  setProjectStatus: (projectId: string, status: ProjectStatus, reason?: string) => Project;
+  addProjectTask: (
+    projectId: string,
+    task: Partial<Task> & { title: string; organizationId: string }
+  ) => Task;
+  activateProjectStage: (projectId: string, stageId: string) => Task | undefined;
+  skipProjectStage: (projectId: string, stageId: string, skipped: boolean) => Project | undefined;
+  reorderProjectStages: (
+    projectId: string,
+    stageId: string,
+    direction: 'up' | 'down'
+  ) => Project | undefined;
   updateSettings: (settings: NotificationSettings) => void;
   updateUiConfig: (config: UiConfigState) => void;
   resetUiConfig: () => void;
@@ -278,6 +320,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [orgContacts, setOrgContacts] = useState<OrgContact[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [hazardObjects, setHazardObjects] = useState<HazardObject[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [expertises, setExpertises] = useState<Expertise[]>([]);
@@ -300,6 +343,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedOrgId, setSelectedOrgIdState] = useState<string | null>(null);
   const [selectedOrgSubTab, setSelectedOrgSubTab] = useState<OrgDetailSubTab>('overview');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectIdState] = useState<string | null>(null);
+  const [selectedProjectTab, setSelectedProjectTab] = useState<ProjectDetailTab>('overview');
+
+  const setSelectedProjectId = useCallback((id: string | null) => {
+    setSelectedProjectIdState(id);
+    if (!id) setSelectedProjectTab('overview');
+  }, []);
+
+  const openProjectDetail = useCallback(
+    (projectId: string, tab: ProjectDetailTab = 'overview') => {
+      setSelectedProjectIdState(projectId);
+      setSelectedProjectTab(tab);
+      setActiveTab('projects');
+    },
+    []
+  );
 
   const setSelectedOrgId = useCallback((id: string | null) => {
     setSelectedOrgIdState(id);
@@ -315,6 +374,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isNewOrgOpen, setIsNewOrgOpen] = useState<boolean>(false);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState<boolean>(false);
   const [isProjectTemplateOpen, setIsProjectTemplateOpen] = useState<boolean>(false);
+  const [isProjectCreateOpen, setIsProjectCreateOpen] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
   const [orgQuickViewFilter, setOrgQuickViewFilter] = useState<OrgQuickViewFilter>('all');
 
@@ -337,6 +397,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOrganizations(getOrganizations());
     setOrgContacts(getOrgContacts());
     setTasks(getTasks());
+    setProjects(getProjects());
     setHazardObjects(getHazardObjects());
     setDocuments(getDocuments());
     setExpertises(getExpertises());
@@ -626,6 +687,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return created;
   };
 
+  const createProject = (input: CreateProjectInput) => {
+    const result = createStorageProject(input);
+    addToast({
+      type: result.created ? 'success' : 'info',
+      title: result.created ? 'Проект создан' : 'Проект уже создан',
+      message: result.created
+        ? `${result.project.number} · ${result.project.name} · задач: ${result.tasks.length}`
+        : `${result.project.number} · повторная отправка формы заблокирована`,
+    });
+    return result;
+  };
+
+  const updateProject = (
+    projectId: string,
+    patch: Partial<Project>,
+    options?: { reason?: string }
+  ) => {
+    const updated = updateStorageProject(projectId, patch, options);
+    addToast({
+      type: 'success',
+      title: 'Проект сохранён',
+      message: `${updated.number} · ${updated.name}`,
+    });
+    return updated;
+  };
+
+  const setProjectStatus = (
+    projectId: string,
+    status: ProjectStatus,
+    reason?: string
+  ) => {
+    const updated = setStorageProjectStatus(projectId, status, reason);
+    addToast({
+      type: status === 'cancelled' ? 'info' : 'success',
+      title: `Проект: ${PROJECT_STATUS_META[status].label.toLowerCase()}`,
+      message: `${updated.number} · ${updated.name}`,
+    });
+    return updated;
+  };
+
+  const addProjectTask = (
+    projectId: string,
+    task: Partial<Task> & { title: string; organizationId: string }
+  ) => {
+    const saved = addStorageProjectTask(projectId, task);
+    addToast({
+      type: 'success',
+      title: 'Задача добавлена в проект',
+      message: saved.title,
+    });
+    return saved;
+  };
+
+  const activateProjectStage = (projectId: string, stageId: string) => {
+    const activated = activateStorageProjectStage(projectId, stageId);
+    addToast({
+      type: activated ? 'success' : 'warning',
+      title: activated ? 'Этап активирован' : 'Этап пока нельзя активировать',
+      message: activated ? activated.title : 'Сначала завершите зависимости этапа',
+    });
+    return activated;
+  };
+
+  const skipProjectStage = (projectId: string, stageId: string, skipped: boolean) => {
+    const updated = skipStorageProjectStage(projectId, stageId, skipped);
+    if (updated) {
+      addToast({
+        type: 'info',
+        title: skipped ? 'Этап пропущен' : 'Этап возвращён в работу',
+      });
+    }
+    return updated;
+  };
+
+  const reorderProjectStages = (
+    projectId: string,
+    stageId: string,
+    direction: 'up' | 'down'
+  ) => reorderStorageProjectStages(projectId, stageId, direction);
+
   const updateSettings = (settings: NotificationSettings) => {
     saveNotificationSettings(settings);
     addToast({
@@ -879,6 +1020,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         users,
         organizations,
         tasks,
+        projects,
         hazardObjects,
         documents,
         expertises,
@@ -898,12 +1040,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openOrganizationDetail,
         selectedTaskId,
         setSelectedTaskId,
+        selectedProjectId,
+        setSelectedProjectId,
+        selectedProjectTab,
+        setSelectedProjectTab,
+        openProjectDetail,
         isNewOrgOpen,
         setIsNewOrgOpen,
         isNewTaskOpen,
         setIsNewTaskOpen,
         isProjectTemplateOpen,
         setIsProjectTemplateOpen,
+        isProjectCreateOpen,
+        setIsProjectCreateOpen,
         globalSearch,
         setGlobalSearch,
         orgQuickViewFilter,
@@ -937,6 +1086,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         linkZepbToExpertise,
         deleteZepbRecord,
         applyTemplate,
+        createProject,
+        updateProject,
+        setProjectStatus,
+        addProjectTask,
+        activateProjectStage,
+        skipProjectStage,
+        reorderProjectStages,
         updateSettings,
         updateUiConfig,
         resetUiConfig,

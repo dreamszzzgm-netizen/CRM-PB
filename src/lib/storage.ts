@@ -8,6 +8,10 @@ import {
   ExpertiseNumbering,
   NomenclatureCounters,
   ProjectTemplate,
+  Project,
+  ProjectStage,
+  ProjectStatus,
+  TaskType,
   AuditLog,
   NotificationSettings,
   ImportReport,
@@ -45,6 +49,19 @@ import {
 } from './mock-data';
 import { PREDEFINED_PROJECT_TEMPLATES } from './project-templates';
 import { DEFAULT_CHECKLIST_TEMPLATES } from './checklist-templates';
+import {
+  addDaysToDateKey,
+  buildProjectDependencies,
+  buildProjectStages,
+  buildProjectTaskPlan,
+  calculateProjectPlannedEndDate,
+  canActivateTask,
+  deriveProjectStatus,
+  generateProjectNumber,
+  getProjectTasks,
+  parseDateKey,
+  type ProjectTaskPlanOverride,
+} from './project-management';
 import { getDefaultUiConfig, mergeUiConfig } from './ui-config';
 import {
   INITIAL_NPA_DICTIONARIES,
@@ -69,6 +86,7 @@ export const STORAGE_KEYS = {
   DOCUMENTS: 'pb_documents_v1',
   EXPERTISES: 'pb_expertises_v1',
   TASKS: 'pb_tasks_v1',
+  PROJECTS: 'pb_projects_v1',
   COMMENTS: 'pb_comments_v1',
   HISTORY: 'pb_history_v1',
   NUMBERING: 'pb_numbering_v1',
@@ -180,6 +198,9 @@ export function initStorage() {
   }
   if (!localStorage.getItem(STORAGE_KEYS.TASKS)) {
     localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(INITIAL_TASKS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.PROJECTS)) {
+    localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify([]));
   }
   if (!localStorage.getItem(STORAGE_KEYS.NUMBERING)) {
     localStorage.setItem(STORAGE_KEYS.NUMBERING, JSON.stringify(INITIAL_EXPERTISE_NUMBERING));
@@ -951,6 +972,16 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     fileName: taskData.fileName,
     attachments: taskData.attachments || [],
     predecessorId: taskData.predecessorId,
+    dependsOnTaskIds:
+      taskData.dependsOnTaskIds !== undefined
+        ? taskData.dependsOnTaskIds
+        : existingTask?.dependsOnTaskIds,
+    projectId:
+      taskData.projectId !== undefined ? taskData.projectId : existingTask?.projectId,
+    projectStageId:
+      taskData.projectStageId !== undefined
+        ? taskData.projectStageId
+        : existingTask?.projectStageId,
     projectTemplateId: taskData.projectTemplateId,
     nomenclatureId: taskData.nomenclatureId,
     nomenclatureIndex: taskData.nomenclatureIndex,
@@ -989,6 +1020,12 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     details: `${isNew ? 'Создана' : 'Обновлена'} задача «${item.title}»`,
   });
 
+  if (item.projectId) {
+    syncProjectTaskGates(item.projectId);
+    recomputeProjectStatus(item.projectId);
+    logProjectTaskEvent(item.projectId, item, isNew ? 'task_added' : 'task_updated');
+  }
+
   return item;
 };
 
@@ -1008,6 +1045,12 @@ export const deleteTask = (id: string) => {
       entityId: id,
       details: `Удалена задача «${item.title}»`,
     });
+
+    if (item.projectId) {
+      removeTaskFromProject(item.projectId, item.id);
+      recomputeProjectStatus(item.projectId);
+      logProjectTaskEvent(item.projectId, item, 'task_deleted');
+    }
   }
 };
 
@@ -1463,6 +1506,650 @@ export const applyProjectTemplate = (templateId: string, orgId: string, assignee
   return createdTasks;
 };
 
+// ==================== PROJECTS ====================
+export interface CreateProjectTaskOverride extends ProjectTaskPlanOverride {}
+
+export interface CreateProjectInput {
+  mode: 'manual' | 'template';
+  name?: string;
+  description?: string;
+  organizationId: string;
+  hazardObjectId?: string;
+  taskType?: TaskType;
+  templateId?: string;
+  managerId: string;
+  assigneeIds?: string[];
+  startDate: string;
+  plannedEndDate?: string;
+  overrides?: Record<number, CreateProjectTaskOverride>;
+  creationKey?: string;
+}
+
+const PROJECT_DATE_SUFFIX = 'T12:00:00.000Z';
+
+const buildChecklistForTask = (taskId: string, taskType: TaskType): TaskChecklistItem[] =>
+  (DEFAULT_CHECKLIST_TEMPLATES[taskType] || []).map((stepText, idx) => ({
+    id: `cl-${taskId}-${idx}`,
+    taskId,
+    text: stepText,
+    isChecked: false,
+    sortOrder: idx + 1,
+  }));
+
+const buildTaskDeadline = (dateKey: string): string =>
+  `${dateKey}${PROJECT_DATE_SUFFIX}`;
+
+export const getProjects = (): Project[] => {
+  return getStored<Project[]>(STORAGE_KEYS.PROJECTS, []);
+};
+
+export const getProjectById = (id: string): Project | undefined =>
+  getProjects().find((project) => project.id === id);
+
+export const createProject = (
+  input: CreateProjectInput
+): { project: Project; tasks: Task[]; created: boolean } => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может создавать проекты');
+  }
+
+  const existingProjects = getProjects();
+  if (input.creationKey) {
+    const existing = existingProjects.find(
+      (project) => project.creationKey === input.creationKey
+    );
+    if (existing) {
+      return {
+        project: existing,
+        tasks: getTasks().filter((task) => task.projectId === existing.id),
+        created: false,
+      };
+    }
+  }
+
+  const organization = getOrganizationById(input.organizationId);
+  if (!organization) throw new Error('Не выбрана организация проекта');
+  const manager = getUsers().find((user) => user.id === input.managerId);
+  if (!manager) throw new Error('Не выбран руководитель проекта');
+  if (!parseDateKey(input.startDate)) throw new Error('Некорректная дата начала проекта');
+
+  const template =
+    input.mode === 'template' && input.templateId
+      ? getProjectTemplates().find((item) => item.id === input.templateId)
+      : undefined;
+  if (input.mode === 'template' && !template) {
+    throw new Error('Шаблон проекта не найден');
+  }
+
+  const projectName = (input.name || template?.name || '').trim();
+  if (!projectName) throw new Error('Укажите наименование проекта');
+
+  const nowIso = new Date().toISOString();
+  const projectId = `project-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const projectNumber = generateProjectNumber(existingProjects);
+  const plan = template
+    ? buildProjectTaskPlan({
+        template,
+        startDate: input.startDate,
+        defaultAssigneeId: input.managerId,
+        overrides: input.overrides,
+      })
+    : [];
+
+  const taskIdsByTemplateIndex: Record<number, string> = {};
+  const createdTasks: Task[] = plan.map((item, index) => {
+    const taskId = `task-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`;
+    taskIdsByTemplateIndex[item.templateIndex] = taskId;
+    const dependencyTaskIds = item.dependsOnTemplateIndexes
+      .map((dependencyIndex) => taskIdsByTemplateIndex[dependencyIndex])
+      .filter(Boolean);
+    const assigneeId = item.assigneeId || input.managerId;
+    const assigneeIds = Array.from(new Set([assigneeId, ...(input.assigneeIds || [])]));
+    const hazardObject = input.hazardObjectId
+      ? getHazardObjects().find((item) => item.id === input.hazardObjectId)
+      : undefined;
+
+    return {
+      id: taskId,
+      title: item.title,
+      description:
+        item.description || `Создано в рамках проекта «${projectName}»`,
+      organizationId: input.organizationId,
+      assigneeId,
+      assigneeIds,
+      headExecutorId: input.managerId,
+      authorId: currentUser.id,
+      createdAt: nowIso,
+      deadline: buildTaskDeadline(item.plannedDate),
+      priority: item.priority,
+      status: dependencyTaskIds.length > 0 ? 'waiting' : 'new',
+      taskType: item.taskType,
+      tags: ['Проект', projectNumber],
+      isTemplateBased: Boolean(template),
+      expertiseStatus: 'planned',
+      projectId,
+      projectStageId: `stage-${projectId}-${index + 1}`,
+      projectTemplateId: template?.id,
+      predecessorId: dependencyTaskIds[0],
+      dependsOnTaskIds: dependencyTaskIds,
+      checklist: buildChecklistForTask(taskId, item.taskType),
+      opoLinks: hazardObject
+        ? [
+            {
+              id: `lnk-${taskId}-opo`,
+              taskId,
+              opoId: hazardObject.id,
+              opoName: hazardObject.name,
+              isManual: false,
+            },
+          ]
+        : [],
+      updatedAt: nowIso,
+    };
+  });
+
+  const stages = buildProjectStages(projectId, plan, taskIdsByTemplateIndex).map(
+    (stage, index) => ({
+      ...stage,
+      status: index === 0 ? 'active' : stage.status,
+    })
+  );
+  const dependencies = buildProjectDependencies(projectId, plan, taskIdsByTemplateIndex);
+  const plannedEndDate =
+    input.plannedEndDate ||
+    calculateProjectPlannedEndDate(plan) ||
+    addDaysToDateKey(input.startDate, 14);
+
+  const project: Project = {
+    id: projectId,
+    number: projectNumber,
+    name: projectName,
+    description: input.description || template?.description || '',
+    organizationId: input.organizationId,
+    hazardObjectId: input.hazardObjectId || undefined,
+    taskType: input.taskType,
+    templateId: template?.id,
+    templateName: template?.name,
+    managerId: input.managerId,
+    assigneeIds: Array.from(new Set([input.managerId, ...(input.assigneeIds || [])])),
+    startDate: input.startDate,
+    plannedEndDate,
+    status: 'new',
+    creationKey: input.creationKey,
+    stages,
+    dependencies,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  setStored(STORAGE_KEYS.PROJECTS, [project, ...existingProjects]);
+  setStored(STORAGE_KEYS.TASKS, [...createdTasks, ...getTasks()]);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'created',
+    entityType: 'project',
+    entityId: project.id,
+    details: `Создан проект «${project.name}» (${project.number}), задач: ${createdTasks.length}${
+      template ? `, шаблон: «${template.name}»` : ''
+    }`,
+  });
+
+  return { project, tasks: createdTasks, created: true };
+};
+
+export const updateProject = (
+  projectId: string,
+  patch: Partial<Project>,
+  options?: { reason?: string }
+): Project => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять проекты');
+  }
+
+  const projects = getProjects();
+  const existing = projects.find((project) => project.id === projectId);
+  if (!existing) throw new Error('Проект не найден');
+
+  const nextStatus = patch.status || existing.status;
+  const statusChanged = nextStatus !== existing.status;
+  const reason = (
+    options?.reason ||
+    patch.pauseReason ||
+    patch.cancelReason ||
+    (nextStatus === existing.status
+      ? existing.pauseReason || existing.cancelReason
+      : '') ||
+    ''
+  ).trim();
+
+  if (nextStatus === 'paused' && !reason) {
+    throw new Error('Укажите причину приостановки проекта');
+  }
+  if (nextStatus === 'cancelled' && !reason) {
+    throw new Error('Укажите причину отмены проекта');
+  }
+
+  if (nextStatus === 'completed') {
+    const progress = getProjectTasks(existing, getTasks());
+    const mandatoryIds = new Set(
+      existing.stages.filter((stage) => stage.isMandatory).flatMap((stage) => stage.taskIds)
+    );
+    const mandatory = progress.filter((task) => mandatoryIds.has(task.id));
+    if (mandatory.some((task) => task.status !== 'done')) {
+      throw new Error('Нельзя завершить проект: не все обязательные этапы выполнены');
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const next: Project = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+    number: existing.number,
+    createdAt: existing.createdAt,
+    status: nextStatus,
+    stages: patch.stages || existing.stages,
+    dependencies: patch.dependencies || existing.dependencies,
+    pauseReason:
+      nextStatus === 'paused'
+        ? reason
+        : nextStatus === 'in_progress'
+        ? undefined
+        : patch.pauseReason ?? existing.pauseReason,
+    cancelReason:
+      nextStatus === 'cancelled' ? reason : patch.cancelReason ?? existing.cancelReason,
+    actualEndDate:
+      nextStatus === 'completed'
+        ? patch.actualEndDate || nowIso.slice(0, 10)
+        : nextStatus === 'in_progress' || nextStatus === 'new'
+        ? undefined
+        : patch.actualEndDate ?? existing.actualEndDate,
+    updatedAt: nowIso,
+  };
+
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    projects.map((project) => (project.id === projectId ? next : project))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: statusChanged ? 'status_changed' : 'updated',
+    entityType: 'project',
+    entityId: projectId,
+    details: statusChanged
+      ? `Проект «${next.name}»: статус «${existing.status}» → «${next.status}»${
+          reason ? `, причина: ${reason}` : ''
+        }`
+      : `Обновлены параметры проекта «${next.name}»`,
+    changes: statusChanged ? { status: next.status, reason } : undefined,
+  });
+
+  return next;
+};
+
+export const setProjectStatus = (
+  projectId: string,
+  status: ProjectStatus,
+  reason?: string
+): Project => updateProject(projectId, { status }, { reason });
+
+const syncProjectStages = (project: Project, tasks: Task[]): Project => {
+  let changed = false;
+  const stages = project.stages.map((stage) => {
+    if (stage.status === 'skipped') return stage;
+    const stageTasks = tasks.filter((task) => stage.taskIds.includes(task.id));
+    if (stageTasks.length === 0) return stage;
+    const allDone = stageTasks.every((task) => task.status === 'done');
+    const hasActive = stageTasks.some(
+      (task) => task.status === 'in_progress' || task.status === 'review'
+    );
+    const hasReady = stageTasks.some((task) => task.status === 'new');
+    const allWaiting = stageTasks.every((task) => task.status === 'waiting');
+    const nextStatus: ProjectStage['status'] = allDone
+      ? 'completed'
+      : hasActive
+      ? 'active'
+      : allWaiting
+      ? 'pending'
+      : hasReady
+      ? 'ready'
+      : 'pending';
+    if (nextStatus === stage.status) return stage;
+    changed = true;
+    return {
+      ...stage,
+      status: nextStatus,
+      completedAt: nextStatus === 'completed' ? stage.completedAt || new Date().toISOString() : undefined,
+    };
+  });
+  return changed ? { ...project, stages, updatedAt: new Date().toISOString() } : project;
+};
+
+export const recomputeProjectStatus = (projectId: string): Project | undefined => {
+  const projects = getProjects();
+  const project = projects.find((item) => item.id === projectId);
+  if (!project || project.status === 'paused' || project.status === 'cancelled') {
+    return project;
+  }
+
+  const tasks = getTasks();
+  const derived = deriveProjectStatus(project, tasks);
+  const withStages = syncProjectStages(project, getProjectTasks(project, tasks));
+  const next: Project = {
+    ...withStages,
+    status: derived,
+    actualEndDate:
+      derived === 'completed'
+        ? project.actualEndDate || new Date().toISOString().slice(0, 10)
+        : undefined,
+    updatedAt:
+      derived !== project.status || withStages !== project
+        ? new Date().toISOString()
+        : project.updatedAt,
+  };
+
+  if (derived !== project.status || withStages !== project) {
+    setStored(
+      STORAGE_KEYS.PROJECTS,
+      projects.map((item) => (item.id === projectId ? next : item))
+    );
+    if (derived !== project.status) {
+      const currentUser = getCurrentUser();
+      logAudit({
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'status_auto_changed',
+        entityType: 'project',
+        entityId: projectId,
+        details: `Проект «${project.name}»: статус автоматически изменён «${project.status}» → «${derived}»`,
+      });
+    }
+  }
+
+  return next;
+};
+
+export const syncProjectTaskGates = (projectId: string): void => {
+  const project = getProjectById(projectId);
+  if (!project || project.status === 'paused' || project.status === 'cancelled') return;
+
+  const tasks = getTasks();
+  const projectTasks = getProjectTasks(project, tasks);
+  let changed = 0;
+  const updated = tasks.map((task) => {
+    if (task.projectId !== projectId) return task;
+    const dependencies = task.dependsOnTaskIds || [];
+    if (dependencies.length === 0) return task;
+    const allDone = dependencies.every((dependencyId) => {
+      const dependency = projectTasks.find((item) => item.id === dependencyId);
+      return dependency?.status === 'done';
+    });
+    if (allDone && task.status === 'waiting') {
+      changed += 1;
+      return { ...task, status: 'new' as const, updatedAt: new Date().toISOString() };
+    }
+    if (!allDone && task.status === 'new') {
+      changed += 1;
+      return { ...task, status: 'waiting' as const, updatedAt: new Date().toISOString() };
+    }
+    return task;
+  });
+
+  if (changed > 0) {
+    setStored(STORAGE_KEYS.TASKS, updated);
+    const currentUser = getCurrentUser();
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'tasks_unblocked',
+      entityType: 'project',
+      entityId: projectId,
+      details: `Проект «${project.name}»: обновлены состояния ожидания задач (${changed})`,
+    });
+  }
+};
+
+const logProjectTaskEvent = (
+  projectId: string,
+  task: Task,
+  action: 'task_added' | 'task_updated' | 'task_deleted'
+): void => {
+  const currentUser = getCurrentUser();
+  const labels: Record<typeof action, string> = {
+    task_added: 'Добавлена задача',
+    task_updated: 'Изменена задача',
+    task_deleted: 'Удалена задача',
+  };
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action,
+    entityType: 'project',
+    entityId: projectId,
+    details: `${labels[action]} «${task.title}»`,
+  });
+};
+
+const removeTaskFromProject = (projectId: string, taskId: string): void => {
+  const projects = getProjects();
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) return;
+  const next: Project = {
+    ...project,
+    stages: project.stages.map((stage) => ({
+      ...stage,
+      taskIds: stage.taskIds.filter((id) => id !== taskId),
+    })),
+    dependencies: project.dependencies.filter(
+      (dependency) => dependency.taskId !== taskId && dependency.dependsOnTaskId !== taskId
+    ),
+    updatedAt: new Date().toISOString(),
+  };
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    projects.map((item) => (item.id === projectId ? next : item))
+  );
+};
+
+export const addProjectTask = (
+  projectId: string,
+  taskData: Partial<Task> & { title: string; organizationId: string }
+): Task => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может добавлять задачи');
+  }
+  const project = getProjectById(projectId);
+  if (!project) throw new Error('Проект не найден');
+
+  const taskId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const stageId = `stage-${projectId}-${project.stages.length + 1}`;
+  const deadlineDate = taskData.deadline
+    ? taskData.deadline.slice(0, 10)
+    : addDaysToDateKey(project.startDate, 14);
+  const nextProject: Project = {
+    ...project,
+    stages: [
+      ...project.stages,
+      {
+        id: stageId,
+        projectId,
+        title: taskData.title,
+        description: taskData.description,
+        order: project.stages.length + 1,
+        isMandatory: true,
+        taskIds: [taskId],
+        plannedStartDate: deadlineDate,
+        plannedEndDate: deadlineDate,
+        status: 'active',
+      },
+    ],
+    plannedEndDate:
+      deadlineDate > project.plannedEndDate ? deadlineDate : project.plannedEndDate,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    getProjects().map((item) => (item.id === projectId ? nextProject : item))
+  );
+
+  const saved = saveTask({
+    ...taskData,
+    id: taskId,
+    projectId,
+    projectStageId: stageId,
+    deadline: buildTaskDeadline(deadlineDate),
+    status: taskData.status || 'new',
+    checklist:
+      taskData.checklist && taskData.checklist.length > 0
+        ? taskData.checklist
+        : buildChecklistForTask(taskId, taskData.taskType || 'other'),
+  });
+
+  recomputeProjectStatus(projectId);
+  logProjectTaskEvent(projectId, saved, 'task_added');
+  return saved;
+};
+
+export const reorderProjectStages = (
+  projectId: string,
+  stageId: string,
+  direction: 'up' | 'down'
+): Project | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять этапы');
+  }
+  const projects = getProjects();
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) return undefined;
+
+  const sorted = [...project.stages].sort((a, b) => a.order - b.order);
+  const index = sorted.findIndex((stage) => stage.id === stageId);
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  if (index < 0 || targetIndex < 0 || targetIndex >= sorted.length) return project;
+
+  const [moved] = sorted.splice(index, 1);
+  sorted.splice(targetIndex, 0, moved);
+  const stages = sorted.map((stage, idx) => ({ ...stage, order: idx + 1 }));
+  const next: Project = { ...project, stages, updatedAt: new Date().toISOString() };
+
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    projects.map((item) => (item.id === projectId ? next : item))
+  );
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'stages_reordered',
+    entityType: 'project',
+    entityId: projectId,
+    details: `Проект «${project.name}»: изменён порядок этапов`,
+  });
+  return next;
+};
+
+export const activateProjectStage = (
+  projectId: string,
+  stageId: string
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может активировать этапы');
+  }
+  const project = getProjectById(projectId);
+  if (!project) return undefined;
+  const stage = project.stages.find((item) => item.id === stageId);
+  if (!stage) return undefined;
+  const tasks = getTasks();
+  const task = tasks.find((item) => stage.taskIds.includes(item.id));
+  if (!task || !canActivateTask(project, task, tasks)) return undefined;
+
+  const updated = tasks.map((item) =>
+    item.id === task.id
+      ? { ...item, status: 'new' as const, updatedAt: new Date().toISOString() }
+      : item
+  );
+  setStored(STORAGE_KEYS.TASKS, updated);
+  recomputeProjectStatus(projectId);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'stage_activated',
+    entityType: 'project',
+    entityId: projectId,
+    details: `Проект «${project.name}»: активирован этап «${stage.title}»`,
+  });
+  return updated.find((item) => item.id === task.id);
+};
+
+export const skipProjectStage = (
+  projectId: string,
+  stageId: string,
+  skipped: boolean
+): Project | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять этапы');
+  }
+  const projects = getProjects();
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) return undefined;
+  const stage = project.stages.find((item) => item.id === stageId);
+  if (!stage || stage.isMandatory) return project;
+
+  const tasks = getTasks();
+  const updatedTasks = tasks.map((task) => {
+    if (!stage.taskIds.includes(task.id)) return task;
+    if (skipped && task.status !== 'done' && task.status !== 'cancelled') {
+      return { ...task, status: 'cancelled' as const, updatedAt: new Date().toISOString() };
+    }
+    if (!skipped && task.status === 'cancelled') {
+      return {
+        ...task,
+        status: (task.dependsOnTaskIds || []).length > 0 ? ('waiting' as const) : ('new' as const),
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    return task;
+  });
+
+  const next: Project = {
+    ...project,
+    stages: project.stages.map((item) =>
+      item.id === stageId
+        ? { ...item, status: skipped ? 'skipped' : 'pending', completedAt: undefined }
+        : item
+    ),
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(STORAGE_KEYS.TASKS, updatedTasks);
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    projects.map((item) => (item.id === projectId ? next : item))
+  );
+  recomputeProjectStatus(projectId);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: skipped ? 'stage_skipped' : 'stage_returned',
+    entityType: 'project',
+    entityId: projectId,
+    details: `Проект «${project.name}»: этап «${stage.title}» ${
+      skipped ? 'пропущен' : 'возвращён в работу'
+    }`,
+  });
+  return next;
+};
+
 // ==================== AUDIT & SETTINGS ====================
 export const getAuditLogs = (): AuditLog[] => {
   return getStored<AuditLog[]>(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
@@ -1766,6 +2453,7 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(INITIAL_DOCUMENTS));
   localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(INITIAL_EXPERTISES));
   localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(INITIAL_TASKS));
+  localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify([]));
   localStorage.setItem(STORAGE_KEYS.NUMBERING, JSON.stringify(INITIAL_EXPERTISE_NUMBERING));
   localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(INITIAL_AUDIT_LOGS));
   localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(INITIAL_NOTIFICATION_SETTINGS));

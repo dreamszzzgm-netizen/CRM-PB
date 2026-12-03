@@ -9,6 +9,7 @@ import { ThemeToggle } from '@/components/common/ThemeToggle';
 const SECTION_TITLES: Record<SectionId, string> = {
   organizations: 'Организации',
   tasks: 'Задачи',
+  projects: 'Проекты',
   expertises: 'Экспертизы ПБ',
   npa: 'Справочник НПА',
   calendar: 'Календарь',

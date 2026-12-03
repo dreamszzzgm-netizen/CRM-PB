@@ -290,7 +290,12 @@ export interface Task {
   fileUrl?: string;
   fileName?: string;
   attachments?: TaskAttachment[];
+  /** Устаревшая одиночная зависимость; сохраняется для обратной совместимости. */
   predecessorId?: string;
+  /** Фактические зависимости задачи внутри проекта (может быть несколько). */
+  dependsOnTaskIds?: string[];
+  projectId?: string;
+  projectStageId?: string;
   projectTemplateId?: string;
   nomenclatureId?: string;
   nomenclatureIndex?: string;
@@ -326,8 +331,14 @@ export interface ProjectTemplateTask {
   title: string;
   taskType: TaskType;
   priority: TaskPriority;
+  /** Плановый срок в днях от даты старта проекта. */
   daysToDeadline: number;
+  /** Устаревшая одиночная зависимость; поддерживается для старых шаблонов. */
   predecessorIndex?: number;
+  /** Несколько предыдущих задач этапа. */
+  predecessorIndexes?: number[];
+  /** Необязательную задачу можно исключить при создании проекта. */
+  isMandatory?: boolean;
   description?: string;
 }
 
@@ -337,6 +348,59 @@ export interface ProjectTemplate {
   description: string;
   tasks: ProjectTemplateTask[];
   createdAt: string;
+}
+
+export type ProjectStatus = 'new' | 'in_progress' | 'paused' | 'completed' | 'cancelled';
+
+export type ProjectStageStatus = 'pending' | 'ready' | 'active' | 'completed' | 'skipped';
+
+export interface ProjectStage {
+  id: string;
+  projectId: string;
+  title: string;
+  description?: string;
+  order: number;
+  isMandatory: boolean;
+  taskIds: string[];
+  plannedStartDate?: string;
+  plannedEndDate?: string;
+  status: ProjectStageStatus;
+  completedAt?: string;
+}
+
+export interface ProjectDependency {
+  id: string;
+  projectId: string;
+  taskId: string;
+  dependsOnTaskId: string;
+  type: 'finish_to_start';
+}
+
+export interface Project {
+  id: string;
+  number: string;
+  name: string;
+  description: string;
+  organizationId: string;
+  hazardObjectId?: string;
+  /** Вид работ, если проект создан вручную. */
+  taskType?: TaskType;
+  templateId?: string;
+  templateName?: string;
+  managerId: string;
+  assigneeIds: string[];
+  startDate: string;
+  plannedEndDate: string;
+  actualEndDate?: string;
+  status: ProjectStatus;
+  pauseReason?: string;
+  cancelReason?: string;
+  /** Ключ идемпотентности, защищает от повторного создания при двойной отправке. */
+  creationKey?: string;
+  stages: ProjectStage[];
+  dependencies: ProjectDependency[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ImportReport {
@@ -406,6 +470,7 @@ export interface NotificationSettings {
 export type SectionId =
   | 'organizations'
   | 'tasks'
+  | 'projects'
   | 'expertises'
   | 'npa'
   | 'calendar'

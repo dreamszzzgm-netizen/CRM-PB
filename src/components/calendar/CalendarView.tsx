@@ -27,11 +27,12 @@ import {
   CalendarCheck,
   Pencil,
   Palette,
+  FolderKanban,
 } from 'lucide-react';
 
 interface CalendarEvent {
   id: string;
-  type: 'custom' | 'deadline' | 'visit' | 'doc_expiry' | 'exp_expiry';
+  type: 'custom' | 'deadline' | 'visit' | 'doc_expiry' | 'exp_expiry' | 'project';
   title: string;
   dateStr: string; // YYYY-MM-DD
   time?: string;
@@ -76,12 +77,15 @@ export const CalendarView: React.FC = () => {
     organizations,
     documents,
     expertises,
+    projects,
     calendarEvents,
     calendarTaskColors,
     currentUser,
     setSelectedTaskId,
     setIsNewTaskOpen,
     setSelectedOrgId,
+    openProjectDetail,
+    setActiveTab,
   } = useApp();
 
   const [viewMode, setViewMode] = useState<'tear_off' | 'grid' | 'magic'>('tear_off');
@@ -198,8 +202,38 @@ export const CalendarView: React.FC = () => {
       }
     });
 
+    // 5. Project milestones (start / planned end)
+    projects.forEach((project) => {
+      if (project.status === 'cancelled') return;
+      const org = organizations.find((o) => o.id === project.organizationId);
+      const startKey = (project.startDate || '').split('T')[0];
+      if (startKey) {
+        list.push({
+          id: `prj-start-${project.id}`,
+          type: 'project',
+          title: `Старт проекта: ${project.name}`,
+          dateStr: startKey,
+          subLabel: `Проект ${project.number} · старт`,
+          organizationName: org?.name,
+          rawItem: project,
+        });
+      }
+      const endKey = (project.plannedEndDate || '').split('T')[0];
+      if (endKey) {
+        list.push({
+          id: `prj-end-${project.id}`,
+          type: 'project',
+          title: `Завершение проекта: ${project.name}`,
+          dateStr: endKey,
+          subLabel: `Проект ${project.number} · плановое завершение`,
+          organizationName: org?.name,
+          rawItem: project,
+        });
+      }
+    });
+
     return list;
-  }, [calendarEvents, tasks, organizations, documents, expertises]);
+  }, [calendarEvents, tasks, organizations, documents, expertises, projects]);
 
   // Filter events
   const filteredEvents = useMemo(() => {
@@ -225,6 +259,15 @@ export const CalendarView: React.FC = () => {
           badgeClass: 'bg-sky-100 text-[#0358A1] dark:bg-sky-950/60 dark:text-sky-300',
           dotClass: 'bg-[#0358A1]',
           dotHex: '#0358A1',
+        };
+      }
+      if (ev.type === 'project') {
+        return {
+          chipClass:
+            'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+          badgeClass: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
+          dotClass: 'bg-indigo-600',
+          dotHex: '#4F46E5',
         };
       }
       if (ev.type === 'doc_expiry') {
@@ -270,6 +313,7 @@ export const CalendarView: React.FC = () => {
       deadline: 'glitter',
       doc_expiry: 'bonfire',
       exp_expiry: 'fireworks',
+      project: 'kites',
     };
     return filteredEvents
       .map((ev) => {
@@ -357,6 +401,9 @@ export const CalendarView: React.FC = () => {
     } else if (ev.type === 'deadline' || ev.type === 'visit') {
       setSelectedTaskId(ev.rawItem.id);
       setIsNewTaskOpen(true);
+    } else if (ev.type === 'project') {
+      setActiveTab('projects');
+      openProjectDetail(ev.rawItem.id);
     } else if (ev.rawItem.organizationId) {
       setSelectedOrgId(ev.rawItem.organizationId);
     }
@@ -419,6 +466,13 @@ export const CalendarView: React.FC = () => {
           dotClass: colorStyle.dotClass,
           label: 'Документ',
           Icon: AlertTriangle,
+        };
+      case 'project':
+        return {
+          badge: colorStyle.badgeClass,
+          dotClass: colorStyle.dotClass,
+          label: 'Проект',
+          Icon: FolderKanban,
         };
       case 'exp_expiry':
       default:
@@ -542,6 +596,7 @@ export const CalendarView: React.FC = () => {
             { id: 'deadline', label: 'Дедлайны задач' },
             { id: 'doc_expiry', label: 'Сроки документов' },
             { id: 'exp_expiry', label: 'Сроки ЭПБ' },
+            { id: 'project', label: 'Проекты' },
           ].map((f) => (
             <button
               key={f.id}

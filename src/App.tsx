@@ -127,6 +127,9 @@ const OrganizationsView = lazyWithRetry(() =>
     default: m.OrganizationsView,
   }))
 );
+const ProjectsView = lazyWithRetry(() =>
+  import('./components/projects/ProjectsView').then((m) => ({ default: m.ProjectsView }))
+);
 const TasksView = lazyWithRetry(() =>
   import('./components/tasks/TasksView').then((m) => ({ default: m.TasksView }))
 );
@@ -169,6 +172,7 @@ const MainContent: React.FC = () => {
               }
             >
               {activeTab === 'organizations' && <OrganizationsView />}
+              {activeTab === 'projects' && <ProjectsView />}
               {activeTab === 'tasks' && <TasksView />}
               {activeTab === 'expertises' && <ExpertisesView />}
               {activeTab === 'npa' && <NpaView />}

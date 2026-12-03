@@ -22,6 +22,7 @@ import {
   Scale,
   ShieldAlert,
   FilePlus2,
+  FolderKanban,
 } from 'lucide-react';
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -44,6 +45,7 @@ export const Header: React.FC = () => {
     openOrganizationDetail,
     setIsNewTaskOpen,
     setIsNewOrgOpen,
+    setIsProjectTemplateOpen,
     resetData,
     addToast,
   } = useApp();
@@ -74,6 +76,11 @@ export const Header: React.FC = () => {
       label: 'Задачи',
       icon: <CheckSquare className="w-4 h-4 shrink-0" />,
       alertBadge: overdueTasksCount > 0 ? overdueTasksCount : undefined,
+    },
+    projects: {
+      id: 'projects',
+      label: 'Проекты',
+      icon: <FolderKanban className="w-4 h-4 shrink-0" />,
     },
     expertises: {
       id: 'expertises',
@@ -114,7 +121,7 @@ export const Header: React.FC = () => {
     setIsMobileMenuOpen(false);
   };
 
-  const handleQuickCreateAction = (action: 'org' | 'task' | 'exp' | 'opo' | 'doc') => {
+  const handleQuickCreateAction = (action: 'org' | 'task' | 'project' | 'exp' | 'opo' | 'doc') => {
     setIsQuickAddOpen(false);
     setIsMobileMenuOpen(false);
 
@@ -127,6 +134,12 @@ export const Header: React.FC = () => {
     if (action === 'task') {
       setActiveTab('tasks');
       setIsNewTaskOpen(true);
+      return;
+    }
+
+    if (action === 'project') {
+      setActiveTab('projects');
+      setIsProjectTemplateOpen(true);
       return;
     }
 
@@ -170,12 +183,13 @@ export const Header: React.FC = () => {
   };
 
   const quickAddItems: Array<{
-    action: 'org' | 'task' | 'exp' | 'opo' | 'doc';
+    action: 'org' | 'task' | 'project' | 'exp' | 'opo' | 'doc';
     label: string;
     icon: React.ReactNode;
   }> = [
     { action: 'org', label: 'Организацию', icon: <Building2 className="w-4 h-4 text-sky-400 shrink-0" /> },
     { action: 'task', label: 'Задачу', icon: <CheckSquare className="w-4 h-4 text-sky-400 shrink-0" /> },
+    { action: 'project', label: 'Проект', icon: <FolderKanban className="w-4 h-4 text-sky-400 shrink-0" /> },
     { action: 'exp', label: 'Экспертизу ПБ', icon: <FileCheck2 className="w-4 h-4 text-sky-400 shrink-0" /> },
     { action: 'opo', label: 'Объект ОПО', icon: <ShieldAlert className="w-4 h-4 text-sky-400 shrink-0" /> },
     { action: 'doc', label: 'Документ', icon: <FilePlus2 className="w-4 h-4 text-sky-400 shrink-0" /> },

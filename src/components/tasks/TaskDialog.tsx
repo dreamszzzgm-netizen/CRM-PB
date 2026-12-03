@@ -616,6 +616,11 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       attachments,
       nomenclatureId: nomenclatureId || undefined,
       nomenclatureIndex: nomenclatureIndex || undefined,
+      projectId: existingTask?.projectId,
+      projectStageId: existingTask?.projectStageId,
+      dependsOnTaskIds: existingTask?.dependsOnTaskIds,
+      predecessorId: existingTask?.predecessorId,
+      projectTemplateId: existingTask?.projectTemplateId,
       checklist,
       opoLinks,
     });

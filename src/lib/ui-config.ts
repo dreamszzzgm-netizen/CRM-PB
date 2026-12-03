@@ -25,11 +25,19 @@ export const DEFAULT_SECTIONS_CONFIG: AccessConfigItem<SectionId>[] = [
     hiddenForRoles: [],
   },
   {
+    id: 'projects',
+    label: 'Проекты',
+    description: 'Проекты, этапы, зависимости и контроль комплекса работ',
+    enabled: true,
+    order: 3,
+    hiddenForRoles: [],
+  },
+  {
     id: 'expertises',
     label: 'Экспертизы ПБ',
     description: 'Экспертизы CRM и импортированный реестр ЗЭПБ',
     enabled: true,
-    order: 3,
+    order: 4,
     hiddenForRoles: [],
   },
   {
@@ -37,7 +45,7 @@ export const DEFAULT_SECTIONS_CONFIG: AccessConfigItem<SectionId>[] = [
     label: 'Справочник НПА',
     description: 'Нормативно-правовые акты, редакции, замены и файлы 116-ФЗ',
     enabled: true,
-    order: 4,
+    order: 5,
     hiddenForRoles: [],
   },
   {
@@ -45,7 +53,7 @@ export const DEFAULT_SECTIONS_CONFIG: AccessConfigItem<SectionId>[] = [
     label: 'Календарь',
     description: 'График выездов, сроков документов и дедлайнов',
     enabled: true,
-    order: 5,
+    order: 6,
     hiddenForRoles: [],
   },
   {
@@ -53,7 +61,7 @@ export const DEFAULT_SECTIONS_CONFIG: AccessConfigItem<SectionId>[] = [
     label: 'Отчёты',
     description: 'Аналитика просрочек, реестры и сводные показатели',
     enabled: true,
-    order: 6,
+    order: 7,
     hiddenForRoles: [],
   },
   {
@@ -61,7 +69,7 @@ export const DEFAULT_SECTIONS_CONFIG: AccessConfigItem<SectionId>[] = [
     label: 'Настройки',
     description: 'Номенклатура дел, шаблоны DOCX, роли, разделы и резервное копирование',
     enabled: true,
-    order: 7,
+    order: 8,
     hiddenForRoles: [],
   },
 ];
@@ -129,6 +137,7 @@ export const DEFAULT_TABLES_CONFIG: Record<TableConfigId, AccessConfigItem<strin
   tasks: [
     { id: 'title', label: 'Задача / Экспертиза', enabled: true, order: 1, hiddenForRoles: [] },
     { id: 'orgOpo', label: 'Организация и ОПО', enabled: true, order: 2, hiddenForRoles: [] },
+    { id: 'project', label: 'Проект', enabled: true, order: 2.5, hiddenForRoles: [] },
     { id: 'taskType', label: 'Тип услуги', enabled: true, order: 3, hiddenForRoles: [] },
     { id: 'checklist', label: 'Чек-лист', enabled: true, order: 4, hiddenForRoles: [] },
     { id: 'lifecycle', label: 'Жизненный цикл', enabled: true, order: 5, hiddenForRoles: [] },

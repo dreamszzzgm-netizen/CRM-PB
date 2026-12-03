@@ -77,7 +77,7 @@ export const TaskList: React.FC<TaskListProps> = ({
   onDeleteTask,
   onOpenColumnsConfig,
 }) => {
-  const { organizations, users, createOrUpdateTask, currentUser, uiConfig } = useApp();
+  const { organizations, users, projects, createOrUpdateTask, currentUser, uiConfig } = useApp();
 
   const isReadOnly = currentUser.role === 'viewer';
 
@@ -242,6 +242,27 @@ export const TaskList: React.FC<TaskListProps> = ({
                         )}
                       </td>
                     );
+                  case 'project': {
+                    const project = task.projectId
+                      ? projects.find((item) => item.id === task.projectId)
+                      : undefined;
+                    return (
+                      <td key={colId} className="py-3 px-4 max-w-[170px]">
+                        {project ? (
+                          <div>
+                            <div className="font-mono text-[10px] font-bold text-[#0358A1] dark:text-sky-400">
+                              {project.number}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate" title={project.name}>
+                              {project.name}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
+                    );
+                  }
                   case 'taskType':
                     return (
                       <td key={colId} className="py-3 px-4">
