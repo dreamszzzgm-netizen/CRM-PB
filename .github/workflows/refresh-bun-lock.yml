@@ -1,0 +1,35 @@
+name: Refresh Bun lockfile
+
+on:
+  push:
+    branches:
+      - feature/**
+    paths:
+      - package.json
+
+permissions:
+  contents: read
+
+jobs:
+  refresh-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Resolve dependencies and update bun.lock
+        run: bun install
+
+      - name: Upload generated lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: crm-pb-bun-lock
+          path: bun.lock
+          if-no-files-found: error
+          retention-days: 2
