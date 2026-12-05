@@ -120,12 +120,16 @@ describeWithDatabase('PostgreSQL auth repository', () => {
     });
     const expiredTokenHash = 'b'.repeat(64);
 
-    await createSession(pool, {
-      id: randomUUID(),
-      userId: user.id,
-      tokenHash: expiredTokenHash,
-      expiresAt: new Date(Date.now() - 60 * 1000),
-    });
+    await pool.query(
+      `INSERT INTO sessions (id, user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [
+        randomUUID(),
+        user.id,
+        expiredTokenHash,
+        new Date(Date.now() - 60 * 1000),
+      ]
+    );
 
     await expect(
       findActiveSessionUser(pool, expiredTokenHash)
