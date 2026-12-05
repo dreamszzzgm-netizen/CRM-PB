@@ -7,7 +7,7 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, resolve, sep } from 'node:path';
+import { basename, dirname, resolve, sep } from 'node:path';
 
 export interface PrivateFileStorageOptions {
   maxFileBytes?: number;
@@ -25,6 +25,7 @@ export interface StoredFileMetadata {
   sizeBytes: number;
   mimeType: string;
   extension: 'xlsx' | 'xls' | 'docx';
+  createdNew: boolean;
 }
 
 const DEFAULT_MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -136,6 +137,7 @@ export class PrivateFileStorage {
     await mkdir(directory, { recursive: true, mode: 0o700 });
     await chmod(directory, 0o700).catch(() => undefined);
 
+    let createdNew = false;
     try {
       const existing = await readFile(destination);
       if (sha256(existing) !== digest) {
@@ -154,6 +156,7 @@ export class PrivateFileStorage {
         });
         try {
           await rename(temporaryPath, destination);
+          createdNew = true;
         } catch (renameError) {
           // Concurrent uploads of identical content can race. The content hash
           // is the same, so verify the winning file and discard the temp file.
@@ -173,6 +176,7 @@ export class PrivateFileStorage {
       sizeBytes: input.buffer.length,
       mimeType: input.mimeType?.trim() || 'application/octet-stream',
       extension,
+      createdNew,
     };
   }
 
@@ -187,6 +191,10 @@ export class PrivateFileStorage {
       throw new Error('Invalid storage key');
     }
     return destination;
+  }
+
+  async deleteFile(storageKey: string): Promise<void> {
+    await rm(this.resolveStoragePath(storageKey), { force: true });
   }
 
   async readFile(storageKey: string): Promise<Buffer> {
