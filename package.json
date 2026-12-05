@@ -12,7 +12,8 @@
     "test": "vitest run",
     "server:dev": "tsx watch server/index.ts",
     "server:start": "tsx server/index.ts",
-    "db:migrate": "tsx server/db/run-migrations.ts"
+    "db:migrate": "tsx server/db/run-migrations.ts",
+    "admin:create": "tsx server/cli/create-admin.ts"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.0",
