@@ -25,6 +25,7 @@ export type SourceLocator =
     };
 
 export interface ExtractedField {
+  sourceFileId: string;
   entityType: IntakeEntityType;
   recordGroup: string;
   fieldPath: string;
