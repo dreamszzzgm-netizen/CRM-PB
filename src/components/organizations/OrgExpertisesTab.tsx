@@ -36,6 +36,7 @@ import {
 } from '../../lib/expertise-draft';
 import { pickNomenclatureForExpertise } from '../../lib/nomenclature-pick';
 import { canExportEpbConclusion } from '../../lib/org-hub';
+import { exportCrmExpertisesXLS } from '../../lib/export-xls';
 import type {
   Expertise,
   ExpertiseParticipant,
@@ -559,6 +560,30 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
     setExpandedDetails((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const handleExportOrgExpertisesXls = () => {
+    if (orgExps.length === 0 && orgZepbRecords.length === 0) {
+      onAddToast({
+        type: 'warning',
+        title: 'Нет данных для выгрузки',
+        message: 'У организации пока нет экспертиз или записей реестра ЗЭПБ',
+      });
+      return;
+    }
+
+    const result = exportCrmExpertisesXLS({
+      expertises: orgExps,
+      organizations: [org],
+      hazardObjects: orgOpos,
+      zepbRegistry: orgZepbRecords,
+      scopeLabel: org.name,
+    });
+    onAddToast({
+      type: 'success',
+      title: 'Выгружено в Excel (.xlsx)',
+      message: `Записей: ${result.count} (${result.fileName})`,
+    });
+  };
+
   const inputClass =
     'w-full px-3 py-2 rounded-xl border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#15324B] dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0358A1]/40 focus:border-[#0358A1]';
   const labelClass =
@@ -638,6 +663,18 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
               </span>
             </button>
           </div>
+
+          {(orgExps.length > 0 || orgZepbRecords.length > 0) && (
+            <PearlButton
+              variant="secondary"
+              size="xs"
+              onClick={handleExportOrgExpertisesXls}
+              icon={<FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354]" />}
+              title="Выгрузить список экспертиз организации в Excel (.xlsx)"
+            >
+              Excel
+            </PearlButton>
+          )}
 
           {!isReadOnly && viewMode === 'crm' && (
             <PearlButton

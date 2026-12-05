@@ -13,6 +13,7 @@ import { NomenclatureCounters } from '../../types';
 import { SectionColumnsManager } from './SectionColumnsManager';
 import { EmailTemplatesManager } from './EmailTemplatesManager';
 import { DocumentLibrary } from './DocumentLibrary';
+import { ExpertOrganizationManager } from './ExpertOrganizationManager';
 import { NomenclatureView } from '../nomenclature/NomenclatureView';
 import { PearlButton } from '../ui/pearl-button';
 import {
@@ -31,6 +32,7 @@ export const SettingsView: React.FC = () => {
 
   const [activeSettingsTab, setActiveSettingsTab] = useState<
     | 'sections'
+    | 'expert_org'
     | 'nomenclature'
     | 'docx_templates'
     | 'doc_library'
@@ -177,6 +179,7 @@ export const SettingsView: React.FC = () => {
         <div className="flex items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800/80 p-1 rounded-lg border border-[#DFE6ED] dark:border-slate-700 overflow-x-auto text-xs">
           {[
             { id: 'sections', label: 'Разделы и столбцы' },
+            { id: 'expert_org', label: 'Экспертная организация' },
             { id: 'nomenclature', label: 'Номенклатура дел' },
             { id: 'docx_templates', label: 'Шаблоны DOCX' },
             { id: 'doc_library', label: 'Библиотека документов' },
@@ -221,6 +224,9 @@ export const SettingsView: React.FC = () => {
           <SectionColumnsManager />
         </div>
       )}
+
+      {/* TAB 0B: EXPERT ORGANIZATION */}
+      {activeSettingsTab === 'expert_org' && <ExpertOrganizationManager />}
 
       {/* TAB 1: NOMENCLATURE & NUMBERING COUNTERS */}
       {activeSettingsTab === 'nomenclature' && (

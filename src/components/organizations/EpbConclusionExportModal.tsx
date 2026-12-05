@@ -20,6 +20,7 @@ import {
   mergeExpertsWithParticipants,
 } from '../../lib/epb-conclusion-docx';
 import {
+  getExpertOrgEmployees,
   getExpertOrgProfile,
   recordDocxGenerationAudit,
   saveExpertOrgProfile,
@@ -27,6 +28,7 @@ import {
 import type {
   ExpertiseParticipant,
   ExpertiseType,
+  ExpertOrgEmployee,
   ExpertOrgProfile,
   HazardObject,
   Organization,
@@ -89,6 +91,9 @@ export const EpbConclusionExportModal: React.FC<
   const [experts, setExperts] = useState<EpbConclusionExpertInput[]>(() =>
     mergeExpertsWithParticipants(draft.expertNames, draft.participants)
   );
+  const [staffEmployees, setStaffEmployees] = useState<ExpertOrgEmployee[]>(() =>
+    getExpertOrgEmployees().filter((e) => e.isActive)
+  );
   const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
@@ -104,6 +109,7 @@ export const EpbConclusionExportModal: React.FC<
     setExperts(
       mergeExpertsWithParticipants(draft.expertNames, draft.participants)
     );
+    setStaffEmployees(getExpertOrgEmployees().filter((e) => e.isActive));
     setActiveTab('title');
   }, [isOpen, draft]);
 
@@ -747,10 +753,44 @@ export const EpbConclusionExportModal: React.FC<
                     key={idx}
                     className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 space-y-3"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#15324B] dark:text-slate-100">
                         Эксперт #{idx + 1}
                       </span>
+                      {staffEmployees.length > 0 && (
+                        <select
+                          defaultValue=""
+                          aria-label={`Заполнить эксперта #${idx + 1} из штата`}
+                          onChange={(e) => {
+                            const emp = staffEmployees.find((item) => item.id === e.target.value);
+                            if (!emp) return;
+                            setExperts((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? {
+                                      ...item,
+                                      fullName: emp.fullName,
+                                      certificateNumber: emp.attestationNumber || item.certificateNumber,
+                                      attestationArea: emp.attestationArea || item.attestationArea,
+                                      category: emp.expertCategory || item.category,
+                                      issuedAt: emp.attestationIssuedAt || item.issuedAt,
+                                      validUntil: emp.attestationValidUntil || item.validUntil,
+                                    }
+                                  : item
+                              )
+                            );
+                            e.target.value = '';
+                          }}
+                          className="h-7 px-2 rounded-lg border border-[#DFE6ED] dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] text-[#15324B] dark:text-slate-200"
+                        >
+                          <option value="">Заполнить из штата...</option>
+                          {staffEmployees.map((emp) => (
+                            <option key={emp.id} value={emp.id}>
+                              {emp.fullName} ({emp.position})
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>

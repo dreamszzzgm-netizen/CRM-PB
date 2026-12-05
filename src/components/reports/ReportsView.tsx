@@ -1,10 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useApp } from "../../context/AppContext";
-import { exportOrganizationsXLS, exportTasksXLS } from "../../lib/export-xls";
+import {
+  exportCrmExpertisesXLS,
+  exportOrganizationsXLS,
+  exportTasksXLS,
+} from "../../lib/export-xls";
 import { exportTasksCSV } from "../../lib/export-csv";
 import { exportTaskAnalyticsReportPDF } from "../../lib/export-pdf";
 import { getVisibleConfigItems } from "../../lib/ui-config";
+import { buildExpertiseUnifiedRows } from "../../lib/expertise-unified";
 import { EXPERTISE_TYPE_OPTIONS, getExpertiseTypeLabel } from "../../lib/expertise-draft";
+import { ExpertiseMonthlyWorkloadChart } from "../expertises/ExpertiseMonthlyWorkloadChart";
 import { TableColumnsConfigModal } from "../settings/TableColumnsConfigModal";
 import {
   AlertTriangle,
@@ -164,6 +170,7 @@ export const ReportsView: React.FC = () => {
     hazardObjects,
     documents,
     expertises,
+    zepbRegistry,
     tasks,
     users,
     currentUser,
@@ -275,6 +282,17 @@ export const ReportsView: React.FC = () => {
         tone: (['blue', 'ink', 'teal', 'ochre', 'coral'] as const)[index % 5],
       })),
     [expertises]
+  );
+
+  const unifiedExpertiseRows = useMemo(
+    () =>
+      buildExpertiseUnifiedRows({
+        expertises,
+        zepbRegistry,
+        organizations,
+        hazardObjects,
+      }),
+    [expertises, zepbRegistry, organizations, hazardObjects]
   );
 
   // Expiring items calculation (both Expertises and Documents)
@@ -645,6 +663,21 @@ export const ReportsView: React.FC = () => {
   // Handlers
   const handleExportOrgsXLS = () =>
     exportOrganizationsXLS(organizations, hazardObjects, expertises);
+  const handleExportExpertisesXLS = () =>
+    exportCrmExpertisesXLS({
+      expertises,
+      organizations,
+      hazardObjects,
+      zepbRegistry,
+    });
+  const handleExportFilteredExpertisesXLS = () =>
+    exportCrmExpertisesXLS({
+      expertises: filteredExpertises,
+      organizations,
+      hazardObjects,
+      scopeLabel:
+        expQuery.trim() || expTypeFilter !== "all" ? "фильтр" : undefined,
+    });
   const handleExportTasksXLS = () => exportTasksXLS(tasks, organizations, users);
   const handleExportTasksCSV = () => exportTasksCSV(tasks, organizations, users);
   const handleDownloadReportPDF = () =>
@@ -783,6 +816,15 @@ export const ReportsView: React.FC = () => {
                   >
                     <FileSpreadsheet aria-hidden="true" />
                     <span>Клиенты XLS</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="gd-secondary"
+                    onClick={handleExportExpertisesXLS}
+                    title="Выгрузить реестр экспертиз ПБ в Excel (.xlsx)"
+                  >
+                    <FileSpreadsheet aria-hidden="true" />
+                    <span>ЭПБ XLS</span>
                   </button>
                   <button
                     type="button"
@@ -1546,6 +1588,8 @@ export const ReportsView: React.FC = () => {
                       />
                     </div>
 
+                    <ExpertiseMonthlyWorkloadChart rows={unifiedExpertiseRows} />
+
                     <GlassyPanel
                       title={`Сводный реестр заключений ЭПБ (${filteredExpertises.length})`}
                       subtitle="Заключения экспертизы промышленной безопасности с привязкой к организациям"
@@ -1576,6 +1620,15 @@ export const ReportsView: React.FC = () => {
                               ))}
                             </select>
                           </label>
+                          <button
+                            type="button"
+                            className="gd-secondary"
+                            onClick={handleExportFilteredExpertisesXLS}
+                            title="Выгрузить отображаемый список заключений ЭПБ в Excel (.xlsx)"
+                          >
+                            <FileSpreadsheet aria-hidden="true" />
+                            <span>Excel ({filteredExpertises.length})</span>
+                          </button>
                         </div>
                       }
                     >

@@ -24,6 +24,7 @@ import { ExpertiseDialog } from './ExpertiseDialog';
 import { ExpertiseCardModal } from './ExpertiseCardModal';
 import { ExpertiseEmailModal } from './ExpertiseEmailModal';
 import { ExpertiseUnifiedRowDetails } from './ExpertiseUnifiedRowDetails';
+import { ExpertiseMonthlyWorkloadChart } from './ExpertiseMonthlyWorkloadChart';
 import { ZepbBindModal } from './ZepbBindModal';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
 import {
@@ -175,6 +176,32 @@ export const ExpertisesView: React.FC = () => {
       }),
     [rows, sourceFilter, expStatusFilter, globalSearch, expSearch]
   );
+
+  const hasActiveFilters =
+    sourceFilter !== 'all' ||
+    expStatusFilter !== 'all' ||
+    Boolean((globalSearch || expSearch).trim());
+
+  const handleExportExcel = () => {
+    const targetRows = hasActiveFilters ? filteredRows : rows;
+    if (targetRows.length === 0) {
+      addToast({
+        type: 'warning',
+        title: 'Нет записей для выгрузки',
+        message: 'Измените параметры фильтра или добавьте экспертизы в реестр',
+      });
+      return;
+    }
+
+    const result = exportExpertisesXLS(targetRows, {
+      scopeLabel: hasActiveFilters ? 'фильтр' : undefined,
+    });
+    addToast({
+      type: 'success',
+      title: 'Выгружено в Excel (.xlsx)',
+      message: `Сохранено записей: ${result.count} (${result.fileName})`,
+    });
+  };
 
   const activeCardRow = useMemo(() => {
     if (!activeCardKey) return null;
@@ -523,10 +550,17 @@ export const ExpertisesView: React.FC = () => {
             <PearlButton
               variant="secondary"
               size="sm"
-              onClick={() => exportExpertisesXLS(rows)}
+              onClick={handleExportExcel}
               icon={<FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354]" />}
+              title={
+                hasActiveFilters
+                  ? `Выгрузить отфильтрованный список экспертиз в Excel (${filteredRows.length} из ${rows.length})`
+                  : `Выгрузить весь реестр экспертиз в Excel (${rows.length})`
+              }
             >
-              Экспорт ЭПБ XLS
+              {hasActiveFilters
+                ? `Экспорт Excel (${filteredRows.length})`
+                : 'Экспорт ЭПБ XLS'}
             </PearlButton>
 
             {canEdit && (
@@ -573,6 +607,9 @@ export const ExpertisesView: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {/* Seasonal monthly workload Recharts visualization */}
+      <ExpertiseMonthlyWorkloadChart rows={rows} />
 
       {/* Unified list */}
       <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg overflow-hidden">

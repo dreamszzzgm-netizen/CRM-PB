@@ -13,6 +13,140 @@ export interface User {
 
 export type HazardClass = 'I' | 'II' | 'III' | 'IV';
 
+export type TechnicalDeviceNumberType = 'factory' | 'inventory';
+
+export interface OpoTechnicalDevice {
+  id: string;
+  name: string;
+  brandModel?: string;
+  numberType: TechnicalDeviceNumberType;
+  numberValue?: string;
+  regNumber?: string;
+  characteristics?: string;
+  manufactureYear?: string;
+  commissioningYear?: string;
+}
+
+export interface OpoBuildingStructure {
+  id: string;
+  name: string;
+  area?: string;
+  width?: string;
+  length?: string;
+  height?: string;
+  constructionYear?: string;
+  commissioningYear?: string;
+  cadastralNumber?: string;
+}
+
+export interface OpoCharacterizingCompositionRow {
+  id: string;
+  siteName: string;
+  hazardBrief: string;
+  substanceAndDevices: string;
+  characteristicsAndYears: string;
+  processCodes: string;
+}
+
+export interface OpoCharacterizingInfo {
+  // Раздел 1. ОПО
+  fullName: string;
+  typicalName: string;
+  industryCode: string;
+  address: string;
+  oktmo: string;
+  commissioningDate: string;
+  ownerName: string;
+  ownerInn: string;
+
+  // Раздел 2. Процессы (работы) по прил. 1 к 116-ФЗ
+  processes: {
+    p21: boolean;
+    p22a: boolean;
+    p22b: boolean;
+    p22v: boolean;
+    p23: boolean;
+    p24: boolean;
+    p25: boolean;
+    p26: boolean;
+  };
+
+  // Раздел 3. Класс опасности ОПО
+  hazardClass: HazardClass;
+
+  // Раздел 4. Классификация ОПО
+  classification: {
+    c41: boolean;
+    c42: boolean;
+    c43: boolean;
+    c44: boolean;
+    c45: boolean;
+    c46: boolean;
+    c47: boolean;
+    c48: boolean;
+    c49: boolean;
+    c410: boolean;
+    c411Oopt: boolean;
+    c411Shelf: boolean;
+    c411Waters: boolean;
+    c411ArtificialIsland: boolean;
+    c412: boolean;
+  };
+
+  // Раздел 5. Виды деятельности, требующие лицензии
+  licenses: {
+    l51: boolean;
+    l52: boolean;
+    l53: boolean;
+  };
+
+  // Раздел 6. Сведения о составе ОПО
+  compositionRows: OpoCharacterizingCompositionRow[];
+  totalHazardousSubstances: string;
+
+  // Раздел 7. Количество опасных веществ (< 500 м на других ОПО)
+  nearbyHazardousSubstances: string;
+
+  // Раздел 8. Заявитель (ЮЛ и ИП)
+  applicant: {
+    // 8.1 Юридическое лицо
+    orgFullName: string;
+    orgShortName: string;
+    orgInn: string;
+    orgOgrn: string;
+    directorPosition: string;
+    directorFullName: string;
+    orgAddress: string;
+    directorSignature: string;
+    signDate: string;
+    // Индивидуальный предприниматель
+    ipFullName: string;
+    ipInn: string;
+    ipOgrnip: string;
+    ipPassportAddress: string;
+    ipSignature: string;
+    ipSignDate: string;
+  };
+
+  // Раздел 9. Реквизиты ОПО и территориального органа Ростехнадзора
+  rtnDetails: {
+    regNumber: string;
+    tempNumber: string;
+    regDate: string;
+    changeDate: string;
+    registeringBody: string;
+    authorizedPosition: string;
+    authorizedFullName: string;
+    authorizedSignature: string;
+    authorizedSignDate: string;
+  };
+
+  // Блок достоверности в конце документа
+  reliabilitySigner: string;
+  reliabilityDate: string;
+  updatedAt?: string;
+}
+
 export interface HazardObject {
   id: string;
   organizationId: string;
@@ -21,6 +155,9 @@ export interface HazardObject {
   regNumber: string;
   factoryNumber?: string;
   hazardClass: HazardClass;
+  technicalDevices?: OpoTechnicalDevice[];
+  buildingsStructures?: OpoBuildingStructure[];
+  characterizingInfo?: OpoCharacterizingInfo;
   createdAt: string;
   updatedAt: string;
 }
@@ -632,6 +769,41 @@ export interface ExpertiseParticipant {
   validUntil?: string;
 }
 
+export type ExpertOrgEmployeeCategory =
+  | 'expert_epb'
+  | 'ndt_specialist'
+  | 'manager'
+  | 'staff';
+
+export const EXPERT_ORG_EMPLOYEE_CATEGORY_LABELS: Record<
+  ExpertOrgEmployeeCategory,
+  string
+> = {
+  expert_epb: 'Эксперт ЭПБ',
+  ndt_specialist: 'Специалист НК',
+  manager: 'Руководитель / ГИП',
+  staff: 'Инженер / специалист',
+};
+
+export interface ExpertOrgEmployee {
+  id: string;
+  fullName: string;
+  position: string;
+  category: ExpertOrgEmployeeCategory;
+  attestationNumber?: string;
+  attestationArea?: string;
+  expertCategory?: string;
+  attestationIssuedAt?: string;
+  attestationValidUntil?: string;
+  ndtMethods?: string[];
+  phone?: string;
+  email?: string;
+  isActive: boolean;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ExpertOrgProfile {
   fullName: string;
   shortName: string;
@@ -639,6 +811,7 @@ export interface ExpertOrgProfile {
   postalAddress: string;
   inn: string;
   kpp: string;
+  ogrn?: string;
   phone: string;
   email: string;
   directorPosition: string;
@@ -648,9 +821,20 @@ export interface ExpertOrgProfile {
   licenseDate: string;
   licenseTempNumber: string;
   licenseTerm: string;
+  licenseIsUnlimited?: boolean;
+  licenseValidUntil?: string;
+  licenseAuthority?: string;
+  licenseWorkTypes?: ExpertiseType[];
+  licenseNotes?: string;
   lnkCertNumber: string;
   lnkRegDate: string;
   lnkValidUntil: string;
+  lnkName?: string;
+  lnkAccreditationBody?: string;
+  lnkHeadName?: string;
+  lnkAddress?: string;
+  lnkMethods?: string[];
+  lnkObjectsScope?: string;
 }
 
 export type CalendarEventType =

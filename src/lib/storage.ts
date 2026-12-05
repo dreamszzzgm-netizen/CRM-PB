@@ -35,6 +35,7 @@ import {
   DocumentLibraryCategory,
   DocumentLibraryItem,
   ExpertOrgProfile,
+  ExpertOrgEmployee,
 } from '../types';
 import {
   INITIAL_USERS,
@@ -106,6 +107,7 @@ export const STORAGE_KEYS = {
   EMAIL_TEMPLATES: 'pb_email_templates_v1',
   DOCUMENT_LIBRARY: 'pb_document_library_v1',
   EXPERT_ORG_PROFILE: 'pb_expert_org_profile_v1',
+  EXPERT_ORG_EMPLOYEES: 'pb_expert_org_employees_v1',
 };
 
 // Event emitter for storage updates
@@ -249,6 +251,12 @@ export function initStorage() {
   }
   if (!localStorage.getItem(STORAGE_KEYS.DOCUMENT_LIBRARY)) {
     localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify([]));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.EXPERT_ORG_PROFILE)) {
+    localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_PROFILE, JSON.stringify(DEFAULT_EXPERT_ORG_PROFILE));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES)) {
+    localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, JSON.stringify([]));
   }
 
   const migrationKey = 'pb_migration_checklist_epb_v1';
@@ -606,7 +614,19 @@ export const saveHazardObject = (opo: Partial<HazardObject> & { organizationId: 
     regNumber: opo.regNumber || '',
     factoryNumber: opo.factoryNumber !== undefined ? opo.factoryNumber : existing?.factoryNumber,
     hazardClass: opo.hazardClass || 'III',
-    createdAt: opo.createdAt || new Date().toISOString(),
+    technicalDevices:
+      opo.technicalDevices !== undefined
+        ? opo.technicalDevices
+        : existing?.technicalDevices,
+    buildingsStructures:
+      opo.buildingsStructures !== undefined
+        ? opo.buildingsStructures
+        : existing?.buildingsStructures,
+    characterizingInfo:
+      opo.characterizingInfo !== undefined
+        ? opo.characterizingInfo
+        : existing?.characterizingInfo,
+    createdAt: opo.createdAt || existing?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 
@@ -2463,6 +2483,8 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(INITIAL_DOCX_TEMPLATES));
   localStorage.setItem(STORAGE_KEYS.EMAIL_TEMPLATES, JSON.stringify(INITIAL_EMAIL_TEMPLATES));
   localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify([]));
+  localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_PROFILE, JSON.stringify(DEFAULT_EXPERT_ORG_PROFILE));
+  localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, JSON.stringify([]));
   notifyListeners();
 };
 
@@ -3580,6 +3602,7 @@ export const DEFAULT_EXPERT_ORG_PROFILE: ExpertOrgProfile = {
   postalAddress: '',
   inn: '',
   kpp: '',
+  ogrn: '',
   phone: '',
   email: '',
   directorPosition: 'Генеральный директор',
@@ -3589,9 +3612,20 @@ export const DEFAULT_EXPERT_ORG_PROFILE: ExpertOrgProfile = {
   licenseDate: '',
   licenseTempNumber: '',
   licenseTerm: 'бессрочно',
+  licenseIsUnlimited: true,
+  licenseValidUntil: '',
+  licenseAuthority: 'Ростехнадзор',
+  licenseWorkTypes: [],
+  licenseNotes: '',
   lnkCertNumber: '',
   lnkRegDate: '',
   lnkValidUntil: '',
+  lnkName: '',
+  lnkAccreditationBody: '',
+  lnkHeadName: '',
+  lnkAddress: '',
+  lnkMethods: [],
+  lnkObjectsScope: '',
 };
 
 export const getExpertOrgProfile = (): ExpertOrgProfile => {
@@ -3602,16 +3636,115 @@ export const getExpertOrgProfile = (): ExpertOrgProfile => {
   return {
     ...DEFAULT_EXPERT_ORG_PROFILE,
     ...stored,
+    licenseWorkTypes: Array.isArray(stored.licenseWorkTypes) ? stored.licenseWorkTypes : [],
+    lnkMethods: Array.isArray(stored.lnkMethods) ? stored.lnkMethods : [],
   };
 };
 
 export const saveExpertOrgProfile = (
-  profile: Partial<ExpertOrgProfile>
+  profile: Partial<ExpertOrgProfile>,
+  auditDetails?: string
 ): ExpertOrgProfile => {
+  const current = getExpertOrgProfile();
   const merged: ExpertOrgProfile = {
-    ...getExpertOrgProfile(),
+    ...current,
     ...profile,
+    licenseWorkTypes: Array.isArray(profile.licenseWorkTypes)
+      ? profile.licenseWorkTypes
+      : current.licenseWorkTypes || [],
+    lnkMethods: Array.isArray(profile.lnkMethods)
+      ? profile.lnkMethods
+      : current.lnkMethods || [],
   };
+  if (merged.licenseIsUnlimited) {
+    merged.licenseTerm = 'бессрочно';
+  } else if (merged.licenseValidUntil && (!merged.licenseTerm || merged.licenseTerm === 'бессрочно')) {
+    merged.licenseTerm = `до ${merged.licenseValidUntil}`;
+  }
   setStored(STORAGE_KEYS.EXPERT_ORG_PROFILE, merged);
+  const currentUser = getCurrentUser();
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'expert_org',
+    entityId: 'profile',
+    details:
+      auditDetails ||
+      `Обновлены данные экспертной организации${merged.shortName ? ` «${merged.shortName}»` : ''}`,
+  });
   return merged;
+};
+
+export const getExpertOrgEmployees = (): ExpertOrgEmployee[] => {
+  return getStored<ExpertOrgEmployee[]>(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, []);
+};
+
+export const saveExpertOrgEmployee = (
+  employee: Partial<ExpertOrgEmployee> & { fullName: string; position: string }
+): ExpertOrgEmployee => {
+  const current = getExpertOrgEmployees();
+  const nowIso = new Date().toISOString();
+  const currentUser = getCurrentUser();
+  const existingIndex = employee.id
+    ? current.findIndex((item) => item.id === employee.id)
+    : -1;
+  const existing = existingIndex >= 0 ? current[existingIndex] : undefined;
+
+  const saved: ExpertOrgEmployee = {
+    id: existing?.id || employee.id || `emp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    fullName: employee.fullName.trim(),
+    position: employee.position.trim(),
+    category: employee.category || existing?.category || 'expert_epb',
+    attestationNumber: employee.attestationNumber?.trim() || undefined,
+    attestationArea: employee.attestationArea?.trim() || undefined,
+    expertCategory: employee.expertCategory?.trim() || undefined,
+    attestationIssuedAt: employee.attestationIssuedAt?.trim() || undefined,
+    attestationValidUntil: employee.attestationValidUntil?.trim() || undefined,
+    ndtMethods: Array.isArray(employee.ndtMethods)
+      ? employee.ndtMethods
+      : existing?.ndtMethods || [],
+    phone: employee.phone?.trim() || undefined,
+    email: employee.email?.trim() || undefined,
+    isActive: employee.isActive !== undefined ? employee.isActive : existing?.isActive ?? true,
+    notes: employee.notes?.trim() || undefined,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+
+  const next =
+    existingIndex >= 0
+      ? current.map((item, idx) => (idx === existingIndex ? saved : item))
+      : [saved, ...current];
+
+  setStored(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, next);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: existing ? 'updated' : 'created',
+    entityType: 'expert_org_employee',
+    entityId: saved.id,
+    details: existing
+      ? `Обновлена карточка сотрудника «${saved.fullName}» (${saved.position})`
+      : `Добавлен сотрудник «${saved.fullName}» (${saved.position})`,
+  });
+  return saved;
+};
+
+export const deleteExpertOrgEmployee = (id: string): void => {
+  const current = getExpertOrgEmployees();
+  const target = current.find((item) => item.id === id);
+  const next = current.filter((item) => item.id !== id);
+  setStored(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, next);
+  if (target) {
+    const currentUser = getCurrentUser();
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'expert_org_employee',
+      entityId: id,
+      details: `Удалён сотрудник «${target.fullName}»`,
+    });
+  }
 };

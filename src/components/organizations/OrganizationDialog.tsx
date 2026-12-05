@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Organization, OrgType, ORG_TYPE_LABELS, LEGAL_FORM_OPTIONS } from '../../types';
 import { normalizeOrganizationShortName } from '../../lib/organization-fields';
-import { Building2, X, AlertCircle, Landmark } from 'lucide-react';
+import { Building2, X, AlertCircle, Landmark, ChevronDown, Check } from 'lucide-react';
 import { PearlButton } from '@/components/ui/pearl-button';
 
 interface OrganizationDialogProps {
@@ -47,6 +47,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
   const [correspondentAccount, setCorrespondentAccount] = useState('');
 
   const [allowNotifications, setAllowNotifications] = useState(true);
+  const [isOrgTypeAccordionOpen, setIsOrgTypeAccordionOpen] = useState(false);
   const [error, setError] = useState('');
   // Версия организации на момент открытия формы — для защиты от конфликтов между вкладками
   const [openedUpdatedAt, setOpenedUpdatedAt] = useState<string | null>(null);
@@ -110,6 +111,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
       setAllowNotifications(true);
       setOpenedUpdatedAt(null);
     }
+    setIsOrgTypeAccordionOpen(false);
     setError('');
     // Инициализация выполняется один раз на открытие/смену организации,
     // чтобы контекстные обновления не затирали ввод пользователя
@@ -288,23 +290,51 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
             </div>
           )}
 
-          {/* Шаг 1: Тип организации */}
+          {/* Шаг 1: Тип организации (аккордеон) */}
           <div>
             <label className={labelClass}>Тип контрагента *</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {ORG_TYPE_BUTTONS.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  disabled={isReadOnly}
-                  onClick={() => setOrgType(t)}
-                  className={`pearl-btn h-9 px-3 rounded-xl text-xs font-semibold ${
-                    orgType === t ? 'pearl-btn-primary' : 'pearl-btn-secondary'
+            <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+              <button
+                type="button"
+                disabled={isReadOnly}
+                aria-expanded={isOrgTypeAccordionOpen}
+                onClick={() => setIsOrgTypeAccordionOpen((prev) => !prev)}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left text-sm font-semibold text-slate-900 dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <span>{ORG_TYPE_LABELS[orgType]}</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-150 ${
+                    isOrgTypeAccordionOpen ? 'rotate-180' : ''
                   }`}
-                >
-                  <span className="relative z-10">{ORG_TYPE_LABELS[t]}</span>
-                </button>
-              ))}
+                />
+              </button>
+
+              {isOrgTypeAccordionOpen && (
+                <div className="border-t border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40">
+                  {ORG_TYPE_BUTTONS.map((t) => {
+                    const isSelected = orgType === t;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        disabled={isReadOnly}
+                        onClick={() => {
+                          setOrgType(t);
+                          setIsOrgTypeAccordionOpen(false);
+                        }}
+                        className={`w-full px-3.5 py-2 text-left text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-50 dark:bg-blue-950/60 text-[#0358A1] dark:text-sky-300 font-semibold'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                        }`}
+                      >
+                        <span>{ORG_TYPE_LABELS[t]}</span>
+                        {isSelected && <Check className="w-4 h-4 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 

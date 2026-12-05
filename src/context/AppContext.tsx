@@ -26,6 +26,8 @@ import {
   DocumentLibraryItem,
   Project,
   ProjectStatus,
+  ExpertOrgProfile,
+  ExpertOrgEmployee,
 } from '../types';
 import {
   initStorage,
@@ -107,6 +109,11 @@ import {
   saveDocumentLibraryItem as saveStorageDocumentLibraryItem,
   deleteDocumentLibraryItem as deleteStorageDocumentLibraryItem,
   syncLibraryDocumentTemplateLinks as syncStorageLibraryDocumentTemplates,
+  getExpertOrgProfile,
+  saveExpertOrgProfile as saveStorageExpertOrgProfile,
+  getExpertOrgEmployees,
+  saveExpertOrgEmployee as saveStorageExpertOrgEmployee,
+  deleteExpertOrgEmployee as deleteStorageExpertOrgEmployee,
   resetToDemoData as resetStorageDemoData,
   logAudit,
   type CreateProjectInput,
@@ -173,6 +180,8 @@ interface AppContextType {
   calendarTaskColors: TaskTypeCalendarColors;
   emailTemplates: EmailTemplate[];
   documentLibrary: DocumentLibraryItem[];
+  expertOrgProfile: ExpertOrgProfile;
+  expertOrgEmployees: ExpertOrgEmployee[];
   
   // Selected items for modals
   selectedOrgId: string | null;
@@ -308,6 +317,11 @@ interface AppContextType {
   ) => DocumentLibraryItem;
   deleteLibraryDocument: (id: string) => void;
   syncLibraryDocumentTemplates: (documentId: string, templateIds: string[]) => number;
+  updateExpertOrgProfile: (profile: Partial<ExpertOrgProfile>, toastTitle?: string) => ExpertOrgProfile;
+  createOrUpdateExpertOrgEmployee: (
+    employee: Partial<ExpertOrgEmployee> & { fullName: string; position: string }
+  ) => ExpertOrgEmployee;
+  deleteExpertOrgEmployee: (id: string) => void;
   resetData: () => void;
 }
 
@@ -339,6 +353,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
   const [emailTemplates, setEmailTemplates] = useState<EmailTemplate[]>([]);
   const [documentLibrary, setDocumentLibrary] = useState<DocumentLibraryItem[]>([]);
+  const [expertOrgProfile, setExpertOrgProfile] = useState<ExpertOrgProfile>(() => getExpertOrgProfile());
+  const [expertOrgEmployees, setExpertOrgEmployees] = useState<ExpertOrgEmployee[]>(() => getExpertOrgEmployees());
 
   const [selectedOrgId, setSelectedOrgIdState] = useState<string | null>(null);
   const [selectedOrgSubTab, setSelectedOrgSubTab] = useState<OrgDetailSubTab>('overview');
@@ -414,6 +430,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCalendarTaskColors(getCalendarTaskColors());
     setEmailTemplates(getEmailTemplates());
     setDocumentLibrary(getDocumentLibrary());
+    setExpertOrgProfile(getExpertOrgProfile());
+    setExpertOrgEmployees(getExpertOrgEmployees());
     setCurUser(getCurrentUser());
   }, []);
 
@@ -1001,6 +1019,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return syncStorageLibraryDocumentTemplates(documentId, templateIds);
   };
 
+  const updateExpertOrgProfile = (profile: Partial<ExpertOrgProfile>, toastTitle?: string) => {
+    const saved = saveStorageExpertOrgProfile(profile, toastTitle);
+    setExpertOrgProfile(saved);
+    addToast({
+      type: 'success',
+      title: toastTitle || 'Реквизиты экспертной организации сохранены',
+      message: saved.shortName || saved.fullName || undefined,
+    });
+    return saved;
+  };
+
+  const createOrUpdateExpertOrgEmployee = (
+    employee: Partial<ExpertOrgEmployee> & { fullName: string; position: string }
+  ) => {
+    const isNew = !employee.id;
+    const saved = saveStorageExpertOrgEmployee(employee);
+    setExpertOrgEmployees(getExpertOrgEmployees());
+    addToast({
+      type: 'success',
+      title: isNew ? 'Сотрудник добавлен' : 'Карточка сотрудника обновлена',
+      message: saved.fullName,
+    });
+    return saved;
+  };
+
+  const deleteExpertOrgEmployee = (id: string) => {
+    deleteStorageExpertOrgEmployee(id);
+    setExpertOrgEmployees(getExpertOrgEmployees());
+    addToast({
+      type: 'info',
+      title: 'Сотрудник удалён из штата',
+    });
+  };
+
   const resetData = () => {
     resetStorageDemoData();
     addToast({
@@ -1119,6 +1171,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createOrUpdateLibraryDocument,
         deleteLibraryDocument,
         syncLibraryDocumentTemplates,
+        expertOrgProfile,
+        expertOrgEmployees,
+        updateExpertOrgProfile,
+        createOrUpdateExpertOrgEmployee,
+        deleteExpertOrgEmployee,
         resetData,
       }}
     >
