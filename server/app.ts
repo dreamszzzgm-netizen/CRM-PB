@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import type { Express } from 'express';
+import type { ErrorRequestHandler, Express } from 'express';
 import type { AuthService } from './auth/auth-service';
 import type { IntakeService } from './services/intake-service';
 import { requireRole, requireUser } from './auth/require-user';
@@ -263,14 +263,15 @@ export function createApp({
     );
   }
 
-  app.use((error: unknown, _request: unknown, response: { status: (code: number) => { json: (body: unknown) => void } }, _next: unknown) => {
+  const apiErrorHandler: ErrorRequestHandler = (error, _request, response, _next) => {
     const typedError = error as { type?: string; status?: number };
     if (typedError?.type === 'entity.too.large' || typedError?.status === 413) {
       response.status(413).json({ error: 'payload_too_large' });
       return;
     }
     response.status(400).json({ error: 'invalid_request' });
-  });
+  };
+  app.use(apiErrorHandler);
 
   return app;
 }
