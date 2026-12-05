@@ -38,7 +38,10 @@ describeWithDatabase('PostgreSQL migrations', () => {
     const firstRun = await runMigrations(pool);
     const secondRun = await runMigrations(pool);
 
-    expect(firstRun).toEqual(['001_core.sql']);
+    expect(firstRun).toEqual([
+      '001_core.sql',
+      '002_intake_indexes.sql',
+    ]);
     expect(secondRun).toEqual([]);
   });
 
