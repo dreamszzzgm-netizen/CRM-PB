@@ -127,7 +127,7 @@ export class IntakeService {
           : await extractXlsxFields(buffer, fileId);
     } catch (error) {
       if (stored.createdNew) {
-        await this.fileStorage.deleteFile(stored.storageKey).catch(() => undefined);
+        await this.deleteFileIfUnreferenced(stored);
       }
       throw error;
     }
@@ -330,12 +330,55 @@ export class IntakeService {
 
         const placeholders = Array.from(
           { length: columnsPerRow },
-          (_, column) =>
-            column === 9
-              ? `${start + column + 1}::jsonb`
-              : column === 12
-                ? `${start + column + 1}::jsonb`
-                : `${start + column + 1}`
+          (_, column) => {
+            const parameter = '
+        return `(${placeholders.join(', ')})`;
+      });
+
+      await client.query(
+        `INSERT INTO intake_fields
+          (id, batch_id, file_id, entity_type, field_path, record_group,
+           raw_value, proposed_value, normalized_value, source_locator,
+           extraction_method, status, warnings)
+         VALUES ${tuples.join(', ')}`,
+        values
+      );
+    }
+  }
+
+  private async deleteFileIfUnreferenced(
+    stored: StoredFileMetadata
+  ): Promise<void> {
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        stored.sha256,
+      ]);
+      const references = await client.query<{ count: string }>(
+        'SELECT COUNT(*)::text AS count FROM intake_files WHERE storage_key = $1',
+        [stored.storageKey]
+      );
+      if (references.rows[0]?.count === '0') {
+        await this.fileStorage.deleteFile(stored.storageKey);
+      }
+      await client.query('COMMIT');
+    } catch {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Cleanup is best effort; the original request failure is already known.
+      }
+    } finally {
+      client.release();
+    }
+  }
+}
+ + String(start + column + 1);
+            return column === 9 || column === 12
+              ? parameter + '::jsonb'
+              : parameter;
+          }
         );
         return `(${placeholders.join(', ')})`;
       });
