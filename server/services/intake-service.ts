@@ -95,9 +95,27 @@ export class IntakeService {
       throw new Error('Intake batch is not accepting files');
     }
 
+    const safeOriginalName = originalName
+      .replace(/\\\\/g, '/')
+      .split('/')
+      .pop()
+      ?.replace(/[\\u0000-\\u001f\\u007f]/g, '')
+      .trim()
+      .slice(0, 255);
+    if (!safeOriginalName) {
+      throw new Error('Original file name is required');
+    }
+
+    const safeMimeType =
+      /^[a-zA-Z0-9.+-]+\\/[a-zA-Z0-9.+-]+$/.test(mimeType) &&
+      mimeType.length <= 127
+        ? mimeType
+        : 'application/octet-stream';
+
+    const fileId = randomUUID();
     const stored = await this.fileStorage.storeFile({
-      originalName,
-      mimeType,
+      originalName: safeOriginalName,
+      mimeType: safeMimeType,
       buffer,
     });
 
@@ -105,8 +123,8 @@ export class IntakeService {
     try {
       extracted =
         stored.extension === 'docx'
-          ? await extractDocxFields(buffer, '')
-          : await extractXlsxFields(buffer, '');
+          ? await extractDocxFields(buffer, fileId)
+          : await extractXlsxFields(buffer, fileId);
     } catch (error) {
       if (stored.createdNew) {
         await this.fileStorage.deleteFile(stored.storageKey).catch(() => undefined);
@@ -114,7 +132,6 @@ export class IntakeService {
       throw error;
     }
 
-    const fileId = randomUUID();
     const client = await this.database.connect();
     let committed = false;
     let duplicateResult: IntakeFileAdded | null = null;
@@ -153,8 +170,8 @@ export class IntakeService {
             fileId,
             batchId,
             stored.storageKey,
-            originalName,
-            mimeType || 'application/octet-stream',
+            safeOriginalName,
+            safeMimeType,
             stored.sizeBytes,
             stored.sha256,
           ]
@@ -257,7 +274,7 @@ export class IntakeService {
          fields.source_locator AS "sourceLocator",
          fields.extraction_method AS "extractionMethod",
          fields.status,
-         '[]'::jsonb AS warnings
+         fields.warnings
        FROM intake_fields fields
        INNER JOIN intake_files files ON files.id = fields.file_id
        WHERE fields.batch_id = $1
@@ -274,7 +291,10 @@ export class IntakeService {
         sizeBytes: Number(file.sizeBytes),
         uploadedAt: file.uploadedAt.toISOString(),
       })),
-      fields: fields.rows,
+      fields: fields.rows.map((field) => ({
+        ...field,
+        warnings: Array.isArray(field.warnings) ? field.warnings : [],
+      })),
     };
   }
 
@@ -284,7 +304,7 @@ export class IntakeService {
     fileId: string,
     fields: ExtractedField[]
   ): Promise<void> {
-    const columnsPerRow = 12;
+    const columnsPerRow = 13;
     const chunkSize = 400;
 
     for (let offset = 0; offset < fields.length; offset += chunkSize) {
@@ -304,15 +324,18 @@ export class IntakeService {
           field.normalizedValue,
           JSON.stringify(field.sourceLocator),
           field.extractionMethod,
-          'candidate'
+          'candidate',
+          JSON.stringify(field.warnings)
         );
 
         const placeholders = Array.from(
           { length: columnsPerRow },
           (_, column) =>
             column === 9
-              ? `$${start + column + 1}::jsonb`
-              : `$${start + column + 1}`
+              ? `${start + column + 1}::jsonb`
+              : column === 12
+                ? `${start + column + 1}::jsonb`
+                : `${start + column + 1}`
         );
         return `(${placeholders.join(', ')})`;
       });
@@ -321,7 +344,7 @@ export class IntakeService {
         `INSERT INTO intake_fields
           (id, batch_id, file_id, entity_type, field_path, record_group,
            raw_value, proposed_value, normalized_value, source_locator,
-           extraction_method, status)
+           extraction_method, status, warnings)
          VALUES ${tuples.join(', ')}`,
         values
       );
