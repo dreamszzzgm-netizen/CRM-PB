@@ -1,5 +1,8 @@
-import * as express from 'express';
+import { createRequire } from 'node:module';
 import type { Express } from 'express';
+
+const require = createRequire(import.meta.url);
+const express = require('express') as typeof import('express');
 
 export interface AppDependencies {
   checkDatabase: () => Promise<void>;
