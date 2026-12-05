@@ -43,7 +43,7 @@ describe('private file storage', () => {
     expect(saved.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(saved.sizeBytes).toBe(buffer.length);
     expect(saved.extension).toBe('docx');
-    expect(saved.storageKey).toMatch(/^[a-f0-9]{2}\\/[a-f0-9]{64}$/);
+    expect(saved.storageKey).toMatch(new RegExp('^[a-f0-9]{2}/[a-f0-9]{64}$'));
     expect(storage.resolveStoragePath(saved.storageKey)).toContain(directory);
     expect(storage.resolveStoragePath(saved.storageKey).split(sep)).not.toContain(
       'public'
