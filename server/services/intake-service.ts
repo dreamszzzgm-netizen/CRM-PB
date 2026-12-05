@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { extractDocxFields } from '../extractors/docx';
 import { extractXlsxFields } from '../extractors/xlsx';
 import type { ExtractedField } from '../extractors/types';
+import type { PrivateFileStorage } from './file-storage';
 
 type Database = Pick<Pool, 'query' | 'connect'>;
 
@@ -302,7 +303,7 @@ export class IntakeService {
   }
 
   private async insertExtractedFields(
-    client: Awaited<ReturnType<Database['connect']>>,
+    client: PoolClient,
     batchId: string,
     fileId: string,
     fields: ExtractedField[]
