@@ -112,10 +112,11 @@ export const FIELD_CATALOG: readonly FieldDefinition[] = [
 
 export function normalizeFieldLabel(label: string): string {
   return label
+    .replace(/№/g, ' ')
     .normalize('NFKC')
     .toLocaleLowerCase('ru-RU')
     .replace(/ё/g, 'е')
-    .replace(/[№#]/g, ' ')
+    .replace(/#/g, ' ')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
     .replace(/\s+/g, ' ');
