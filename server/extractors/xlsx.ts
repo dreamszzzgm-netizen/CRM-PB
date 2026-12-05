@@ -59,10 +59,22 @@ function findHeaderColumns(
     // A one-column table is distinguishable from key/value rows when the
     // following row has a value under that header, rather than another label.
     if (columns.length === 1 && rowIndex < range.e.r) {
+      const hasValueToRight = Array.from(
+        { length: range.e.c - columns[0].columnIndex },
+        (_, index) =>
+          cellText(
+            getCell(sheet, rowIndex, columns[0].columnIndex + index + 1)
+          ).trim()
+      ).some(Boolean);
+
       const nextRowValue = cellText(
         getCell(sheet, rowIndex + 1, columns[0].columnIndex)
       );
-      if (nextRowValue.trim() && !resolveFieldDefinition(nextRowValue)) {
+      if (
+        !hasValueToRight &&
+        nextRowValue.trim() &&
+        !resolveFieldDefinition(nextRowValue)
+      ) {
         return { rowIndex, columns };
       }
     }
@@ -91,6 +103,7 @@ function createField(input: {
   if (!rawValue.trim()) return null;
 
   return {
+    sourceFileId,
     entityType: definition.entityType,
     recordGroup: `${sheetName}:${rowIndex + 1}`,
     fieldPath: definition.fieldPath,
