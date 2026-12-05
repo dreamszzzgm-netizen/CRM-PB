@@ -107,13 +107,12 @@ describe('private file storage', () => {
 
   it('does not allow a public directory as the storage root', async () => {
     const { directory } = await createStorage();
-    await expect(
-      Promise.resolve(
+    expect(
+      () =>
         new PrivateFileStorage(join(directory, 'public'), {
           maxFileBytes: 1024,
         })
-      )
-    ).rejects.toThrow('Private file storage cannot be located under public');
+    ).toThrow('Private file storage cannot be located under public');
   });
 
   it('rejects attempts to resolve a path traversal storage key', async () => {
