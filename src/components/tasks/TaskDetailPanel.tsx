@@ -1,11 +1,13 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
-import { Task, TaskPriority, TaskStatus } from '../../types';
+import { Task, TaskPriority, TaskStatus, User } from '../../types';
 import {
   TASK_TYPE_LABELS,
   TASK_WORKFLOW_STATUSES,
   TASK_STATUS_META,
 } from '../../lib/checklist-templates';
+import { getChecklistProgress } from '../../lib/task-progress';
 import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
 import { exportTaskPassportPDF } from '../../lib/export-pdf';
 import { getTaskComments } from '../../lib/storage';
@@ -14,7 +16,6 @@ import { PearlButton } from '../ui/pearl-button';
 import {
   X,
   Building2,
-  User as UserIcon,
   Calendar,
   Shield,
   Flag,
@@ -25,6 +26,10 @@ import {
   Paperclip,
   MessageSquare,
   FileText,
+  Check,
+  ChevronDown,
+  ClipboardCheck,
+  Users,
 } from 'lucide-react';
 
 interface TaskDetailPanelProps {
@@ -54,6 +59,153 @@ const PRIORITY_META: Record<
   },
 };
 
+interface PillOption<T extends string> {
+  value: T;
+  label: string;
+  className: string;
+}
+
+function PillSelect<T extends string>({
+  value,
+  options,
+  onChange,
+  disabled = false,
+  ariaLabel,
+}: {
+  value: T;
+  options: PillOption<T>[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  ariaLabel: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  const selected = options.find((option) => option.value === value) ?? options[0];
+
+  if (disabled) {
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${selected.className}`}
+      >
+        {selected.label}
+      </span>
+    );
+  }
+
+  return (
+    <div ref={ref} className="relative inline-flex">
+      <button
+        type="button"
+        onClick={() => {
+          if (!open) {
+            const rect = ref.current?.getBoundingClientRect();
+            setOpenUp(Boolean(rect && rect.bottom > window.innerHeight - 240));
+          }
+          setOpen((prev) => !prev);
+        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${selected.className}`}
+      >
+        {selected.label}
+        <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.ul
+            role="listbox"
+            aria-label={ariaLabel}
+            initial={{ opacity: 0, y: openUp ? 4 : -4, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: openUp ? 4 : -4, scale: 0.97 }}
+            transition={{ duration: 0.15 }}
+            className={`absolute left-0 z-30 min-w-[160px] rounded-xl border border-[#DFE6ED] bg-white p-1 shadow-lg shadow-[#15324B]/10 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/40 ${
+              openUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+            }`}
+          >
+            {options.map((option) => (
+              <li key={option.value}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={option.value === value}
+                  onClick={() => {
+                    onChange(option.value);
+                    setOpen(false);
+                  }}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-[#345064] hover:bg-[#F5F7FA] dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <span
+                    className={`rounded-md border px-2 py-0.5 font-medium ${option.className}`}
+                  >
+                    {option.label}
+                  </span>
+                  {option.value === value && (
+                    <Check className="h-3.5 w-3.5 text-[#0358A1] dark:text-sky-400" />
+                  )}
+                </button>
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+const MemberChip: React.FC<{ user: User; isLead?: boolean }> = ({ user, isLead }) => {
+  const initials = user.fullName
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE6ED] bg-white py-0.5 pl-0.5 pr-3 text-xs text-[#345064] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+      {user.avatar ? (
+        <img
+          src={user.avatar}
+          alt={user.fullName}
+          className="h-6 w-6 rounded-full object-cover"
+        />
+      ) : (
+        <span className="grid h-6 w-6 place-items-center rounded-full bg-[#E8EFF3] text-[10px] font-semibold text-[#0358A1] dark:bg-slate-800 dark:text-sky-300">
+          {initials}
+        </span>
+      )}
+      <span className="max-w-[160px] truncate">{user.fullName}</span>
+      {isLead && (
+        <span className="text-[9.5px] font-semibold uppercase tracking-wide text-[#0358A1] dark:text-sky-400">
+          лид
+        </span>
+      )}
+    </span>
+  );
+};
+
 export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
   task,
   onClose,
@@ -77,13 +229,44 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
   const isReadOnly = currentUser.role === 'viewer';
   const org = organizations.find((o) => o.id === task.organizationId);
-  const assignee = users.find((u) => u.id === task.assigneeId);
   const urgency = getTaskDeadlineUrgency(task.deadline, task.status);
   const commentsCount = getTaskComments(task.id).length;
   const attachmentsCount = task.attachments?.length || 0;
   const opoLabel = task.opoLinks?.[0]?.opoName || task.opoLinks?.[0]?.manualText;
-  const priorityMeta = PRIORITY_META[task.priority] || PRIORITY_META.medium;
   const statusMeta = TASK_STATUS_META[task.status] || TASK_STATUS_META.new;
+  const checklistProgress = getChecklistProgress(task.checklist);
+
+  const memberIds = Array.from(
+    new Set(
+      [task.headExecutorId, ...(task.assigneeIds || []), task.assigneeId].filter(
+        (id): id is string => Boolean(id)
+      )
+    )
+  );
+  const members = memberIds
+    .map((id) => users.find((user) => user.id === id))
+    .filter((user): user is User => Boolean(user));
+
+  const priorityOptions: PillOption<TaskPriority>[] = (
+    ['high', 'medium', 'low'] as TaskPriority[]
+  ).map((priority) => ({
+    value: priority,
+    label: PRIORITY_META[priority].label,
+    className: PRIORITY_META[priority].badgeClass,
+  }));
+
+  const statusOptions: PillOption<TaskStatus>[] = TASK_WORKFLOW_STATUSES.map((status) => ({
+    value: status,
+    label: TASK_STATUS_META[status].label,
+    className: TASK_STATUS_META[status].pillClass,
+  }));
+  if (task.status === 'cancelled') {
+    statusOptions.push({
+      value: 'cancelled',
+      label: statusMeta.label,
+      className: statusMeta.pillClass,
+    });
+  }
 
   const handleStatusChange = (nextStatus: TaskStatus) => {
     if (isReadOnly || task.status === nextStatus) return;
@@ -123,7 +306,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-4 bg-slate-950/55 backdrop-blur-xs animate-in fade-in"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/55 p-2 backdrop-blur-xs animate-in fade-in sm:p-4"
       onClick={onClose}
     >
       <div
@@ -131,191 +314,73 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         aria-modal="true"
         aria-labelledby="task-detail-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl max-h-[92vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
+        className="flex h-[min(92vh,760px)] max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#DFE6ED] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_24px_64px_-32px_rgba(21,50,75,0.45)] animate-in zoom-in-95 duration-150 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/50"
       >
-        {/* Top Header */}
-        <div className="px-4 py-3.5 border-b border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA]/70 dark:bg-slate-900 flex items-start justify-between gap-2">
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10.5px] font-medium px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-[#0358A1] dark:text-sky-300 border border-blue-200/80 dark:border-blue-800/50">
-                {TASK_TYPE_LABELS[task.taskType]?.label || task.taskType}
-              </span>
-              {task.expertiseNumber && (
-                <span className="font-mono text-[10.5px] font-semibold px-2 py-0.5 rounded bg-white dark:bg-slate-800 text-[#15324B] dark:text-slate-200 border border-[#DFE6ED] dark:border-slate-700">
-                  № {task.expertiseNumber}
-                </span>
-              )}
+        <div className="border-b border-[#DFE6ED] bg-white px-4 py-4 dark:border-slate-800 dark:bg-slate-900 sm:px-5">
+          <div className="flex items-start gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] dark:border-slate-700 dark:bg-slate-800">
+              <ClipboardCheck className="h-5 w-5 text-[#0358A1] dark:text-sky-400" />
             </div>
-            <h2
-              id="task-detail-title"
-              className="text-[15px] font-semibold leading-snug text-[#15324B] dark:text-slate-100 break-words"
-            >
-              {task.title}
-            </h2>
-          </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => exportTaskPassportPDF(task, org)}
-              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md"
-              title="Печать карточки задачи"
-              aria-label="Печать карточки задачи"
-            >
-              <Printer className="w-3.5 h-3.5 relative z-10" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenFullEdit(task.id)}
-              className="pearl-btn pearl-btn-secondary h-7 px-2 rounded-md text-[11px] gap-1"
-              title="Открыть полную карточку задачи"
-            >
-              <Pencil className="w-3 h-3 relative z-10" />
-              <span className="relative z-10 hidden sm:inline">Карточка</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md"
-              title="Закрыть карточку задачи"
-              aria-label="Закрыть карточку задачи"
-            >
-              <X className="w-3.5 h-3.5 relative z-10" />
-            </button>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded border border-blue-200/80 bg-blue-50 px-2 py-0.5 text-[10.5px] font-medium text-[#0358A1] dark:border-blue-800/50 dark:bg-blue-950/60 dark:text-sky-300">
+                  {TASK_TYPE_LABELS[task.taskType]?.label || task.taskType}
+                </span>
+                {task.expertiseNumber && (
+                  <span className="rounded border border-[#DFE6ED] bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#15324B] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    № {task.expertiseNumber}
+                  </span>
+                )}
+                {checklistProgress.total > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#DFE6ED] bg-[#F5F7FA] px-2 py-0.5 text-[10.5px] font-medium tabular-nums text-[#345064] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    <Check className="h-3 w-3 text-[#0E7354]" />
+                    {checklistProgress.completed}/{checklistProgress.total}
+                  </span>
+                )}
+              </div>
+
+              <h2
+                id="task-detail-title"
+                className="break-words text-[16px] font-semibold leading-snug text-[#15324B] dark:text-slate-100"
+              >
+                {task.title}
+              </h2>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => exportTaskPassportPDF(task, org)}
+                className="pearl-btn pearl-btn-secondary h-7 w-7 rounded-md p-0"
+                title="Печать карточки задачи"
+                aria-label="Печать карточки задачи"
+              >
+                <Printer className="relative z-10 h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenFullEdit(task.id)}
+                className="pearl-btn pearl-btn-secondary h-7 gap-1 rounded-md px-2 text-[11px]"
+                title="Открыть полную карточку задачи"
+              >
+                <Pencil className="relative z-10 h-3 w-3" />
+                <span className="relative z-10 hidden sm:inline">Карточка</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="pearl-btn pearl-btn-secondary h-7 w-7 rounded-md p-0"
+                title="Закрыть карточку задачи"
+                aria-label="Закрыть карточку задачи"
+              >
+                <X className="relative z-10 h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {/* Status & Priority Quick Controls */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <span className="block text-[10.5px] font-medium text-[#345064] dark:text-slate-400 mb-1">
-                Статус
-              </span>
-              {task.status === 'cancelled' || isReadOnly ? (
-                <div
-                  className={`h-8 px-2.5 rounded-md border inline-flex items-center gap-1.5 text-xs font-medium w-full ${statusMeta.pillClass}`}
-                >
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${statusMeta.dotClass}`} />
-                  <span className="truncate">{statusMeta.label}</span>
-                </div>
-              ) : (
-                <div
-                  className={`h-8 px-2.5 rounded-md border flex items-center gap-1.5 ${statusMeta.pillClass}`}
-                >
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${statusMeta.dotClass}`} />
-                  <select
-                    value={task.status}
-                    onChange={(e) => handleStatusChange(e.target.value as TaskStatus)}
-                    aria-label="Статус задачи"
-                    className="w-full h-full text-xs font-medium bg-transparent focus:outline-none cursor-pointer"
-                  >
-                    {TASK_WORKFLOW_STATUSES.map((st) => (
-                      <option key={st} value={st} className="text-slate-900 bg-white">
-                        {TASK_STATUS_META[st].label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <span className="block text-[10.5px] font-medium text-[#345064] dark:text-slate-400 mb-1">
-                Приоритет
-              </span>
-              {isReadOnly ? (
-                <div
-                  className={`h-8 px-2.5 rounded-md border inline-flex items-center gap-1.5 text-xs font-semibold w-full ${priorityMeta.badgeClass}`}
-                >
-                  <Flag className="w-3 h-3 shrink-0" />
-                  <span>{priorityMeta.label}</span>
-                </div>
-              ) : (
-                <div
-                  className={`h-8 px-2.5 rounded-md border flex items-center gap-1.5 ${priorityMeta.badgeClass}`}
-                >
-                  <Flag className="w-3 h-3 shrink-0" />
-                  <select
-                    value={task.priority || 'medium'}
-                    onChange={(e) => handlePriorityChange(e.target.value as TaskPriority)}
-                    aria-label="Приоритет задачи"
-                    className="w-full h-full text-xs font-semibold bg-transparent focus:outline-none cursor-pointer"
-                  >
-                    <option value="high" className="text-slate-900 bg-white">
-                      Высокий
-                    </option>
-                    <option value="medium" className="text-slate-900 bg-white">
-                      Средний
-                    </option>
-                    <option value="low" className="text-slate-900 bg-white">
-                      Низкий
-                    </option>
-                  </select>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Core Metadata */}
-          <div className="rounded-xl border border-[#DFE6ED] dark:border-slate-800 bg-white dark:bg-slate-900/50 p-3 space-y-2 text-xs">
-            <div className="flex items-start gap-2">
-              <Building2 className="w-3.5 h-3.5 text-[#345064]/70 dark:text-slate-400 mt-0.5 shrink-0" />
-              <div className="min-w-0">
-                <span className="text-[#345064] dark:text-slate-400">Организация: </span>
-                <span className="font-medium text-[#15324B] dark:text-slate-100">
-                  {org?.name || '—'}
-                </span>
-              </div>
-            </div>
-
-            {opoLabel && (
-              <div className="flex items-start gap-2">
-                <Shield className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400 mt-0.5 shrink-0" />
-                <div className="min-w-0">
-                  <span className="text-[#345064] dark:text-slate-400">ОПО: </span>
-                  <span className="font-medium text-[#15324B] dark:text-slate-100">
-                    {opoLabel}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#DFE6ED]/60 dark:border-slate-800">
-              <div className="flex items-center gap-1.5 text-[#345064] dark:text-slate-300">
-                <UserIcon className="w-3.5 h-3.5 text-[#345064]/70 shrink-0" />
-                <span>{assignee?.fullName || 'Не назначен'}</span>
-              </div>
-
-              {task.deadline && (
-                <div
-                  title={urgency.tooltip || undefined}
-                  className={`inline-flex items-center gap-1 font-semibold tabular-nums ${
-                    urgency.state === 'overdue'
-                      ? 'px-2 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                      : urgency.state === 'approaching'
-                      ? 'px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
-                      : 'text-[#345064] dark:text-slate-300'
-                  }`}
-                >
-                  {urgency.state === 'overdue' ? (
-                    <AlertTriangle className="w-3 h-3 shrink-0" />
-                  ) : urgency.state === 'approaching' ? (
-                    <Clock className="w-3 h-3 shrink-0" />
-                  ) : (
-                    <Calendar className="w-3 h-3 shrink-0" />
-                  )}
-                  <span>{new Date(task.deadline).toLocaleDateString('ru-RU')}</span>
-                  {urgency.badgeText && (
-                    <span className="text-[10px] font-bold">{urgency.badgeText}</span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Sub-task & Checklist Management System */}
+        <div className="flex-1 space-y-4 overflow-y-auto bg-[#F5F7FA]/50 p-4 dark:bg-slate-950/20 sm:p-5">
           <SubTaskChecklist
             items={task.checklist || []}
             taskType={task.taskType}
@@ -342,29 +407,134 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             }
           />
 
-          {/* Description */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-[#DFE6ED] bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#345064] dark:text-slate-400">
+                <Flag className="h-3.5 w-3.5 text-[#0358A1] dark:text-sky-400" />
+                Приоритет
+              </div>
+              <PillSelect
+                value={task.priority || 'medium'}
+                options={priorityOptions}
+                onChange={handlePriorityChange}
+                disabled={isReadOnly}
+                ariaLabel="Приоритет задачи"
+              />
+            </div>
+
+            <div className="rounded-xl border border-[#DFE6ED] bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#345064] dark:text-slate-400">
+                <Check className="h-3.5 w-3.5 text-[#0E7354]" />
+                Статус
+              </div>
+              <PillSelect
+                value={task.status}
+                options={statusOptions}
+                onChange={handleStatusChange}
+                disabled={isReadOnly || task.status === 'cancelled'}
+                ariaLabel="Статус задачи"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#DFE6ED] bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#345064] dark:text-slate-400">
+              <Users className="h-3.5 w-3.5 text-[#0358A1] dark:text-sky-400" />
+              Команда
+            </div>
+            {members.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {members.map((member) => (
+                  <MemberChip
+                    key={member.id}
+                    user={member}
+                    isLead={member.id === task.headExecutorId}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#345064]/75 dark:text-slate-400">
+                Исполнители не назначены
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-[#DFE6ED] bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-start gap-2">
+              <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#345064]/70 dark:text-slate-400" />
+              <div className="min-w-0">
+                <span className="text-[#345064] dark:text-slate-400">Организация: </span>
+                <span className="font-medium text-[#15324B] dark:text-slate-100">
+                  {org?.name || '—'}
+                </span>
+              </div>
+            </div>
+
+            {opoLabel && (
+              <div className="flex items-start gap-2">
+                <Shield className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0358A1] dark:text-sky-400" />
+                <div className="min-w-0">
+                  <span className="text-[#345064] dark:text-slate-400">ОПО: </span>
+                  <span className="font-medium text-[#15324B] dark:text-slate-100">
+                    {opoLabel}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {task.deadline && (
+              <div className="flex items-start gap-2">
+                <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#345064]/70 dark:text-slate-400" />
+                <div className="min-w-0">
+                  <span className="text-[#345064] dark:text-slate-400">Срок: </span>
+                  <span
+                    title={urgency.tooltip || undefined}
+                    className={`inline-flex items-center gap-1 font-semibold tabular-nums ${
+                      urgency.state === 'overdue'
+                        ? 'rounded bg-rose-100 px-1.5 py-0.5 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                        : urgency.state === 'approaching'
+                        ? 'rounded bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200'
+                        : 'text-[#15324B] dark:text-slate-200'
+                    }`}
+                  >
+                    {urgency.state === 'overdue' ? (
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                    ) : urgency.state === 'approaching' ? (
+                      <Clock className="h-3 w-3 shrink-0" />
+                    ) : (
+                      <Calendar className="h-3 w-3 shrink-0" />
+                    )}
+                    <span>{new Date(task.deadline).toLocaleDateString('ru-RU')}</span>
+                    {urgency.badgeText && (
+                      <span className="text-[10px] font-bold">{urgency.badgeText}</span>
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
           {task.description && (
-            <div className="rounded-xl border border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA]/60 dark:bg-slate-800/30 p-3 space-y-1">
+            <div className="space-y-1 rounded-xl border border-[#DFE6ED] bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#345064] dark:text-slate-300">
-                <FileText className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400" />
+                <FileText className="h-3.5 w-3.5 text-[#0358A1] dark:text-sky-400" />
                 <span>Описание</span>
               </div>
-              <p className="text-xs leading-relaxed text-[#15324B] dark:text-slate-300 whitespace-pre-wrap">
+              <p className="whitespace-pre-wrap text-xs leading-relaxed text-[#15324B] dark:text-slate-300">
                 {task.description}
               </p>
             </div>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-4 py-3 border-t border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA]/70 dark:bg-slate-900 flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 border-t border-[#DFE6ED] bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 sm:px-5">
           <div className="flex items-center gap-3 text-[11.5px] text-[#345064] dark:text-slate-400">
             <span className="inline-flex items-center gap-1">
-              <Paperclip className="w-3.5 h-3.5" />
+              <Paperclip className="h-3.5 w-3.5" />
               <span>{attachmentsCount}</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <MessageSquare className="w-3.5 h-3.5" />
+              <MessageSquare className="h-3.5 w-3.5" />
               <span>{commentsCount}</span>
             </span>
           </div>
@@ -374,7 +544,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
             variant="primary"
             size="sm"
             onClick={() => onOpenFullEdit(task.id)}
-            icon={<Pencil className="w-3.5 h-3.5" />}
+            icon={<Pencil className="h-3.5 w-3.5" />}
           >
             {isReadOnly ? 'Открыть карточку' : 'Редактировать задачу'}
           </PearlButton>

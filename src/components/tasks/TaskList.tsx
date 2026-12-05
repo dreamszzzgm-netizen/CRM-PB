@@ -11,6 +11,7 @@ import {
 import { exportTaskPassportPDF } from '../../lib/export-pdf';
 import { getVisibleConfigItems } from '../../lib/ui-config';
 import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
+import { getChecklistProgress } from '../../lib/task-progress';
 import { PearlButton } from '@/components/ui/pearl-button';
 import {
   CheckSquare,
@@ -195,9 +196,11 @@ export const TaskList: React.FC<TaskListProps> = ({
             {tasks.map((task) => {
               const org = organizations.find((o) => o.id === task.organizationId);
               const assignee = users.find((u) => u.id === task.assigneeId);
-              const totalSteps = task.checklist?.length || 0;
-              const completedSteps = task.checklist?.filter((c) => c.isChecked).length || 0;
-              const progress = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
+              const {
+                total: totalSteps,
+                completed: completedSteps,
+                percent: progress,
+              } = getChecklistProgress(task.checklist);
               const urgency = getTaskDeadlineUrgency(task.deadline, task.status);
               const isExpertise = TASK_TYPE_LABELS[task.taskType]?.isExpertise;
 

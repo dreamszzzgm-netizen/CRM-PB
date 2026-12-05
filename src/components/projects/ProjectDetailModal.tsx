@@ -29,6 +29,7 @@ import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import { TaskDialog } from '../tasks/TaskDialog';
 import { ProjectFormDialog } from './ProjectFormDialog';
 import { ProjectStatusDialog } from './ProjectStatusDialog';
+import { ProjectWorkflowMap } from './ProjectWorkflowMap';
 import {
   AlertTriangle,
   ArrowDown,
@@ -48,6 +49,8 @@ import {
   Link2,
   ListChecks,
   Mail,
+  Network,
+  Rows3,
   Pause,
   Pencil,
   Play,
@@ -135,6 +138,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
 
   const project = projects.find((item) => item.id === projectId);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [stagesView, setStagesView] = useState<'map' | 'list'>('map');
   const [statusDialog, setStatusDialog] = useState<'paused' | 'cancelled' | null>(null);
   const [isAddTaskOpen, setIsAddTaskOpen] = useState(false);
   const [addTaskTitle, setAddTaskTitle] = useState('');
@@ -152,6 +156,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
     const start = parseDateKey(project?.startDate || '');
     setCalendarMonth(start ? new Date(start.getFullYear(), start.getMonth(), 1) : new Date());
     setSelectedDay(null);
+    setStagesView('map');
   }, [projectId, project?.startDate]);
 
   const projectTasks = useMemo(
@@ -606,9 +611,43 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
 
     return (
     <div className="space-y-3">
-      <div className="text-[12px] text-[#345064] dark:text-slate-400">
-        Этапы выстроены в последовательность. Зависимые задачи находятся в ожидании до завершения
-        предыдущих.
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="max-w-2xl text-[12px] text-[#345064] dark:text-slate-400">
+          Этапы выстроены в последовательность. Зависимые задачи находятся в ожидании до завершения
+          предыдущих. Нажмите на задачу в схеме, чтобы открыть её.
+        </div>
+        <div
+          role="group"
+          aria-label="Вид отображения этапов"
+          className="inline-flex items-center gap-1 rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] p-0.5 dark:border-slate-700 dark:bg-slate-800"
+        >
+          <button
+            type="button"
+            aria-pressed={stagesView === 'map'}
+            onClick={() => setStagesView('map')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              stagesView === 'map'
+                ? 'border border-[#DFE6ED] bg-white text-[#0358A1] shadow-2xs dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300'
+                : 'text-[#345064] hover:text-[#15324B] dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <Network className="h-3.5 w-3.5" />
+            Схема
+          </button>
+          <button
+            type="button"
+            aria-pressed={stagesView === 'list'}
+            onClick={() => setStagesView('list')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              stagesView === 'list'
+                ? 'border border-[#DFE6ED] bg-white text-[#0358A1] shadow-2xs dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300'
+                : 'text-[#345064] hover:text-[#15324B] dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <Rows3 className="h-3.5 w-3.5" />
+            Список
+          </button>
+        </div>
       </div>
       {readyStages.length > 0 && (
         <div className="rounded-lg border border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/40 px-3 py-2.5 text-[12px] text-[#0358A1] dark:text-sky-300">
@@ -617,7 +656,15 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
           активируйте этап, чтобы перевести задачу в работу.
         </div>
       )}
-      {[...project.stages]
+      {stagesView === 'map' && (
+        <ProjectWorkflowMap
+          project={project}
+          tasks={projectTasks}
+          users={users}
+          onOpenTask={openTask}
+        />
+      )}
+      {stagesView === 'list' && [...project.stages]
         .sort((a, b) => a.order - b.order)
         .map((stage, index) => {
           const stageTask = projectTasks.find((task) => stage.taskIds.includes(task.id));
@@ -1127,12 +1174,12 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                   {PROJECT_STATUS_META[project.status].label}
                 </span>
                 {project.templateName && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F5F7FA] dark:bg-slate-800 text-[#345064] dark:text-slate-400">
+                  <span className="hidden max-w-[220px] truncate rounded bg-[#F5F7FA] px-1.5 py-0.5 text-[10px] text-[#345064] dark:bg-slate-800 dark:text-slate-400 sm:inline">
                     {project.templateName}
                   </span>
                 )}
               </div>
-              <h2 className="text-[18px] font-semibold text-[#15324B] dark:text-slate-100 leading-tight mt-1">
+              <h2 className="mt-1 break-words text-[18px] font-semibold leading-tight text-[#15324B] dark:text-slate-100">
                 {project.name}
               </h2>
               <div className="text-[11px] text-[#345064] dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">

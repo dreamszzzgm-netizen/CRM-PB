@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { TaskChecklistItem, TaskType, User } from '../../types';
 import { DEFAULT_CHECKLIST_TEMPLATES } from '../../lib/checklist-templates';
+import { getChecklistProgress } from '../../lib/task-progress';
 import { formatLocalDateISO } from '../../lib/task-deadline';
 import { PearlButton } from '../ui/pearl-button';
 import {
@@ -85,11 +87,9 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
     [items]
   );
 
-  const totalCount = sortedItems.length;
-  const completedCount = sortedItems.filter((item) => item.isChecked).length;
+  const { total: totalCount, completed: completedCount, percent: progressPercent, allDone: allChecked } =
+    getChecklistProgress(sortedItems);
   const activeCount = totalCount - completedCount;
-  const allChecked = totalCount > 0 && completedCount === totalCount;
-  const progressPercent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   const visibleItems = useMemo(() => {
     if (filter === 'active') return sortedItems.filter((item) => !item.isChecked);
@@ -146,21 +146,20 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
   };
 
   return (
-    <div className="rounded-xl border border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA]/80 dark:bg-slate-800/40 overflow-hidden">
-      {/* Header & Progress Bar */}
-      <div className="px-4 py-3 border-b border-[#DFE6ED] dark:border-slate-800 bg-white/80 dark:bg-slate-900/60 space-y-2.5">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span className="w-6 h-6 rounded-md bg-[#0358A1] text-white flex items-center justify-center shrink-0">
-              <ListChecks className="w-3.5 h-3.5" />
-            </span>
+    <div className="overflow-hidden rounded-2xl border border-[#DFE6ED] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03),0_18px_44px_-30px_rgba(21,50,75,0.35)] dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/30">
+      <div className="border-b border-[#DFE6ED] bg-white px-4 py-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] dark:border-slate-700 dark:bg-slate-800">
+              <ListChecks className="h-5 w-5 text-[#0358A1] dark:text-sky-400" />
+            </div>
             <div>
-              <span className="text-[13.5px] font-semibold text-[#15324B] dark:text-slate-100">
-                Подзадачи и чек-лист
-              </span>
-              <span className="ml-2 text-[11.5px] font-semibold tabular-nums text-[#0358A1] dark:text-sky-400">
-                {completedCount}/{totalCount} ({progressPercent}%)
-              </span>
+              <h3 className="text-[15px] font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
+                Выполнение задачи
+              </h3>
+              <p className="text-[11.5px] text-[#345064] dark:text-slate-400">
+                Чек-лист и подзадачи
+              </p>
             </div>
           </div>
 
@@ -169,10 +168,10 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
               <button
                 type="button"
                 onClick={onAppendTemplate}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#E8EFF3] dark:hover:bg-slate-700 text-[11px] font-medium text-[#0358A1] dark:text-sky-300 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#DFE6ED] bg-white px-2 py-1 text-[11px] font-medium text-[#0358A1] transition-colors hover:bg-[#E8EFF3] dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700"
                 title="Добавить стандартные этапы для данного типа задачи"
               >
-                <Sparkles className="w-3 h-3" />
+                <Sparkles className="h-3 w-3" />
                 <span>Типовые этапы</span>
               </button>
             )}
@@ -181,40 +180,54 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleAll(!allChecked)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#E8EFF3] dark:hover:bg-slate-700 text-[11px] font-medium text-[#345064] dark:text-slate-200 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#DFE6ED] bg-white px-2 py-1 text-[11px] font-medium text-[#345064] transition-colors hover:bg-[#E8EFF3] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                <CheckCheck className="w-3 h-3 text-[#0358A1] dark:text-sky-400" />
+                <CheckCheck className="h-3 w-3 text-[#0358A1] dark:text-sky-400" />
                 <span>{allChecked ? 'Снять все' : 'Отметить все'}</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Progress Track */}
-        <div className="space-y-1">
-          <div className="w-full h-2 rounded-full bg-[#E8EFF3] dark:bg-slate-800 overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-300 ${
-                allChecked ? 'bg-[#0E7354]' : 'bg-[#0358A1]'
-              }`}
-              style={{ width: `${progressPercent}%` }}
+        <div className="mt-4 inline-flex max-w-full flex-wrap items-center gap-2.5 rounded-full border border-[#DFE6ED] py-1 pl-1.5 pr-3 dark:border-slate-700">
+          <span
+            className={`grid h-5 w-5 place-items-center rounded-full border ${
+              allChecked
+                ? 'border-[#0E7354] bg-[#0E7354] text-white'
+                : 'border-[#DFE6ED] text-[#345064] dark:border-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <Check className="h-3 w-3" strokeWidth={3} />
+          </span>
+          <span className="text-xs font-medium tabular-nums text-[#345064] dark:text-slate-300">
+            {completedCount} из {totalCount}
+          </span>
+          <div className="h-1.5 w-28 overflow-hidden rounded-full bg-[#E8EFF3] dark:bg-slate-800">
+            <motion.div
+              className={`h-full rounded-full ${allChecked ? 'bg-[#0E7354]' : 'bg-[#0358A1]'}`}
+              initial={false}
+              animate={{ width: `${progressPercent}%` }}
+              transition={{ type: 'spring', stiffness: 120, damping: 20 }}
             />
           </div>
-          {allChecked && (
-            <div className="flex items-center gap-1 text-[11px] font-medium text-[#0E7354] dark:text-emerald-400">
-              <Check className="w-3.5 h-3.5" />
-              <span>Все подзадачи выполнены</span>
-            </div>
-          )}
+          <span className="w-9 text-right text-xs font-semibold tabular-nums text-[#0358A1] dark:text-sky-400">
+            {progressPercent}%
+          </span>
         </div>
 
-        {/* Filter & Cleanup Bar */}
+        {allChecked && (
+          <div className="mt-2 flex items-center gap-1 text-[11px] font-medium text-[#0E7354] dark:text-emerald-400">
+            <Check className="h-3.5 w-3.5" />
+            <span>Все подзадачи выполнены</span>
+          </div>
+        )}
+
         {totalCount > 0 && (
-          <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <div
               role="group"
               aria-label="Фильтр подзадач"
-              className="inline-flex items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800 p-0.5 rounded-lg border border-[#DFE6ED] dark:border-slate-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#DFE6ED] bg-[#F5F7FA] p-0.5 dark:border-slate-700 dark:bg-slate-800"
             >
               {(
                 [
@@ -227,10 +240,10 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setFilter(tab.id)}
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
                     filter === tab.id
-                      ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-2xs border border-[#DFE6ED] dark:border-slate-700'
-                      : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B] dark:hover:text-slate-200'
+                      ? 'border border-[#DFE6ED] bg-white text-[#0358A1] shadow-2xs dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300'
+                      : 'text-[#345064] hover:text-[#15324B] dark:text-slate-400 dark:hover:text-slate-200'
                   }`}
                 >
                   {tab.label}
@@ -242,7 +255,7 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
               <button
                 type="button"
                 onClick={onClearCompleted}
-                className="text-[11px] font-medium text-[#345064] dark:text-slate-400 hover:text-[#BA2138] dark:hover:text-rose-400 transition-colors cursor-pointer"
+                className="text-[11px] font-medium text-[#345064] transition-colors hover:text-[#BA2138] dark:text-slate-400 dark:hover:text-rose-400"
               >
                 Очистить выполненные
               </button>
@@ -251,10 +264,9 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
         )}
       </div>
 
-      {/* Checklist Items */}
-      <div className="bg-white dark:bg-slate-900 divide-y divide-[#DFE6ED]/70 dark:divide-slate-800">
+      <div className="bg-white px-4 py-4 dark:bg-slate-900">
         {visibleItems.length === 0 ? (
-          <div className="px-4 py-5 text-center text-xs text-[#345064]/75 dark:text-slate-400">
+          <div className="rounded-xl border border-dashed border-[#DFE6ED] bg-[#F5F7FA]/60 px-4 py-6 text-center text-xs text-[#345064]/75 dark:border-slate-700 dark:bg-slate-800/30 dark:text-slate-400">
             {totalCount === 0
               ? 'Подзадачи пока не добавлены. Создайте первый пункт чек-листа ниже.'
               : filter === 'active'
@@ -262,195 +274,217 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
               : 'Нет выполненных подзадач.'}
           </div>
         ) : (
-          visibleItems.map((step) => {
-            const globalIndex = sortedItems.findIndex((i) => i.id === step.id);
-            const isFirst = globalIndex === 0;
-            const isLast = globalIndex === sortedItems.length - 1;
-            const isEditing = editingId === step.id;
-            const assignedUser = step.assigneeId
-              ? users.find((u) => u.id === step.assigneeId)
-              : undefined;
-            const stepDueIso = step.dueDate ? step.dueDate.split('T')[0] : '';
-            const isStepOverdue = Boolean(stepDueIso && !step.isChecked && stepDueIso < todayIso);
+          <ul className="relative space-y-0.5 pl-5">
+            <span className="absolute bottom-4 left-[9px] top-0 w-px bg-[#DFE6ED] dark:bg-slate-700" />
+            {visibleItems.map((step) => {
+              const globalIndex = sortedItems.findIndex((i) => i.id === step.id);
+              const isFirst = globalIndex === 0;
+              const isLast = globalIndex === sortedItems.length - 1;
+              const isEditing = editingId === step.id;
+              const assignedUser = step.assigneeId
+                ? users.find((u) => u.id === step.assigneeId)
+                : undefined;
+              const stepDueIso = step.dueDate ? step.dueDate.split('T')[0] : '';
+              const isStepOverdue = Boolean(stepDueIso && !step.isChecked && stepDueIso < todayIso);
 
-            if (isEditing) {
-              return (
-                <div
-                  key={step.id}
-                  className="px-3.5 py-2.5 bg-[#F5F7FA]/80 dark:bg-slate-800/60 space-y-2"
-                >
-                  <input
-                    type="text"
-                    autoFocus
-                    value={editText}
-                    onChange={(e) => setEditText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        commitEditing(step.id);
-                      } else if (e.key === 'Escape') {
-                        cancelEditing();
-                      }
-                    }}
-                    aria-label="Редактировать текст подзадачи"
-                    className="w-full h-8 px-2.5 text-[13px] rounded-md border border-[#0358A1] bg-white dark:bg-slate-900 text-[#15324B] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/20"
-                  />
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={editAssigneeId}
-                      onChange={(e) => setEditAssigneeId(e.target.value)}
-                      aria-label="Исполнитель подзадачи"
-                      className="h-7 px-2 text-[11px] rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#15324B] dark:text-slate-200"
-                    >
-                      <option value="">Без исполнителя</option>
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.fullName}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      value={editDueDate}
-                      onChange={(e) => setEditDueDate(e.target.value)}
-                      aria-label="Срок подзадачи"
-                      className="h-7 px-2 text-[11px] rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#15324B] dark:text-slate-200"
-                    />
-                    <div className="flex items-center gap-1 ml-auto">
-                      <PearlButton
-                        type="button"
-                        variant="secondary"
-                        size="xs"
-                        onClick={cancelEditing}
-                      >
-                        Отмена
-                      </PearlButton>
-                      <PearlButton
-                        type="button"
-                        variant="primary"
-                        size="xs"
-                        disabled={!editText.trim()}
-                        onClick={() => commitEditing(step.id)}
-                      >
-                        Сохранить
-                      </PearlButton>
+              if (isEditing) {
+                return (
+                  <li key={step.id} className="relative py-1">
+                    <span className="absolute -left-[11px] top-6 h-px w-3 bg-[#DFE6ED] dark:bg-slate-700" />
+                    <div className="space-y-2 rounded-xl border border-[#0358A1]/30 bg-[#F5F7FA]/80 p-2.5 dark:border-sky-800/50 dark:bg-slate-800/60">
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editText}
+                        onChange={(e) => setEditText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            commitEditing(step.id);
+                          } else if (e.key === 'Escape') {
+                            cancelEditing();
+                          }
+                        }}
+                        aria-label="Редактировать текст подзадачи"
+                        className="h-8 w-full rounded-md border border-[#0358A1] bg-white px-2.5 text-[13px] text-[#15324B] focus:outline-none focus:ring-2 focus:ring-[#0358A1]/20 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={editAssigneeId}
+                          onChange={(e) => setEditAssigneeId(e.target.value)}
+                          aria-label="Исполнитель подзадачи"
+                          className="h-7 rounded-md border border-[#DFE6ED] bg-white px-2 text-[11px] text-[#15324B] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          <option value="">Без исполнителя</option>
+                          {users.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.fullName}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="date"
+                          value={editDueDate}
+                          onChange={(e) => setEditDueDate(e.target.value)}
+                          aria-label="Срок подзадачи"
+                          className="h-7 rounded-md border border-[#DFE6ED] bg-white px-2 text-[11px] text-[#15324B] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        />
+                        <div className="ml-auto flex items-center gap-1">
+                          <PearlButton
+                            type="button"
+                            variant="secondary"
+                            size="xs"
+                            onClick={cancelEditing}
+                          >
+                            Отмена
+                          </PearlButton>
+                          <PearlButton
+                            type="button"
+                            variant="primary"
+                            size="xs"
+                            disabled={!editText.trim()}
+                            onClick={() => commitEditing(step.id)}
+                          >
+                            Сохранить
+                          </PearlButton>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              );
-            }
+                  </li>
+                );
+              }
 
-            return (
-              <div
-                key={step.id}
-                className={`px-3.5 ${compact ? 'py-2' : 'py-2.5'} flex items-start justify-between gap-2 group hover:bg-[#F5F7FA]/75 dark:hover:bg-slate-800/40 transition-colors`}
-              >
-                <div className="flex items-start gap-2.5 flex-1 min-w-0">
-                  <input
-                    type="checkbox"
-                    disabled={isReadOnly}
-                    checked={step.isChecked}
-                    onChange={() => onToggle(step.id)}
-                    aria-label={`Отметить подзадачу «${step.text}»`}
-                    className="mt-0.5 w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-[#0358A1] focus:ring-[#0358A1] cursor-pointer shrink-0"
-                  />
-                  <div className="flex-1 min-w-0">
+              return (
+                <li key={step.id} className="relative">
+                  <span className="absolute -left-[11px] top-1/2 h-px w-3 bg-[#DFE6ED] dark:bg-slate-700" />
+                  <div
+                    className={`group flex items-start gap-2.5 rounded-lg px-2 transition-colors hover:bg-[#F5F7FA] dark:hover:bg-slate-800/60 ${
+                      compact ? 'py-1.5' : 'py-2'
+                    }`}
+                  >
                     <button
                       type="button"
                       disabled={isReadOnly}
-                      onClick={() => (isReadOnly ? undefined : onToggle(step.id))}
-                      onDoubleClick={() => startEditing(step)}
-                      className={`text-left text-[13px] leading-snug break-words w-full ${
-                        isReadOnly ? 'cursor-default' : 'cursor-pointer'
-                      } ${
+                      onClick={() => onToggle(step.id)}
+                      aria-label={`Отметить подзадачу «${step.text}»`}
+                      aria-pressed={step.isChecked}
+                      className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border transition-colors ${
                         step.isChecked
-                          ? 'line-through text-slate-400 dark:text-slate-500'
-                          : 'text-[#15324B] dark:text-slate-100'
-                      }`}
+                          ? 'border-[#15324B] bg-[#15324B] text-white dark:border-slate-200 dark:bg-slate-200 dark:text-slate-900'
+                          : 'border-[#DFE6ED] bg-white dark:border-slate-600 dark:bg-slate-900'
+                      } ${isReadOnly ? 'cursor-default' : 'cursor-pointer'}`}
                     >
-                      {step.text}
+                      <AnimatePresence>
+                        {step.isChecked && (
+                          <motion.span
+                            initial={{ scale: 0 }}
+                            animate={{ scale: 1 }}
+                            exit={{ scale: 0 }}
+                            transition={{ type: 'spring', stiffness: 500, damping: 25 }}
+                          >
+                            <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
                     </button>
 
-                    {(assignedUser || stepDueIso) && (
-                      <div className="flex flex-wrap items-center gap-2 mt-1">
-                        {assignedUser && (
-                          <span className="inline-flex items-center gap-1 text-[10.5px] px-1.5 py-0.5 rounded bg-[#E8EFF3] dark:bg-slate-800 text-[#345064] dark:text-slate-300">
-                            <UserIcon className="w-2.5 h-2.5" />
-                            <span>{formatShortName(assignedUser.fullName)}</span>
-                          </span>
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        disabled={isReadOnly}
+                        onClick={() => (isReadOnly ? undefined : onToggle(step.id))}
+                        onDoubleClick={() => startEditing(step)}
+                        className={`w-full break-words text-left text-[13px] leading-snug ${
+                          isReadOnly ? 'cursor-default' : 'cursor-pointer'
+                        } ${
+                          step.isChecked
+                            ? 'text-[#345064]/70 line-through dark:text-slate-500'
+                            : 'text-[#15324B] dark:text-slate-100'
+                        }`}
+                      >
+                        {step.text}
+                      </button>
+
+                      {(assignedUser || stepDueIso) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          {assignedUser && (
+                            <span className="inline-flex items-center gap-1 rounded bg-[#E8EFF3] px-1.5 py-0.5 text-[10.5px] text-[#345064] dark:bg-slate-800 dark:text-slate-300">
+                              <UserIcon className="h-2.5 w-2.5" />
+                              <span>{formatShortName(assignedUser.fullName)}</span>
+                            </span>
+                          )}
+                          {stepDueIso && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] tabular-nums ${
+                                isStepOverdue
+                                  ? 'bg-rose-50 font-semibold text-[#BA2138] dark:bg-rose-950/50 dark:text-rose-300'
+                                  : 'bg-slate-100 text-[#345064] dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                            >
+                              <Calendar className="h-2.5 w-2.5" />
+                              <span>{formatDateShort(stepDueIso)}</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {!isReadOnly && (
+                      <div className="flex shrink-0 items-center gap-0.5 opacity-85 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                        {filter === 'all' && sortedItems.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isFirst}
+                              onClick={() => onReorder(step.id, 'up')}
+                              className="hidden h-6 w-6 cursor-pointer items-center justify-center rounded text-[#345064] hover:bg-[#E8EFF3] disabled:cursor-default disabled:opacity-30 dark:text-slate-400 dark:hover:bg-slate-700 sm:inline-flex"
+                              title="Переместить выше"
+                              aria-label={`Переместить «${step.text}» выше`}
+                            >
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isLast}
+                              onClick={() => onReorder(step.id, 'down')}
+                              className="hidden h-6 w-6 cursor-pointer items-center justify-center rounded text-[#345064] hover:bg-[#E8EFF3] disabled:cursor-default disabled:opacity-30 dark:text-slate-400 dark:hover:bg-slate-700 sm:inline-flex"
+                              title="Переместить ниже"
+                              aria-label={`Переместить «${step.text}» ниже`}
+                            >
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </button>
+                          </>
                         )}
-                        {stepDueIso && (
-                          <span
-                            className={`inline-flex items-center gap-1 text-[10.5px] px-1.5 py-0.5 rounded tabular-nums ${
-                              isStepOverdue
-                                ? 'bg-rose-50 text-[#BA2138] dark:bg-rose-950/50 dark:text-rose-300 font-semibold'
-                                : 'bg-slate-100 text-[#345064] dark:bg-slate-800 dark:text-slate-300'
-                            }`}
-                          >
-                            <Calendar className="w-2.5 h-2.5" />
-                            <span>{formatDateShort(stepDueIso)}</span>
-                          </span>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => startEditing(step)}
+                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[#345064] hover:bg-[#E8EFF3] hover:text-[#0358A1] dark:text-slate-400 dark:hover:bg-slate-700"
+                          title="Редактировать подзадачу"
+                          aria-label={`Редактировать «${step.text}»`}
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDelete(step.id)}
+                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-[#345064] hover:bg-rose-50 hover:text-[#BA2138] dark:text-slate-400 dark:hover:bg-rose-950/40"
+                          title="Удалить подзадачу"
+                          aria-label={`Удалить «${step.text}»`}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
                       </div>
                     )}
                   </div>
-                </div>
-
-                {!isReadOnly && (
-                  <div className="flex items-center gap-0.5 shrink-0 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
-                    {filter === 'all' && sortedItems.length > 1 && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={isFirst}
-                          onClick={() => onReorder(step.id, 'up')}
-                          className="h-6 w-6 inline-flex items-center justify-center rounded text-[#345064] dark:text-slate-400 hover:bg-[#E8EFF3] dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer disabled:cursor-default"
-                          title="Переместить выше"
-                          aria-label={`Переместить «${step.text}» выше`}
-                        >
-                          <ChevronUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isLast}
-                          onClick={() => onReorder(step.id, 'down')}
-                          className="h-6 w-6 inline-flex items-center justify-center rounded text-[#345064] dark:text-slate-400 hover:bg-[#E8EFF3] dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer disabled:cursor-default"
-                          title="Переместить ниже"
-                          aria-label={`Переместить «${step.text}» ниже`}
-                        >
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => startEditing(step)}
-                      className="h-6 w-6 inline-flex items-center justify-center rounded text-[#345064] dark:text-slate-400 hover:text-[#0358A1] hover:bg-[#E8EFF3] dark:hover:bg-slate-700 cursor-pointer"
-                      title="Редактировать подзадачу"
-                      aria-label={`Редактировать «${step.text}»`}
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDelete(step.id)}
-                      className="h-6 w-6 inline-flex items-center justify-center rounded text-[#345064] dark:text-slate-400 hover:text-[#BA2138] hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                      title="Удалить подзадачу"
-                      aria-label={`Удалить «${step.text}»`}
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
 
-      {/* Quick-Add Subtask Composer */}
       {!isReadOnly && (
-        <div className="p-3 border-t border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA] dark:bg-slate-900/80 space-y-2">
+        <div className="space-y-2 border-t border-[#DFE6ED] bg-[#F5F7FA] p-3 dark:border-slate-800 dark:bg-slate-900/80">
           <div className="flex items-center gap-2">
             <input
               type="text"
@@ -464,20 +498,20 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
               }}
               placeholder="+ Добавить подзадачу или шаг чек-листа..."
               aria-label="Новая подзадача"
-              className="flex-1 h-8 px-2.5 text-[12.5px] rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#15324B] dark:text-slate-100 placeholder:text-[#345064]/60 focus:outline-none focus:border-[#0358A1] focus:ring-2 focus:ring-[#0358A1]/15"
+              className="h-8 flex-1 rounded-md border border-[#DFE6ED] bg-white px-2.5 text-[12.5px] text-[#15324B] placeholder:text-[#345064]/60 focus:border-[#0358A1] focus:outline-none focus:ring-2 focus:ring-[#0358A1]/15 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
             <button
               type="button"
               onClick={() => setShowMetaInputs((prev) => !prev)}
               aria-expanded={showMetaInputs}
-              className={`h-8 px-2 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors ${
                 showMetaInputs || newAssigneeId || newDueDate
-                  ? 'border-[#0358A1] bg-[#E8EFF3] dark:bg-sky-950/50 text-[#0358A1] dark:text-sky-300'
-                  : 'border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#345064] dark:text-slate-300 hover:bg-[#E8EFF3]/60'
+                  ? 'border-[#0358A1] bg-[#E8EFF3] text-[#0358A1] dark:border-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                  : 'border-[#DFE6ED] bg-white text-[#345064] hover:bg-[#E8EFF3]/60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
               }`}
               title="Назначить исполнителя и срок для подзадачи"
             >
-              <Calendar className="w-3.5 h-3.5" />
+              <Calendar className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Детали</span>
             </button>
             <PearlButton
@@ -486,7 +520,7 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
               size="xs"
               disabled={!newText.trim()}
               onClick={() => handleAddSubmit()}
-              icon={<Plus className="w-3.5 h-3.5" />}
+              icon={<Plus className="h-3.5 w-3.5" />}
               className="h-8"
             >
               Добавить
@@ -495,13 +529,13 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
 
           {showMetaInputs && (
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <div className="flex items-center gap-1.5 flex-1 min-w-[150px]">
-                <UserIcon className="w-3.5 h-3.5 text-[#345064]/70 shrink-0" />
+              <div className="flex min-w-[150px] flex-1 items-center gap-1.5">
+                <UserIcon className="h-3.5 w-3.5 shrink-0 text-[#345064]/70" />
                 <select
                   value={newAssigneeId}
                   onChange={(e) => setNewAssigneeId(e.target.value)}
                   aria-label="Исполнитель новой подзадачи"
-                  className="w-full h-7 px-2 text-[11px] rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#15324B] dark:text-slate-200 focus:outline-none focus:border-[#0358A1]"
+                  className="h-7 w-full rounded-md border border-[#DFE6ED] bg-white px-2 text-[11px] text-[#15324B] focus:border-[#0358A1] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   <option value="">Исполнитель не указан</option>
                   {users.map((u) => (
@@ -512,13 +546,13 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
                 </select>
               </div>
               <div className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-[#345064]/70 shrink-0" />
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-[#345064]/70" />
                 <input
                   type="date"
                   value={newDueDate}
                   onChange={(e) => setNewDueDate(e.target.value)}
                   aria-label="Срок новой подзадачи"
-                  className="h-7 px-2 text-[11px] rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#15324B] dark:text-slate-200 focus:outline-none focus:border-[#0358A1]"
+                  className="h-7 rounded-md border border-[#DFE6ED] bg-white px-2 text-[11px] text-[#15324B] focus:border-[#0358A1] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 />
               </div>
               {(newAssigneeId || newDueDate) && (
@@ -528,10 +562,10 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
                     setNewAssigneeId('');
                     setNewDueDate('');
                   }}
-                  className="h-7 px-1.5 rounded text-[11px] text-[#345064] hover:text-[#BA2138] inline-flex items-center gap-0.5 cursor-pointer"
+                  className="inline-flex h-7 cursor-pointer items-center gap-0.5 rounded px-1.5 text-[11px] text-[#345064] hover:text-[#BA2138]"
                   title="Сбросить детали"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="h-3 w-3" />
                 </button>
               )}
             </div>

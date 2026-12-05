@@ -1,7 +1,7 @@
 # 08. Риски, качество и тестирование
 
-**Версия:** 0.11
-**Статус:** Актуально для ветки `test` (сверено 2026-12-03)
+**Версия:** 0.12
+**Статус:** Актуально для ветки `test` (сверено 2026-12-05)
 
 ## 1. Атрибуты качества
 
@@ -25,13 +25,14 @@
 | R-004 | Перезапись связей при нескольких сохранениях | Средняя | Высокое | Один `createOrUpdateTask` на операцию; тесты связей | Митигирован |
 | R-005 | Раздувание bundle | Средняя | Среднее | Lazy views + manualChunks, контроль build | Митигирован |
 | R-006 | Ошибки генерации DOCX | Низкая | Среднее | Проверка реального файла, отсутствие плейсхолдеров | Митигирован |
+| R-007 | Перегрузка task-level схемы проекта при длинных цепочках | Средняя | Низкое | Группировка по этапам, read-only canvas, горизонтальный скролл и список как fallback (ADR-0003) | Митигирован частично |
 
 ## 3. Тест-стратегия
 
 | Уровень | Что проверяем | Инструменты | Статус |
 |---------|---------------|-------------|--------|
-| Unit | Доменные функции заявления, маппинг, валидация, связи ОПО, backup/restore, поля организаций, черновик экспертизы, календарь, подзадачи, библиотека документов, шаблоны e-mail, разбор ЗЭПБ, bootstrap и миграции хранилища, CRUD-инварианты хранилища, объединённый список экспертиз, справочник типов объекта, подбор позиции номенклатуры, показатели реестра организаций, проекты и зависимости этапов, экспорт заключения ЭПБ, вкладки карточки организации и права доступа | Vitest (`bun run test`) | 166 тестов: 12 registry + 9 backup + 7 organization-fields + 15 expertise-draft + 7 calendar-events + 4 task-subtasks + 5 document-library + 8 email-templates + 13 zepb-import + 7 storage + 19 storage-crud + 10 project-management + 17 expertise-unified + 6 expertise-type + 4 nomenclature-pick + 9 org-kpi + 5 org-hub + 9 epb-conclusion-docx |
-| UI / smoke | Открытие разделов, модалки, сохранение | Chrome headless (CDP), Playwright | Сценарии прогоняются в headless Chrome; карточка задачи проверена на 1440×900 и 390×844 |
+| Unit | Доменные функции заявления, маппинг, валидация, связи ОПО, backup/restore, поля организаций, черновик экспертизы, календарь, подзадачи, прогресс чек-листа, библиотека документов, шаблоны e-mail, разбор ЗЭПБ, bootstrap и миграции хранилища, CRUD-инварианты хранилища, объединённый список экспертиз, справочник типов объекта, подбор позиции номенклатуры, показатели реестра организаций, проекты и зависимости этапов, task-level граф проекта, экспорт заключения ЭПБ, вкладки карточки организации и права доступа | Vitest (`bun run test`) | 204 теста в 26 файлах: 12 registry + 9 backup + 7 organization-fields + 15 expertise-draft + 7 calendar-events + 4 task-subtasks + 4 task-progress + 5 document-library + 8 email-templates + 13 zepb-import + 7 storage + 19 storage-crud + 10 project-management + 5 project-workflow + 17 expertise-unified + 6 expertise-type + 4 nomenclature-pick + 9 org-kpi + 5 org-hub + 9 epb-conclusion-docx + 10 expert-organization + 4 opo-registry-lookup + 4 expertise-workload + 3 export-xls + 5 opo-characterizing + 3 opo-assets |
+| UI / smoke | Открытие разделов, модалки, сохранение, схемы проектов | Chrome headless (CDP), Playwright | Сценарии прогоняются в headless Chrome; карточка задачи проверена на 1440×900 и 390×844; task-level схема — на desktop, 390×844 и в dark mode |
 | Persistence | Сохранение после перезагрузки | Playwright + localStorage | Проверено |
 | DOCX | Реальный файл без плейсхолдеров | Playwright + zipfile/XML | Проверено |
 | TypeScript | Типизация всего проекта | `bun run lint` | Регулярно |
@@ -41,7 +42,7 @@
 
 ## 4. Обязательная последовательность изменений
 
-`план → тесты → код → проверка`. Для каждой правки: RED при наличии runner’а, GREEN после реализации, затем `git diff --check`, `bun run lint`, `bun run build` и браузерный сценарий при изменении UI/хранения.
+`план → тесты → код → проверка`. Для каждой правки: RED при наличии runner’а, GREEN после реализации, затем `git diff --check`, `bun run lint`, `bun run build` и браузерный сценарий при изменении UI/хранения. Для progress-карточки и task-level схемы RED зафиксирован до production-кода (`task-progress.test.ts`, `project-workflow.test.ts`).
 
 ## 5. Definition of Done
 
