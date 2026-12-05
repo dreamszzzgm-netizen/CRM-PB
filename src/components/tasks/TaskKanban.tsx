@@ -16,6 +16,7 @@ import {
 
 interface TaskKanbanProps {
   tasks: Task[];
+  selectedTaskId?: string | null;
   onOpenTask: (taskId: string) => void;
 }
 
@@ -27,7 +28,11 @@ const KANBAN_COLUMNS: { id: TaskStatus; title: string; color: string; badgeBg: s
   { id: 'done', title: 'Завершена', color: 'border-t-emerald-500', badgeBg: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' },
 ];
 
-export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => {
+export const TaskKanban: React.FC<TaskKanbanProps> = ({
+  tasks,
+  selectedTaskId,
+  onOpenTask,
+}) => {
   const { organizations, users, createOrUpdateTask, currentUser } = useApp();
 
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -189,6 +194,8 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
                         ? 'bg-amber-50/55 dark:bg-amber-950/15 border-amber-300/80 dark:border-amber-800/70 border-l-[3px] border-l-amber-500'
                         : 'bg-slate-50/70 dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700/60';
 
+                    const isSelected = selectedTaskId === task.id;
+
                     return (
                       <div
                         key={task.id}
@@ -201,6 +208,10 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
                         }}
                         className={`border hover:border-blue-400 dark:hover:border-blue-500 rounded-lg p-3 shadow-xs hover:shadow-sm transition-all space-y-2 group ${cardUrgencyClass} ${
                           !isReadOnly ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                        } ${
+                          isSelected
+                            ? 'ring-2 ring-[#0358A1]/50 border-[#0358A1] dark:border-sky-400'
+                            : ''
                         } ${isDragging ? 'opacity-45 scale-[0.98] ring-2 ring-blue-400/50 border-blue-400' : ''}`}
                       >
                         {/* Top Badges */}
@@ -217,10 +228,10 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({ tasks, onOpenTask }) => 
                           <span
                             className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
                               task.priority === 'high'
-                                ? 'bg-rose-100 text-[#D9364F] dark:bg-rose-950/60 dark:text-rose-300'
+                                ? 'bg-rose-100 text-[#BA2138] dark:bg-rose-950/60 dark:text-rose-300'
                                 : task.priority === 'medium'
-                                ? 'bg-amber-100 text-[#D98B25] dark:bg-amber-950/60 dark:text-amber-300'
-                                : 'bg-emerald-50 text-[#159B72] dark:bg-emerald-950/50 dark:text-emerald-300'
+                                ? 'bg-amber-100 text-[#965510] dark:bg-amber-950/60 dark:text-amber-300'
+                                : 'bg-emerald-50 text-[#0E7354] dark:bg-emerald-950/50 dark:text-emerald-300'
                             }`}
                           >
                             {task.priority === 'high'

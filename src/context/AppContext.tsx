@@ -18,6 +18,16 @@ import {
   NpaDictionaries,
   NomenclatureItem,
   DocxTemplate,
+  CalendarEventItem,
+  TaskTypeCalendarColors,
+  TaskChecklistItem,
+  EmailTemplate,
+  DocumentLibraryCategory,
+  DocumentLibraryItem,
+  Project,
+  ProjectStatus,
+  ExpertOrgProfile,
+  ExpertOrgEmployee,
 } from '../types';
 import {
   initStorage,
@@ -28,6 +38,14 @@ import {
   getOrganizations,
   getOrgContacts,
   getTasks,
+  getProjects,
+  createProject as createStorageProject,
+  updateProject as updateStorageProject,
+  setProjectStatus as setStorageProjectStatus,
+  addProjectTask as addStorageProjectTask,
+  activateProjectStage as activateStorageProjectStage,
+  skipProjectStage as skipStorageProjectStage,
+  reorderProjectStages as reorderStorageProjectStages,
   getHazardObjects,
   getDocuments,
   getExpertises,
@@ -48,6 +66,13 @@ import {
   saveTask,
   deleteTask as deleteStorageTask,
   toggleTaskChecklistItem as toggleStorageChecklistItem,
+  setAllTaskChecklistItems as setAllStorageChecklistItems,
+  addTaskChecklistItem as addStorageChecklistItem,
+  updateTaskChecklistItem as updateStorageChecklistItem,
+  deleteTaskChecklistItem as deleteStorageChecklistItem,
+  reorderTaskChecklistItem as reorderStorageChecklistItem,
+  appendTemplateChecklistItems as appendStorageTemplateChecklistItems,
+  clearCompletedChecklistItems as clearStorageCompletedChecklistItems,
   saveHazardObject,
   deleteHazardObject as deleteStorageHazardObject,
   saveDocument,
@@ -68,14 +93,60 @@ import {
   generateNomenclatureNumber as generateStorageNomenclatureNumber,
   saveDocxTemplate as saveStorageDocxTemplate,
   deleteDocxTemplate as deleteStorageDocxTemplate,
+  getCalendarEvents,
+  saveCalendarEvent as saveStorageCalendarEvent,
+  deleteCalendarEvent as deleteStorageCalendarEvent,
+  getCalendarTaskColors,
+  saveCalendarTaskColors as saveStorageCalendarTaskColors,
+  resetCalendarTaskColors as resetStorageCalendarTaskColors,
+  getEmailTemplates,
+  saveEmailTemplate as saveStorageEmailTemplate,
+  restoreEmailTemplateVersion as restoreStorageEmailTemplateVersion,
+  deleteEmailTemplate as deleteStorageEmailTemplate,
+  resetEmailTemplatesToDefaults as resetStorageEmailTemplates,
+  recordEmailComposeAudit,
+  getDocumentLibrary,
+  saveDocumentLibraryItem as saveStorageDocumentLibraryItem,
+  deleteDocumentLibraryItem as deleteStorageDocumentLibraryItem,
+  syncLibraryDocumentTemplateLinks as syncStorageLibraryDocumentTemplates,
+  getExpertOrgProfile,
+  saveExpertOrgProfile as saveStorageExpertOrgProfile,
+  getExpertOrgEmployees,
+  saveExpertOrgEmployee as saveStorageExpertOrgEmployee,
+  deleteExpertOrgEmployee as deleteStorageExpertOrgEmployee,
   resetToDemoData as resetStorageDemoData,
+  logAudit,
+  type CreateProjectInput,
 } from '../lib/storage';
 import { getDefaultUiConfig, getVisibleConfigItems } from '../lib/ui-config';
+import { PROJECT_STATUS_META } from '../lib/project-management';
 import { ZepbParsedRow } from '../lib/zepb-import';
+import {
+  buildRegistryApplicationValues,
+  getMissingRegistryApplicationFields,
+  isClosedTaskStatus,
+} from '../lib/registry-application';
 
 export type ActiveTab = SectionId;
-export type OrgDetailSubTab = 'overview' | 'opos' | 'expertises' | 'documents' | 'tasks';
+export type OrgDetailSubTab =
+  | 'overview'
+  | 'opos'
+  | 'expertises'
+  | 'tasks'
+  | 'documents'
+  | 'calendar'
+  | 'contacts'
+  | 'contracts'
+  | 'history';
 export type OrgQuickViewFilter = 'all' | 'attention' | 'archived';
+export type ProjectDetailTab =
+  | 'overview'
+  | 'tasks'
+  | 'stages'
+  | 'documents'
+  | 'participants'
+  | 'calendar'
+  | 'history';
 
 export interface ToastMessage {
   id: string;
@@ -92,6 +163,7 @@ interface AppContextType {
   users: User[];
   organizations: Organization[];
   tasks: Task[];
+  projects: Project[];
   hazardObjects: HazardObject[];
   documents: DocumentItem[];
   expertises: Expertise[];
@@ -104,6 +176,12 @@ interface AppContextType {
   npaDictionaries: NpaDictionaries;
   nomenclatureItems: NomenclatureItem[];
   docxTemplates: DocxTemplate[];
+  calendarEvents: CalendarEventItem[];
+  calendarTaskColors: TaskTypeCalendarColors;
+  emailTemplates: EmailTemplate[];
+  documentLibrary: DocumentLibraryItem[];
+  expertOrgProfile: ExpertOrgProfile;
+  expertOrgEmployees: ExpertOrgEmployee[];
   
   // Selected items for modals
   selectedOrgId: string | null;
@@ -113,6 +191,11 @@ interface AppContextType {
   openOrganizationDetail: (orgId: string, subTab?: OrgDetailSubTab) => void;
   selectedTaskId: string | null;
   setSelectedTaskId: (id: string | null) => void;
+  selectedProjectId: string | null;
+  setSelectedProjectId: (id: string | null) => void;
+  selectedProjectTab: ProjectDetailTab;
+  setSelectedProjectTab: (tab: ProjectDetailTab) => void;
+  openProjectDetail: (projectId: string, tab?: ProjectDetailTab) => void;
   
   // Modal states
   isNewOrgOpen: boolean;
@@ -121,6 +204,8 @@ interface AppContextType {
   setIsNewTaskOpen: (open: boolean) => void;
   isProjectTemplateOpen: boolean;
   setIsProjectTemplateOpen: (open: boolean) => void;
+  isProjectCreateOpen: boolean;
+  setIsProjectCreateOpen: (open: boolean) => void;
 
   // Global search & organization quick view filter
   globalSearch: string;
@@ -140,9 +225,20 @@ interface AppContextType {
   createOrUpdateOrgContact: (contact: Partial<OrgContact> & { organizationId: string; fullName: string }) => OrgContact;
   deleteOrgContact: (id: string) => void;
   setOrgArchived: (id: string, archived: boolean) => void;
-  createOrUpdateTask: (task: Partial<Task> & { title: string; organizationId: string }) => Task;
+  createOrUpdateTask: (task: Partial<Task> & { title: string; organizationId: string }) => Task | null;
   deleteTask: (id: string) => void;
   toggleChecklist: (taskId: string, itemId: string) => void;
+  setAllTaskSubtasks: (taskId: string, isChecked: boolean) => void;
+  addTaskSubtask: (taskId: string, input: { text: string; assigneeId?: string; dueDate?: string }) => void;
+  updateTaskSubtask: (
+    taskId: string,
+    itemId: string,
+    patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+  ) => void;
+  deleteTaskSubtask: (taskId: string, itemId: string) => void;
+  reorderTaskSubtask: (taskId: string, itemId: string, direction: 'up' | 'down') => void;
+  appendTaskTemplateSubtasks: (taskId: string) => void;
+  clearCompletedTaskSubtasks: (taskId: string) => void;
   createOrUpdateOpo: (opo: Partial<HazardObject> & { organizationId: string; name: string }) => HazardObject;
   deleteOpo: (id: string) => void;
   createOrUpdateDoc: (doc: Partial<DocumentItem> & { organizationId: string; docType: string; fileName: string }) => DocumentItem;
@@ -156,6 +252,20 @@ interface AppContextType {
   linkZepbToExpertise: (recordId: string, expertiseId: string | null) => void;
   deleteZepbRecord: (recordId: string) => void;
   applyTemplate: (templateId: string, orgId: string, assigneeId?: string) => Task[];
+  createProject: (input: CreateProjectInput) => { project: Project; tasks: Task[]; created: boolean };
+  updateProject: (projectId: string, patch: Partial<Project>, options?: { reason?: string }) => Project;
+  setProjectStatus: (projectId: string, status: ProjectStatus, reason?: string) => Project;
+  addProjectTask: (
+    projectId: string,
+    task: Partial<Task> & { title: string; organizationId: string }
+  ) => Task;
+  activateProjectStage: (projectId: string, stageId: string) => Task | undefined;
+  skipProjectStage: (projectId: string, stageId: string, skipped: boolean) => Project | undefined;
+  reorderProjectStages: (
+    projectId: string,
+    stageId: string,
+    direction: 'up' | 'down'
+  ) => Project | undefined;
   updateSettings: (settings: NotificationSettings) => void;
   updateUiConfig: (config: UiConfigState) => void;
   resetUiConfig: () => void;
@@ -171,6 +281,47 @@ interface AppContextType {
   issueNomenclatureNumber: (nomenclatureId: string) => { number: string; item: NomenclatureItem };
   createOrUpdateDocxTemplate: (tpl: Partial<DocxTemplate> & { name: string; bodyTemplate: string }) => DocxTemplate;
   deleteDocxTemplate: (id: string) => void;
+  createOrUpdateCalendarEvent: (
+    event: Partial<CalendarEventItem> & { title: string; date: string }
+  ) => CalendarEventItem;
+  deleteCalendarEvent: (id: string) => void;
+  updateCalendarTaskColors: (colors: Partial<TaskTypeCalendarColors>) => TaskTypeCalendarColors;
+  resetCalendarTaskColors: () => TaskTypeCalendarColors;
+  createOrUpdateEmailTemplate: (
+    tpl: Partial<EmailTemplate> & {
+      name: string;
+      subject: string;
+      body: string;
+      versionComment?: string;
+    }
+  ) => EmailTemplate;
+  restoreEmailTemplateVersion: (templateId: string, versionId: string) => EmailTemplate;
+  deleteEmailTemplate: (id: string) => void;
+  resetEmailTemplates: () => EmailTemplate[];
+  logEmailCompose: (params: {
+    templateName: string;
+    recipientEmail?: string;
+    expertiseId: string;
+    expertiseLabel: string;
+    deliveryMethod: 'mailto' | 'clipboard' | 'eml';
+    attachmentsCount?: number;
+  }) => void;
+  createOrUpdateLibraryDocument: (
+    doc: Partial<DocumentLibraryItem> & {
+      name: string;
+      category: DocumentLibraryCategory;
+      fileName: string;
+      fileSize: number;
+      fileType: string;
+    }
+  ) => DocumentLibraryItem;
+  deleteLibraryDocument: (id: string) => void;
+  syncLibraryDocumentTemplates: (documentId: string, templateIds: string[]) => number;
+  updateExpertOrgProfile: (profile: Partial<ExpertOrgProfile>, toastTitle?: string) => ExpertOrgProfile;
+  createOrUpdateExpertOrgEmployee: (
+    employee: Partial<ExpertOrgEmployee> & { fullName: string; position: string }
+  ) => ExpertOrgEmployee;
+  deleteExpertOrgEmployee: (id: string) => void;
   resetData: () => void;
 }
 
@@ -183,6 +334,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [orgContacts, setOrgContacts] = useState<OrgContact[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [hazardObjects, setHazardObjects] = useState<HazardObject[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [expertises, setExpertises] = useState<Expertise[]>([]);
@@ -195,10 +347,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [npaDictionaries, setNpaDictionaries] = useState<NpaDictionaries>(() => getNpaDictionaries());
   const [nomenclatureItems, setNomenclatureItems] = useState<NomenclatureItem[]>([]);
   const [docxTemplates, setDocxTemplates] = useState<DocxTemplate[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
+  const [calendarTaskColors, setCalendarTaskColors] = useState<TaskTypeCalendarColors>(() =>
+    getCalendarTaskColors()
+  );
+  const [emailTemplates, setEmailTemplates] = useState<EmailTemplate[]>([]);
+  const [documentLibrary, setDocumentLibrary] = useState<DocumentLibraryItem[]>([]);
+  const [expertOrgProfile, setExpertOrgProfile] = useState<ExpertOrgProfile>(() => getExpertOrgProfile());
+  const [expertOrgEmployees, setExpertOrgEmployees] = useState<ExpertOrgEmployee[]>(() => getExpertOrgEmployees());
 
   const [selectedOrgId, setSelectedOrgIdState] = useState<string | null>(null);
   const [selectedOrgSubTab, setSelectedOrgSubTab] = useState<OrgDetailSubTab>('overview');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectIdState] = useState<string | null>(null);
+  const [selectedProjectTab, setSelectedProjectTab] = useState<ProjectDetailTab>('overview');
+
+  const setSelectedProjectId = useCallback((id: string | null) => {
+    setSelectedProjectIdState(id);
+    if (!id) setSelectedProjectTab('overview');
+  }, []);
+
+  const openProjectDetail = useCallback(
+    (projectId: string, tab: ProjectDetailTab = 'overview') => {
+      setSelectedProjectIdState(projectId);
+      setSelectedProjectTab(tab);
+      setActiveTab('projects');
+    },
+    []
+  );
 
   const setSelectedOrgId = useCallback((id: string | null) => {
     setSelectedOrgIdState(id);
@@ -214,6 +390,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isNewOrgOpen, setIsNewOrgOpen] = useState<boolean>(false);
   const [isNewTaskOpen, setIsNewTaskOpen] = useState<boolean>(false);
   const [isProjectTemplateOpen, setIsProjectTemplateOpen] = useState<boolean>(false);
+  const [isProjectCreateOpen, setIsProjectCreateOpen] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
   const [orgQuickViewFilter, setOrgQuickViewFilter] = useState<OrgQuickViewFilter>('all');
 
@@ -236,6 +413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOrganizations(getOrganizations());
     setOrgContacts(getOrgContacts());
     setTasks(getTasks());
+    setProjects(getProjects());
     setHazardObjects(getHazardObjects());
     setDocuments(getDocuments());
     setExpertises(getExpertises());
@@ -248,6 +426,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNpaDictionaries(getNpaDictionaries());
     setNomenclatureItems(getNomenclatureItems());
     setDocxTemplates(getDocxTemplates());
+    setCalendarEvents(getCalendarEvents());
+    setCalendarTaskColors(getCalendarTaskColors());
+    setEmailTemplates(getEmailTemplates());
+    setDocumentLibrary(getDocumentLibrary());
+    setExpertOrgProfile(getExpertOrgProfile());
+    setExpertOrgEmployees(getExpertOrgEmployees());
     setCurUser(getCurrentUser());
   }, []);
 
@@ -257,7 +441,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsub = subscribeStorage(() => {
       refreshData();
     });
-    return unsub;
+    return () => {
+      unsub();
+    };
   }, [refreshData]);
 
   // Redirect activeTab automatically if current section is disabled or hidden for active role
@@ -333,6 +519,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createOrUpdateTask = (taskData: Partial<Task> & { title: string; organizationId: string }) => {
     const isNew = !taskData.id;
+
+    const taskTypeToCheck = taskData.taskType || tasks.find((t) => t.id === taskData.id)?.taskType;
+    if (isClosedTaskStatus(taskData.status) && taskTypeToCheck === 'expertiza_pb') {
+      const linkedTask = tasks.find((t) => t.id === taskData.id);
+      const expertiseId = taskData.expertiseId || linkedTask?.expertiseId;
+      const expertise = expertises.find((e) => e.id === expertiseId);
+      const organization = organizations.find((o) => o.id === (taskData.organizationId || linkedTask?.organizationId));
+      const opoId = taskData.opoLinks?.[0]?.opoId || linkedTask?.opoLinks?.[0]?.opoId;
+      const opo = hazardObjects.find((o) => o.id === opoId);
+      const values = buildRegistryApplicationValues({
+        task: taskData as any,
+        expertise,
+        organization,
+        opo,
+        participants: expertise?.participants,
+        nomenclature: nomenclatureItems.find((n) => n.id === (taskData.nomenclatureId || linkedTask?.nomenclatureId)),
+      });
+      const missing = getMissingRegistryApplicationFields(values);
+      if (missing.length > 0) {
+        logAudit({
+          userId: currentUser.id,
+          username: currentUser.username,
+          action: 'blocked_task_close',
+          entityType: 'task',
+          entityId: taskData.id || '',
+          details: `Попытка закрыть задачу «${taskData.title}» заблокирована: незаполнены поля заявления (${missing.map((f) => f.key).join(', ')})`,
+        });
+        addToast({
+          type: 'error',
+          title: 'Задача не закрыта',
+          message: `Не заполнены поля заявления: ${missing.map((f) => f.label).slice(0, 3).join(', ')}${missing.length > 3 ? ` и ещё ${missing.length - 3}` : ''}`,
+        });
+        return null;
+      }
+    }
+
     const res = saveTask(taskData);
     addToast({
       type: 'success',
@@ -353,6 +575,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleChecklist = (taskId: string, itemId: string) => {
     toggleStorageChecklistItem(taskId, itemId);
+  };
+
+  const setAllTaskSubtasks = (taskId: string, isChecked: boolean) => {
+    setAllStorageChecklistItems(taskId, isChecked);
+  };
+
+  const addTaskSubtask = (
+    taskId: string,
+    input: { text: string; assigneeId?: string; dueDate?: string }
+  ) => {
+    addStorageChecklistItem(taskId, input);
+  };
+
+  const updateTaskSubtask = (
+    taskId: string,
+    itemId: string,
+    patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+  ) => {
+    updateStorageChecklistItem(taskId, itemId, patch);
+  };
+
+  const deleteTaskSubtask = (taskId: string, itemId: string) => {
+    deleteStorageChecklistItem(taskId, itemId);
+  };
+
+  const reorderTaskSubtask = (taskId: string, itemId: string, direction: 'up' | 'down') => {
+    reorderStorageChecklistItem(taskId, itemId, direction);
+  };
+
+  const appendTaskTemplateSubtasks = (taskId: string) => {
+    appendStorageTemplateChecklistItems(taskId);
+  };
+
+  const clearCompletedTaskSubtasks = (taskId: string) => {
+    clearStorageCompletedChecklistItems(taskId);
   };
 
   const createOrUpdateOpo = (opo: Partial<HazardObject> & { organizationId: string; name: string }) => {
@@ -447,6 +704,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     return created;
   };
+
+  const createProject = (input: CreateProjectInput) => {
+    const result = createStorageProject(input);
+    addToast({
+      type: result.created ? 'success' : 'info',
+      title: result.created ? 'Проект создан' : 'Проект уже создан',
+      message: result.created
+        ? `${result.project.number} · ${result.project.name} · задач: ${result.tasks.length}`
+        : `${result.project.number} · повторная отправка формы заблокирована`,
+    });
+    return result;
+  };
+
+  const updateProject = (
+    projectId: string,
+    patch: Partial<Project>,
+    options?: { reason?: string }
+  ) => {
+    const updated = updateStorageProject(projectId, patch, options);
+    addToast({
+      type: 'success',
+      title: 'Проект сохранён',
+      message: `${updated.number} · ${updated.name}`,
+    });
+    return updated;
+  };
+
+  const setProjectStatus = (
+    projectId: string,
+    status: ProjectStatus,
+    reason?: string
+  ) => {
+    const updated = setStorageProjectStatus(projectId, status, reason);
+    addToast({
+      type: status === 'cancelled' ? 'info' : 'success',
+      title: `Проект: ${PROJECT_STATUS_META[status].label.toLowerCase()}`,
+      message: `${updated.number} · ${updated.name}`,
+    });
+    return updated;
+  };
+
+  const addProjectTask = (
+    projectId: string,
+    task: Partial<Task> & { title: string; organizationId: string }
+  ) => {
+    const saved = addStorageProjectTask(projectId, task);
+    addToast({
+      type: 'success',
+      title: 'Задача добавлена в проект',
+      message: saved.title,
+    });
+    return saved;
+  };
+
+  const activateProjectStage = (projectId: string, stageId: string) => {
+    const activated = activateStorageProjectStage(projectId, stageId);
+    addToast({
+      type: activated ? 'success' : 'warning',
+      title: activated ? 'Этап активирован' : 'Этап пока нельзя активировать',
+      message: activated ? activated.title : 'Сначала завершите зависимости этапа',
+    });
+    return activated;
+  };
+
+  const skipProjectStage = (projectId: string, stageId: string, skipped: boolean) => {
+    const updated = skipStorageProjectStage(projectId, stageId, skipped);
+    if (updated) {
+      addToast({
+        type: 'info',
+        title: skipped ? 'Этап пропущен' : 'Этап возвращён в работу',
+      });
+    }
+    return updated;
+  };
+
+  const reorderProjectStages = (
+    projectId: string,
+    stageId: string,
+    direction: 'up' | 'down'
+  ) => reorderStorageProjectStages(projectId, stageId, direction);
 
   const updateSettings = (settings: NotificationSettings) => {
     saveNotificationSettings(settings);
@@ -548,6 +885,174 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const createOrUpdateCalendarEvent = (
+    event: Partial<CalendarEventItem> & { title: string; date: string }
+  ) => {
+    const isNew = !event.id;
+    const saved = saveStorageCalendarEvent(event);
+    const linkedTask = saved.taskId ? tasks.find((t) => t.id === saved.taskId) : undefined;
+    addToast({
+      type: 'success',
+      title: isNew ? 'Событие календаря добавлено' : 'Событие календаря обновлено',
+      message: linkedTask ? `${saved.title} · Задача: ${linkedTask.title}` : saved.title,
+    });
+    return saved;
+  };
+
+  const deleteCalendarEvent = (id: string) => {
+    deleteStorageCalendarEvent(id);
+    addToast({
+      type: 'info',
+      title: 'Событие календаря удалено',
+    });
+  };
+
+  const updateCalendarTaskColors = (colors: Partial<TaskTypeCalendarColors>) => {
+    const saved = saveStorageCalendarTaskColors(colors);
+    setCalendarTaskColors(saved);
+    addToast({
+      type: 'success',
+      title: 'Цвета календаря сохранены',
+      message: 'Цветовое кодирование типов задач применено к сетке',
+    });
+    return saved;
+  };
+
+  const resetCalendarTaskColors = () => {
+    const defaults = resetStorageCalendarTaskColors();
+    setCalendarTaskColors(defaults);
+    addToast({
+      type: 'info',
+      title: 'Цвета сброшены',
+      message: 'Восстановлена цветовая схема по умолчанию',
+    });
+    return defaults;
+  };
+
+  const createOrUpdateEmailTemplate = (
+    tpl: Partial<EmailTemplate> & {
+      name: string;
+      subject: string;
+      body: string;
+      versionComment?: string;
+    }
+  ) => {
+    const isNew = !tpl.id;
+    const saved = saveStorageEmailTemplate(tpl);
+    addToast({
+      type: 'success',
+      title: isNew ? 'Шаблон e-mail создан' : `Шаблон e-mail обновлён (v${saved.version || 1})`,
+      message: saved.name,
+    });
+    return saved;
+  };
+
+  const restoreEmailTemplateVersion = (templateId: string, versionId: string) => {
+    const restored = restoreStorageEmailTemplateVersion(templateId, versionId);
+    addToast({
+      type: 'success',
+      title: `Версия восстановлена (v${restored.version || 1})`,
+      message: restored.name,
+    });
+    return restored;
+  };
+
+  const deleteEmailTemplate = (id: string) => {
+    deleteStorageEmailTemplate(id);
+    addToast({
+      type: 'info',
+      title: 'Шаблон e-mail удалён',
+    });
+  };
+
+  const resetEmailTemplates = () => {
+    const defaults = resetStorageEmailTemplates();
+    addToast({
+      type: 'info',
+      title: 'Шаблоны e-mail сброшены',
+      message: 'Восстановлены 5 типовых писем для работы с экспертизами',
+    });
+    return defaults;
+  };
+
+  const logEmailCompose = (params: {
+    templateName: string;
+    recipientEmail?: string;
+    expertiseId: string;
+    expertiseLabel: string;
+    deliveryMethod: 'mailto' | 'clipboard' | 'eml';
+    attachmentsCount?: number;
+  }) => {
+    recordEmailComposeAudit(params);
+  };
+
+  const createOrUpdateLibraryDocument = (
+    doc: Partial<DocumentLibraryItem> & {
+      name: string;
+      category: DocumentLibraryCategory;
+      fileName: string;
+      fileSize: number;
+      fileType: string;
+    }
+  ) => {
+    const isNew = !doc.id;
+    const saved = saveStorageDocumentLibraryItem(doc);
+    addToast({
+      type: 'success',
+      title: isNew
+        ? 'Документ добавлен в библиотеку'
+        : 'Документ в библиотеке обновлён',
+      message: saved.name,
+    });
+    return saved;
+  };
+
+  const deleteLibraryDocument = (id: string) => {
+    deleteStorageDocumentLibraryItem(id);
+    addToast({
+      type: 'info',
+      title: 'Документ удалён из библиотеки',
+    });
+  };
+
+  const syncLibraryDocumentTemplates = (documentId: string, templateIds: string[]) => {
+    return syncStorageLibraryDocumentTemplates(documentId, templateIds);
+  };
+
+  const updateExpertOrgProfile = (profile: Partial<ExpertOrgProfile>, toastTitle?: string) => {
+    const saved = saveStorageExpertOrgProfile(profile, toastTitle);
+    setExpertOrgProfile(saved);
+    addToast({
+      type: 'success',
+      title: toastTitle || 'Реквизиты экспертной организации сохранены',
+      message: saved.shortName || saved.fullName || undefined,
+    });
+    return saved;
+  };
+
+  const createOrUpdateExpertOrgEmployee = (
+    employee: Partial<ExpertOrgEmployee> & { fullName: string; position: string }
+  ) => {
+    const isNew = !employee.id;
+    const saved = saveStorageExpertOrgEmployee(employee);
+    setExpertOrgEmployees(getExpertOrgEmployees());
+    addToast({
+      type: 'success',
+      title: isNew ? 'Сотрудник добавлен' : 'Карточка сотрудника обновлена',
+      message: saved.fullName,
+    });
+    return saved;
+  };
+
+  const deleteExpertOrgEmployee = (id: string) => {
+    deleteStorageExpertOrgEmployee(id);
+    setExpertOrgEmployees(getExpertOrgEmployees());
+    addToast({
+      type: 'info',
+      title: 'Сотрудник удалён из штата',
+    });
+  };
+
   const resetData = () => {
     resetStorageDemoData();
     addToast({
@@ -567,6 +1072,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         users,
         organizations,
         tasks,
+        projects,
         hazardObjects,
         documents,
         expertises,
@@ -586,12 +1092,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openOrganizationDetail,
         selectedTaskId,
         setSelectedTaskId,
+        selectedProjectId,
+        setSelectedProjectId,
+        selectedProjectTab,
+        setSelectedProjectTab,
+        openProjectDetail,
         isNewOrgOpen,
         setIsNewOrgOpen,
         isNewTaskOpen,
         setIsNewTaskOpen,
         isProjectTemplateOpen,
         setIsProjectTemplateOpen,
+        isProjectCreateOpen,
+        setIsProjectCreateOpen,
         globalSearch,
         setGlobalSearch,
         orgQuickViewFilter,
@@ -608,6 +1121,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createOrUpdateTask,
         deleteTask,
         toggleChecklist,
+        setAllTaskSubtasks,
+        addTaskSubtask,
+        updateTaskSubtask,
+        deleteTaskSubtask,
+        reorderTaskSubtask,
+        appendTaskTemplateSubtasks,
+        clearCompletedTaskSubtasks,
         createOrUpdateOpo,
         deleteOpo,
         createOrUpdateDoc,
@@ -618,6 +1138,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         linkZepbToExpertise,
         deleteZepbRecord,
         applyTemplate,
+        createProject,
+        updateProject,
+        setProjectStatus,
+        addProjectTask,
+        activateProjectStage,
+        skipProjectStage,
+        reorderProjectStages,
         updateSettings,
         updateUiConfig,
         resetUiConfig,
@@ -628,6 +1155,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         issueNomenclatureNumber,
         createOrUpdateDocxTemplate,
         deleteDocxTemplate,
+        calendarEvents,
+        createOrUpdateCalendarEvent,
+        deleteCalendarEvent,
+        calendarTaskColors,
+        updateCalendarTaskColors,
+        resetCalendarTaskColors,
+        emailTemplates,
+        createOrUpdateEmailTemplate,
+        restoreEmailTemplateVersion,
+        deleteEmailTemplate,
+        resetEmailTemplates,
+        logEmailCompose,
+        documentLibrary,
+        createOrUpdateLibraryDocument,
+        deleteLibraryDocument,
+        syncLibraryDocumentTemplates,
+        expertOrgProfile,
+        expertOrgEmployees,
+        updateExpertOrgProfile,
+        createOrUpdateExpertOrgEmployee,
+        deleteExpertOrgEmployee,
         resetData,
       }}
     >

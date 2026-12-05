@@ -8,6 +8,10 @@ import {
   ExpertiseNumbering,
   NomenclatureCounters,
   ProjectTemplate,
+  Project,
+  ProjectStage,
+  ProjectStatus,
+  TaskType,
   AuditLog,
   NotificationSettings,
   ImportReport,
@@ -25,6 +29,13 @@ import {
   NomenclatureItem,
   NomenclatureHistoryEntry,
   DocxTemplate,
+  CalendarEventItem,
+  TaskTypeCalendarColors,
+  EmailTemplate,
+  DocumentLibraryCategory,
+  DocumentLibraryItem,
+  ExpertOrgProfile,
+  ExpertOrgEmployee,
 } from '../types';
 import {
   INITIAL_USERS,
@@ -39,6 +50,19 @@ import {
 } from './mock-data';
 import { PREDEFINED_PROJECT_TEMPLATES } from './project-templates';
 import { DEFAULT_CHECKLIST_TEMPLATES } from './checklist-templates';
+import {
+  addDaysToDateKey,
+  buildProjectDependencies,
+  buildProjectStages,
+  buildProjectTaskPlan,
+  calculateProjectPlannedEndDate,
+  canActivateTask,
+  deriveProjectStatus,
+  generateProjectNumber,
+  getProjectTasks,
+  parseDateKey,
+  type ProjectTaskPlanOverride,
+} from './project-management';
 import { getDefaultUiConfig, mergeUiConfig } from './ui-config';
 import {
   INITIAL_NPA_DICTIONARIES,
@@ -46,6 +70,14 @@ import {
   INITIAL_NOMENCLATURE_ITEMS,
   INITIAL_DOCX_TEMPLATES,
 } from './npa-nomenclature-seed';
+import { getDefaultTaskTypeColors, normalizeTaskTypeColors } from './calendar-colors';
+import {
+  INITIAL_EMAIL_TEMPLATES,
+  MAX_EMAIL_TEMPLATE_VERSIONS,
+  createEmailTemplateVersionSnapshot,
+  getEmailTemplateVersions,
+  hasEmailTemplateChanged,
+} from './email-templates';
 
 export const STORAGE_KEYS = {
   USERS: 'pb_users_v1',
@@ -55,6 +87,7 @@ export const STORAGE_KEYS = {
   DOCUMENTS: 'pb_documents_v1',
   EXPERTISES: 'pb_expertises_v1',
   TASKS: 'pb_tasks_v1',
+  PROJECTS: 'pb_projects_v1',
   COMMENTS: 'pb_comments_v1',
   HISTORY: 'pb_history_v1',
   NUMBERING: 'pb_numbering_v1',
@@ -69,6 +102,12 @@ export const STORAGE_KEYS = {
   NPA_DICTIONARIES: 'pb_npa_dictionaries_v1',
   NOMENCLATURE_ITEMS: 'pb_nomenclature_items_v1',
   DOCX_TEMPLATES: 'pb_docx_templates_v1',
+  CALENDAR_EVENTS: 'pb_calendar_events_v1',
+  CALENDAR_TASK_COLORS: 'pb_calendar_task_colors_v1',
+  EMAIL_TEMPLATES: 'pb_email_templates_v1',
+  DOCUMENT_LIBRARY: 'pb_document_library_v1',
+  EXPERT_ORG_PROFILE: 'pb_expert_org_profile_v1',
+  EXPERT_ORG_EMPLOYEES: 'pb_expert_org_employees_v1',
 };
 
 // Event emitter for storage updates
@@ -106,6 +145,42 @@ function setStored<T>(key: string, data: T) {
   }
 }
 
+/**
+ * Applies a validated backup snapshot to every known storage key.
+ * Unknown keys are ignored by the caller; a failed write restores the previous values.
+ */
+export const applyBackupData = (data: Record<string, unknown>) => {
+  const keys = Object.values(STORAGE_KEYS);
+  const snapshot = new Map<string, string | null>();
+
+  for (const key of keys) {
+    snapshot.set(key, localStorage.getItem(key));
+  }
+
+  try {
+    for (const key of keys) {
+      if (!Object.prototype.hasOwnProperty.call(data, key)) continue;
+      localStorage.setItem(key, JSON.stringify(data[key]));
+    }
+    notifyListeners();
+  } catch (error) {
+    // Best-effort rollback: localStorage has no transactions, but restoring the
+    // snapshot keeps a partial write from leaving the user with mixed data.
+    for (const key of keys) {
+      try {
+        const previous = snapshot.get(key) ?? null;
+        if (previous === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous);
+      } catch {
+        // Preserve the original error; rollback cannot be guaranteed if the
+        // browser keeps rejecting writes.
+      }
+    }
+    notifyListeners();
+    throw error;
+  }
+};
+
 // Initial storage bootstrap
 export function initStorage() {
   if (!localStorage.getItem(STORAGE_KEYS.ORGANIZATIONS)) {
@@ -125,6 +200,9 @@ export function initStorage() {
   }
   if (!localStorage.getItem(STORAGE_KEYS.TASKS)) {
     localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(INITIAL_TASKS));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.PROJECTS)) {
+    localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify([]));
   }
   if (!localStorage.getItem(STORAGE_KEYS.NUMBERING)) {
     localStorage.setItem(STORAGE_KEYS.NUMBERING, JSON.stringify(INITIAL_EXPERTISE_NUMBERING));
@@ -155,6 +233,30 @@ export function initStorage() {
   }
   if (!localStorage.getItem(STORAGE_KEYS.DOCX_TEMPLATES)) {
     localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(INITIAL_DOCX_TEMPLATES));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.CALENDAR_EVENTS)) {
+    localStorage.setItem(STORAGE_KEYS.CALENDAR_EVENTS, JSON.stringify([]));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.CALENDAR_TASK_COLORS)) {
+    localStorage.setItem(
+      STORAGE_KEYS.CALENDAR_TASK_COLORS,
+      JSON.stringify(getDefaultTaskTypeColors())
+    );
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.EMAIL_TEMPLATES)) {
+    localStorage.setItem(
+      STORAGE_KEYS.EMAIL_TEMPLATES,
+      JSON.stringify(INITIAL_EMAIL_TEMPLATES)
+    );
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.DOCUMENT_LIBRARY)) {
+    localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify([]));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.EXPERT_ORG_PROFILE)) {
+    localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_PROFILE, JSON.stringify(DEFAULT_EXPERT_ORG_PROFILE));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES)) {
+    localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, JSON.stringify([]));
   }
 
   const migrationKey = 'pb_migration_checklist_epb_v1';
@@ -318,10 +420,13 @@ export const saveOrganization = (org: Partial<Organization> & { name: string; in
   const newOrg: Organization = {
     id: org.id || `org-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
     name: org.name,
+    shortName: org.shortName !== undefined ? org.shortName : existing?.shortName,
     legalForm: org.legalForm !== undefined ? org.legalForm : (existing?.legalForm || ''),
     inn: org.inn,
     phone: org.phone !== undefined ? org.phone : (existing?.phone || ''),
+    responsiblePhone: org.responsiblePhone !== undefined ? org.responsiblePhone : existing?.responsiblePhone,
     email: org.email !== undefined ? org.email : (existing?.email || ''),
+    additionalEmail: org.additionalEmail !== undefined ? org.additionalEmail : existing?.additionalEmail,
     address: org.address !== undefined ? org.address : (existing?.address || ''),
     contactPerson: org.contactPerson !== undefined ? org.contactPerson : (existing?.contactPerson || ''),
     orgType: org.orgType !== undefined ? org.orgType : (existing?.orgType || 'legal_entity'),
@@ -499,6 +604,7 @@ export const saveHazardObject = (opo: Partial<HazardObject> & { organizationId: 
   const list = getHazardObjects();
   const currentUser = getCurrentUser();
   const isNew = !opo.id;
+  const existing = !isNew ? list.find((o) => o.id === opo.id) : undefined;
 
   const item: HazardObject = {
     id: opo.id || `opo-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
@@ -506,8 +612,21 @@ export const saveHazardObject = (opo: Partial<HazardObject> & { organizationId: 
     name: opo.name,
     address: opo.address || '',
     regNumber: opo.regNumber || '',
+    factoryNumber: opo.factoryNumber !== undefined ? opo.factoryNumber : existing?.factoryNumber,
     hazardClass: opo.hazardClass || 'III',
-    createdAt: opo.createdAt || new Date().toISOString(),
+    technicalDevices:
+      opo.technicalDevices !== undefined
+        ? opo.technicalDevices
+        : existing?.technicalDevices,
+    buildingsStructures:
+      opo.buildingsStructures !== undefined
+        ? opo.buildingsStructures
+        : existing?.buildingsStructures,
+    characterizingInfo:
+      opo.characterizingInfo !== undefined
+        ? opo.characterizingInfo
+        : existing?.characterizingInfo,
+    createdAt: opo.createdAt || existing?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 
@@ -652,12 +771,18 @@ export const saveExpertise = (exp: Partial<Expertise> & { organizationId: string
     term: exp.term || existing?.term || 5,
     endDate: exp.endDate || existing?.endDate || new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     expertName: exp.expertName || existing?.expertName || currentUser.fullName,
+    expertNames: exp.expertNames !== undefined ? exp.expertNames : existing?.expertNames,
     importKey: exp.importKey !== undefined ? exp.importKey : existing?.importKey,
     status: exp.status || existing?.status || 'in_progress',
     regNumber: exp.regNumber !== undefined ? exp.regNumber : existing?.regNumber,
     regDate: exp.regDate !== undefined ? exp.regDate : existing?.regDate,
     conclusionNumber: exp.conclusionNumber !== undefined ? exp.conclusionNumber : existing?.conclusionNumber,
     verdict: exp.verdict !== undefined ? exp.verdict : (existing?.verdict || ''),
+    expertiseObject: exp.expertiseObject !== undefined ? exp.expertiseObject : existing?.expertiseObject,
+    objectPurpose: exp.objectPurpose !== undefined ? exp.objectPurpose : existing?.objectPurpose,
+    expertOrgInn: exp.expertOrgInn !== undefined ? exp.expertOrgInn : existing?.expertOrgInn,
+    regionalOffice: exp.regionalOffice !== undefined ? exp.regionalOffice : existing?.regionalOffice,
+    attachedDocuments: exp.attachedDocuments !== undefined ? exp.attachedDocuments : existing?.attachedDocuments,
     applicantInn: exp.applicantInn !== undefined ? exp.applicantInn : existing?.applicantInn,
     applicantName: exp.applicantName !== undefined ? exp.applicantName : existing?.applicantName,
     objectCategory: exp.objectCategory !== undefined ? exp.objectCategory : existing?.objectCategory,
@@ -668,6 +793,10 @@ export const saveExpertise = (exp: Partial<Expertise> & { organizationId: string
     nomenclatureId: exp.nomenclatureId !== undefined ? exp.nomenclatureId : existing?.nomenclatureId,
     nomenclatureIndex: exp.nomenclatureIndex !== undefined ? exp.nomenclatureIndex : existing?.nomenclatureIndex,
     participants: exp.participants !== undefined ? exp.participants : existing?.participants,
+    orderNumber: exp.orderNumber !== undefined ? exp.orderNumber : existing?.orderNumber,
+    orderDate: exp.orderDate !== undefined ? exp.orderDate : existing?.orderDate,
+    objectSerialNumber: exp.objectSerialNumber !== undefined ? exp.objectSerialNumber : existing?.objectSerialNumber,
+    objectUsageMode: exp.objectUsageMode !== undefined ? exp.objectUsageMode : existing?.objectUsageMode,
     createdAt: exp.createdAt || existing?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -812,6 +941,7 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
   const list = getTasks();
   const currentUser = getCurrentUser();
   const isNew = !taskData.id;
+  const existingTask = !isNew ? list.find((t) => t.id === taskData.id) : undefined;
 
   let checklist = taskData.checklist;
   // If new task and checklist not provided, auto-load template
@@ -842,12 +972,13 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     assigneeIds: taskData.assigneeIds && taskData.assigneeIds.length > 0 ? taskData.assigneeIds : [taskData.assigneeId || currentUser.id],
     headExecutorId: taskData.headExecutorId || taskData.assigneeId || currentUser.id,
     authorId: taskData.authorId || currentUser.id,
-    createdAt: taskData.createdAt || new Date().toISOString(),
+    createdAt: taskData.createdAt || existingTask?.createdAt || new Date().toISOString(),
     deadline: taskData.deadline || new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
     reminder: taskData.reminder,
     priority: taskData.priority || 'medium',
     status: taskData.status || 'new',
     taskType: taskData.taskType || 'expertiza_pb',
+    expertiseId: taskData.expertiseId !== undefined ? taskData.expertiseId : existingTask?.expertiseId,
     tags: taskData.tags || [],
     templateTasks: taskData.templateTasks,
     isTemplateBased: taskData.isTemplateBased ?? false,
@@ -861,6 +992,16 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     fileName: taskData.fileName,
     attachments: taskData.attachments || [],
     predecessorId: taskData.predecessorId,
+    dependsOnTaskIds:
+      taskData.dependsOnTaskIds !== undefined
+        ? taskData.dependsOnTaskIds
+        : existingTask?.dependsOnTaskIds,
+    projectId:
+      taskData.projectId !== undefined ? taskData.projectId : existingTask?.projectId,
+    projectStageId:
+      taskData.projectStageId !== undefined
+        ? taskData.projectStageId
+        : existingTask?.projectStageId,
     projectTemplateId: taskData.projectTemplateId,
     nomenclatureId: taskData.nomenclatureId,
     nomenclatureIndex: taskData.nomenclatureIndex,
@@ -899,6 +1040,12 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     details: `${isNew ? 'Создана' : 'Обновлена'} задача «${item.title}»`,
   });
 
+  if (item.projectId) {
+    syncProjectTaskGates(item.projectId);
+    recomputeProjectStatus(item.projectId);
+    logProjectTaskEvent(item.projectId, item, isNew ? 'task_added' : 'task_updated');
+  }
+
   return item;
 };
 
@@ -918,10 +1065,20 @@ export const deleteTask = (id: string) => {
       entityId: id,
       details: `Удалена задача «${item.title}»`,
     });
+
+    if (item.projectId) {
+      removeTaskFromProject(item.projectId, item.id);
+      recomputeProjectStatus(item.projectId);
+      logProjectTaskEvent(item.projectId, item, 'task_deleted');
+    }
   }
 };
 
 export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять подзадачи');
+  }
   const list = getTasks();
   const task = list.find((t) => t.id === taskId);
   if (!task || !task.checklist) return undefined;
@@ -950,6 +1107,10 @@ export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | 
 };
 
 export const setAllTaskChecklistItems = (taskId: string, isChecked: boolean): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять подзадачи');
+  }
   const list = getTasks();
   const task = list.find((t) => t.id === taskId);
   if (!task || !task.checklist) return undefined;
@@ -971,6 +1132,302 @@ export const setAllTaskChecklistItems = (taskId: string, isChecked: boolean): Ta
   setStored(STORAGE_KEYS.TASKS, updatedList);
   return updatedTask;
 };
+
+export const addTaskChecklistItem = (
+  taskId: string,
+  input: { text: string; assigneeId?: string; dueDate?: string }
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может добавлять подзадачи');
+  }
+
+  const trimmed = input.text.trim();
+  if (!trimmed) {
+    throw new Error('Текст подзадачи не может быть пустым');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const existingChecklist = task.checklist || [];
+  const maxOrder = existingChecklist.reduce((max, item) => Math.max(max, item.sortOrder || 0), 0);
+  const nowIso = new Date().toISOString();
+
+  const newItem: TaskChecklistItem = {
+    id: `cl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    taskId,
+    text: trimmed,
+    isChecked: false,
+    sortOrder: maxOrder + 1,
+    assigneeId: input.assigneeId || undefined,
+    dueDate: input.dueDate ? input.dueDate.split('T')[0] : undefined,
+  };
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: [...existingChecklist, newItem],
+    updatedAt: nowIso,
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Добавлена подзадача «${trimmed}» в задачу «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
+export const updateTaskChecklistItem = (
+  taskId: string,
+  itemId: string,
+  patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может редактировать подзадачи');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist) return undefined;
+
+  const nowIso = new Date().toISOString();
+  let found = false;
+
+  const updatedChecklist = task.checklist.map((item) => {
+    if (item.id !== itemId) return item;
+    found = true;
+
+    const nextText = patch.text !== undefined ? patch.text.trim() : item.text;
+    if (!nextText) {
+      throw new Error('Текст подзадачи не может быть пустым');
+    }
+    const nextChecked = patch.isChecked !== undefined ? patch.isChecked : item.isChecked;
+    const nextCheckedAt =
+      patch.isChecked !== undefined
+        ? nextChecked
+          ? item.checkedAt || nowIso
+          : undefined
+        : item.checkedAt;
+
+    return {
+      ...item,
+      text: nextText,
+      isChecked: nextChecked,
+      checkedAt: nextCheckedAt,
+      assigneeId: patch.assigneeId !== undefined ? patch.assigneeId || undefined : item.assigneeId,
+      dueDate:
+        patch.dueDate !== undefined
+          ? patch.dueDate
+            ? patch.dueDate.split('T')[0]
+            : undefined
+          : item.dueDate,
+    };
+  });
+
+  if (!found) return undefined;
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: updatedChecklist,
+    updatedAt: nowIso,
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  return updatedTask;
+};
+
+export const deleteTaskChecklistItem = (taskId: string, itemId: string): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять подзадачи');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist) return undefined;
+
+  const target = task.checklist.find((item) => item.id === itemId);
+  if (!target) return undefined;
+
+  const updatedChecklist = task.checklist
+    .filter((item) => item.id !== itemId)
+    .map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: updatedChecklist,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Удалена подзадача «${target.text}» из задачи «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
+export const reorderTaskChecklistItem = (
+  taskId: string,
+  itemId: string,
+  direction: 'up' | 'down'
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять порядок подзадач');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist || task.checklist.length < 2) return undefined;
+
+  const items = [...task.checklist].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+  const index = items.findIndex((item) => item.id === itemId);
+  if (index === -1) return undefined;
+
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  if (targetIndex < 0 || targetIndex >= items.length) return task;
+
+  const [moved] = items.splice(index, 1);
+  items.splice(targetIndex, 0, moved);
+
+  const reindexed = items.map((item, idx) => ({
+    ...item,
+    sortOrder: idx + 1,
+  }));
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: reindexed,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  return updatedTask;
+};
+
+export const appendTemplateChecklistItems = (taskId: string): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может добавлять шаблонные подзадачи');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[task.taskType] || [];
+  if (templateSteps.length === 0) return task;
+
+  const existing = task.checklist || [];
+  const existingTexts = new Set(existing.map((i) => i.text.trim().toLowerCase()));
+  const missingSteps = templateSteps.filter(
+    (step) => !existingTexts.has(step.trim().toLowerCase())
+  );
+  if (missingSteps.length === 0) return task;
+
+  const maxOrder = existing.reduce((max, i) => Math.max(max, i.sortOrder || 0), 0);
+  const now = Date.now();
+  const additions: TaskChecklistItem[] = missingSteps.map((text, idx) => ({
+    id: `cl-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+    taskId,
+    text,
+    isChecked: false,
+    sortOrder: maxOrder + idx + 1,
+  }));
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: [...existing, ...additions],
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Добавлены типовые подзадачи (${additions.length} шт.) в задачу «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
+export const clearCompletedChecklistItems = (taskId: string): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять подзадачи');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task || !task.checklist) return undefined;
+
+  const remaining = task.checklist
+    .filter((item) => !item.isChecked)
+    .map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
+
+  const removedCount = task.checklist.length - remaining.length;
+  if (removedCount === 0) return task;
+
+  const updatedTask: Task = {
+    ...task,
+    checklist: remaining,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Удалены выполненные подзадачи (${removedCount} шт.) из задачи «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
 
 // ==================== COMMENTS & HISTORY ====================
 export const getTaskComments = (taskId: string): TaskComment[] => {
@@ -1067,6 +1524,650 @@ export const applyProjectTemplate = (templateId: string, orgId: string, assignee
   });
 
   return createdTasks;
+};
+
+// ==================== PROJECTS ====================
+export interface CreateProjectTaskOverride extends ProjectTaskPlanOverride {}
+
+export interface CreateProjectInput {
+  mode: 'manual' | 'template';
+  name?: string;
+  description?: string;
+  organizationId: string;
+  hazardObjectId?: string;
+  taskType?: TaskType;
+  templateId?: string;
+  managerId: string;
+  assigneeIds?: string[];
+  startDate: string;
+  plannedEndDate?: string;
+  overrides?: Record<number, CreateProjectTaskOverride>;
+  creationKey?: string;
+}
+
+const PROJECT_DATE_SUFFIX = 'T12:00:00.000Z';
+
+const buildChecklistForTask = (taskId: string, taskType: TaskType): TaskChecklistItem[] =>
+  (DEFAULT_CHECKLIST_TEMPLATES[taskType] || []).map((stepText, idx) => ({
+    id: `cl-${taskId}-${idx}`,
+    taskId,
+    text: stepText,
+    isChecked: false,
+    sortOrder: idx + 1,
+  }));
+
+const buildTaskDeadline = (dateKey: string): string =>
+  `${dateKey}${PROJECT_DATE_SUFFIX}`;
+
+export const getProjects = (): Project[] => {
+  return getStored<Project[]>(STORAGE_KEYS.PROJECTS, []);
+};
+
+export const getProjectById = (id: string): Project | undefined =>
+  getProjects().find((project) => project.id === id);
+
+export const createProject = (
+  input: CreateProjectInput
+): { project: Project; tasks: Task[]; created: boolean } => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может создавать проекты');
+  }
+
+  const existingProjects = getProjects();
+  if (input.creationKey) {
+    const existing = existingProjects.find(
+      (project) => project.creationKey === input.creationKey
+    );
+    if (existing) {
+      return {
+        project: existing,
+        tasks: getTasks().filter((task) => task.projectId === existing.id),
+        created: false,
+      };
+    }
+  }
+
+  const organization = getOrganizationById(input.organizationId);
+  if (!organization) throw new Error('Не выбрана организация проекта');
+  const manager = getUsers().find((user) => user.id === input.managerId);
+  if (!manager) throw new Error('Не выбран руководитель проекта');
+  if (!parseDateKey(input.startDate)) throw new Error('Некорректная дата начала проекта');
+
+  const template =
+    input.mode === 'template' && input.templateId
+      ? getProjectTemplates().find((item) => item.id === input.templateId)
+      : undefined;
+  if (input.mode === 'template' && !template) {
+    throw new Error('Шаблон проекта не найден');
+  }
+
+  const projectName = (input.name || template?.name || '').trim();
+  if (!projectName) throw new Error('Укажите наименование проекта');
+
+  const nowIso = new Date().toISOString();
+  const projectId = `project-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const projectNumber = generateProjectNumber(existingProjects);
+  const plan = template
+    ? buildProjectTaskPlan({
+        template,
+        startDate: input.startDate,
+        defaultAssigneeId: input.managerId,
+        overrides: input.overrides,
+      })
+    : [];
+
+  const taskIdsByTemplateIndex: Record<number, string> = {};
+  const createdTasks: Task[] = plan.map((item, index) => {
+    const taskId = `task-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`;
+    taskIdsByTemplateIndex[item.templateIndex] = taskId;
+    const dependencyTaskIds = item.dependsOnTemplateIndexes
+      .map((dependencyIndex) => taskIdsByTemplateIndex[dependencyIndex])
+      .filter(Boolean);
+    const assigneeId = item.assigneeId || input.managerId;
+    const assigneeIds = Array.from(new Set([assigneeId, ...(input.assigneeIds || [])]));
+    const hazardObject = input.hazardObjectId
+      ? getHazardObjects().find((item) => item.id === input.hazardObjectId)
+      : undefined;
+
+    return {
+      id: taskId,
+      title: item.title,
+      description:
+        item.description || `Создано в рамках проекта «${projectName}»`,
+      organizationId: input.organizationId,
+      assigneeId,
+      assigneeIds,
+      headExecutorId: input.managerId,
+      authorId: currentUser.id,
+      createdAt: nowIso,
+      deadline: buildTaskDeadline(item.plannedDate),
+      priority: item.priority,
+      status: dependencyTaskIds.length > 0 ? 'waiting' : 'new',
+      taskType: item.taskType,
+      tags: ['Проект', projectNumber],
+      isTemplateBased: Boolean(template),
+      expertiseStatus: 'planned',
+      projectId,
+      projectStageId: `stage-${projectId}-${index + 1}`,
+      projectTemplateId: template?.id,
+      predecessorId: dependencyTaskIds[0],
+      dependsOnTaskIds: dependencyTaskIds,
+      checklist: buildChecklistForTask(taskId, item.taskType),
+      opoLinks: hazardObject
+        ? [
+            {
+              id: `lnk-${taskId}-opo`,
+              taskId,
+              opoId: hazardObject.id,
+              opoName: hazardObject.name,
+              isManual: false,
+            },
+          ]
+        : [],
+      updatedAt: nowIso,
+    };
+  });
+
+  const stages = buildProjectStages(projectId, plan, taskIdsByTemplateIndex).map(
+    (stage, index) => ({
+      ...stage,
+      status: index === 0 ? 'active' : stage.status,
+    })
+  );
+  const dependencies = buildProjectDependencies(projectId, plan, taskIdsByTemplateIndex);
+  const plannedEndDate =
+    input.plannedEndDate ||
+    calculateProjectPlannedEndDate(plan) ||
+    addDaysToDateKey(input.startDate, 14);
+
+  const project: Project = {
+    id: projectId,
+    number: projectNumber,
+    name: projectName,
+    description: input.description || template?.description || '',
+    organizationId: input.organizationId,
+    hazardObjectId: input.hazardObjectId || undefined,
+    taskType: input.taskType,
+    templateId: template?.id,
+    templateName: template?.name,
+    managerId: input.managerId,
+    assigneeIds: Array.from(new Set([input.managerId, ...(input.assigneeIds || [])])),
+    startDate: input.startDate,
+    plannedEndDate,
+    status: 'new',
+    creationKey: input.creationKey,
+    stages,
+    dependencies,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  setStored(STORAGE_KEYS.PROJECTS, [project, ...existingProjects]);
+  setStored(STORAGE_KEYS.TASKS, [...createdTasks, ...getTasks()]);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'created',
+    entityType: 'project',
+    entityId: project.id,
+    details: `Создан проект «${project.name}» (${project.number}), задач: ${createdTasks.length}${
+      template ? `, шаблон: «${template.name}»` : ''
+    }`,
+  });
+
+  return { project, tasks: createdTasks, created: true };
+};
+
+export const updateProject = (
+  projectId: string,
+  patch: Partial<Project>,
+  options?: { reason?: string }
+): Project => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять проекты');
+  }
+
+  const projects = getProjects();
+  const existing = projects.find((project) => project.id === projectId);
+  if (!existing) throw new Error('Проект не найден');
+
+  const nextStatus = patch.status || existing.status;
+  const statusChanged = nextStatus !== existing.status;
+  const reason = (
+    options?.reason ||
+    patch.pauseReason ||
+    patch.cancelReason ||
+    (nextStatus === existing.status
+      ? existing.pauseReason || existing.cancelReason
+      : '') ||
+    ''
+  ).trim();
+
+  if (nextStatus === 'paused' && !reason) {
+    throw new Error('Укажите причину приостановки проекта');
+  }
+  if (nextStatus === 'cancelled' && !reason) {
+    throw new Error('Укажите причину отмены проекта');
+  }
+
+  if (nextStatus === 'completed') {
+    const progress = getProjectTasks(existing, getTasks());
+    const mandatoryIds = new Set(
+      existing.stages.filter((stage) => stage.isMandatory).flatMap((stage) => stage.taskIds)
+    );
+    const mandatory = progress.filter((task) => mandatoryIds.has(task.id));
+    if (mandatory.some((task) => task.status !== 'done')) {
+      throw new Error('Нельзя завершить проект: не все обязательные этапы выполнены');
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const next: Project = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+    number: existing.number,
+    createdAt: existing.createdAt,
+    status: nextStatus,
+    stages: patch.stages || existing.stages,
+    dependencies: patch.dependencies || existing.dependencies,
+    pauseReason:
+      nextStatus === 'paused'
+        ? reason
+        : nextStatus === 'in_progress'
+        ? undefined
+        : patch.pauseReason ?? existing.pauseReason,
+    cancelReason:
+      nextStatus === 'cancelled' ? reason : patch.cancelReason ?? existing.cancelReason,
+    actualEndDate:
+      nextStatus === 'completed'
+        ? patch.actualEndDate || nowIso.slice(0, 10)
+        : nextStatus === 'in_progress' || nextStatus === 'new'
+        ? undefined
+        : patch.actualEndDate ?? existing.actualEndDate,
+    updatedAt: nowIso,
+  };
+
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    projects.map((project) => (project.id === projectId ? next : project))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: statusChanged ? 'status_changed' : 'updated',
+    entityType: 'project',
+    entityId: projectId,
+    details: statusChanged
+      ? `Проект «${next.name}»: статус «${existing.status}» → «${next.status}»${
+          reason ? `, причина: ${reason}` : ''
+        }`
+      : `Обновлены параметры проекта «${next.name}»`,
+    changes: statusChanged ? { status: next.status, reason } : undefined,
+  });
+
+  return next;
+};
+
+export const setProjectStatus = (
+  projectId: string,
+  status: ProjectStatus,
+  reason?: string
+): Project => updateProject(projectId, { status }, { reason });
+
+const syncProjectStages = (project: Project, tasks: Task[]): Project => {
+  let changed = false;
+  const stages = project.stages.map((stage) => {
+    if (stage.status === 'skipped') return stage;
+    const stageTasks = tasks.filter((task) => stage.taskIds.includes(task.id));
+    if (stageTasks.length === 0) return stage;
+    const allDone = stageTasks.every((task) => task.status === 'done');
+    const hasActive = stageTasks.some(
+      (task) => task.status === 'in_progress' || task.status === 'review'
+    );
+    const hasReady = stageTasks.some((task) => task.status === 'new');
+    const allWaiting = stageTasks.every((task) => task.status === 'waiting');
+    const nextStatus: ProjectStage['status'] = allDone
+      ? 'completed'
+      : hasActive
+      ? 'active'
+      : allWaiting
+      ? 'pending'
+      : hasReady
+      ? 'ready'
+      : 'pending';
+    if (nextStatus === stage.status) return stage;
+    changed = true;
+    return {
+      ...stage,
+      status: nextStatus,
+      completedAt: nextStatus === 'completed' ? stage.completedAt || new Date().toISOString() : undefined,
+    };
+  });
+  return changed ? { ...project, stages, updatedAt: new Date().toISOString() } : project;
+};
+
+export const recomputeProjectStatus = (projectId: string): Project | undefined => {
+  const projects = getProjects();
+  const project = projects.find((item) => item.id === projectId);
+  if (!project || project.status === 'paused' || project.status === 'cancelled') {
+    return project;
+  }
+
+  const tasks = getTasks();
+  const derived = deriveProjectStatus(project, tasks);
+  const withStages = syncProjectStages(project, getProjectTasks(project, tasks));
+  const next: Project = {
+    ...withStages,
+    status: derived,
+    actualEndDate:
+      derived === 'completed'
+        ? project.actualEndDate || new Date().toISOString().slice(0, 10)
+        : undefined,
+    updatedAt:
+      derived !== project.status || withStages !== project
+        ? new Date().toISOString()
+        : project.updatedAt,
+  };
+
+  if (derived !== project.status || withStages !== project) {
+    setStored(
+      STORAGE_KEYS.PROJECTS,
+      projects.map((item) => (item.id === projectId ? next : item))
+    );
+    if (derived !== project.status) {
+      const currentUser = getCurrentUser();
+      logAudit({
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'status_auto_changed',
+        entityType: 'project',
+        entityId: projectId,
+        details: `Проект «${project.name}»: статус автоматически изменён «${project.status}» → «${derived}»`,
+      });
+    }
+  }
+
+  return next;
+};
+
+export const syncProjectTaskGates = (projectId: string): void => {
+  const project = getProjectById(projectId);
+  if (!project || project.status === 'paused' || project.status === 'cancelled') return;
+
+  const tasks = getTasks();
+  const projectTasks = getProjectTasks(project, tasks);
+  let changed = 0;
+  const updated = tasks.map((task) => {
+    if (task.projectId !== projectId) return task;
+    const dependencies = task.dependsOnTaskIds || [];
+    if (dependencies.length === 0) return task;
+    const allDone = dependencies.every((dependencyId) => {
+      const dependency = projectTasks.find((item) => item.id === dependencyId);
+      return dependency?.status === 'done';
+    });
+    if (allDone && task.status === 'waiting') {
+      changed += 1;
+      return { ...task, status: 'new' as const, updatedAt: new Date().toISOString() };
+    }
+    if (!allDone && task.status === 'new') {
+      changed += 1;
+      return { ...task, status: 'waiting' as const, updatedAt: new Date().toISOString() };
+    }
+    return task;
+  });
+
+  if (changed > 0) {
+    setStored(STORAGE_KEYS.TASKS, updated);
+    const currentUser = getCurrentUser();
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'tasks_unblocked',
+      entityType: 'project',
+      entityId: projectId,
+      details: `Проект «${project.name}»: обновлены состояния ожидания задач (${changed})`,
+    });
+  }
+};
+
+const logProjectTaskEvent = (
+  projectId: string,
+  task: Task,
+  action: 'task_added' | 'task_updated' | 'task_deleted'
+): void => {
+  const currentUser = getCurrentUser();
+  const labels: Record<typeof action, string> = {
+    task_added: 'Добавлена задача',
+    task_updated: 'Изменена задача',
+    task_deleted: 'Удалена задача',
+  };
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action,
+    entityType: 'project',
+    entityId: projectId,
+    details: `${labels[action]} «${task.title}»`,
+  });
+};
+
+const removeTaskFromProject = (projectId: string, taskId: string): void => {
+  const projects = getProjects();
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) return;
+  const next: Project = {
+    ...project,
+    stages: project.stages.map((stage) => ({
+      ...stage,
+      taskIds: stage.taskIds.filter((id) => id !== taskId),
+    })),
+    dependencies: project.dependencies.filter(
+      (dependency) => dependency.taskId !== taskId && dependency.dependsOnTaskId !== taskId
+    ),
+    updatedAt: new Date().toISOString(),
+  };
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    projects.map((item) => (item.id === projectId ? next : item))
+  );
+};
+
+export const addProjectTask = (
+  projectId: string,
+  taskData: Partial<Task> & { title: string; organizationId: string }
+): Task => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может добавлять задачи');
+  }
+  const project = getProjectById(projectId);
+  if (!project) throw new Error('Проект не найден');
+
+  const taskId = `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const stageId = `stage-${projectId}-${project.stages.length + 1}`;
+  const deadlineDate = taskData.deadline
+    ? taskData.deadline.slice(0, 10)
+    : addDaysToDateKey(project.startDate, 14);
+  const nextProject: Project = {
+    ...project,
+    stages: [
+      ...project.stages,
+      {
+        id: stageId,
+        projectId,
+        title: taskData.title,
+        description: taskData.description,
+        order: project.stages.length + 1,
+        isMandatory: true,
+        taskIds: [taskId],
+        plannedStartDate: deadlineDate,
+        plannedEndDate: deadlineDate,
+        status: 'active',
+      },
+    ],
+    plannedEndDate:
+      deadlineDate > project.plannedEndDate ? deadlineDate : project.plannedEndDate,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    getProjects().map((item) => (item.id === projectId ? nextProject : item))
+  );
+
+  const saved = saveTask({
+    ...taskData,
+    id: taskId,
+    projectId,
+    projectStageId: stageId,
+    deadline: buildTaskDeadline(deadlineDate),
+    status: taskData.status || 'new',
+    checklist:
+      taskData.checklist && taskData.checklist.length > 0
+        ? taskData.checklist
+        : buildChecklistForTask(taskId, taskData.taskType || 'other'),
+  });
+
+  recomputeProjectStatus(projectId);
+  logProjectTaskEvent(projectId, saved, 'task_added');
+  return saved;
+};
+
+export const reorderProjectStages = (
+  projectId: string,
+  stageId: string,
+  direction: 'up' | 'down'
+): Project | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять этапы');
+  }
+  const projects = getProjects();
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) return undefined;
+
+  const sorted = [...project.stages].sort((a, b) => a.order - b.order);
+  const index = sorted.findIndex((stage) => stage.id === stageId);
+  const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  if (index < 0 || targetIndex < 0 || targetIndex >= sorted.length) return project;
+
+  const [moved] = sorted.splice(index, 1);
+  sorted.splice(targetIndex, 0, moved);
+  const stages = sorted.map((stage, idx) => ({ ...stage, order: idx + 1 }));
+  const next: Project = { ...project, stages, updatedAt: new Date().toISOString() };
+
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    projects.map((item) => (item.id === projectId ? next : item))
+  );
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'stages_reordered',
+    entityType: 'project',
+    entityId: projectId,
+    details: `Проект «${project.name}»: изменён порядок этапов`,
+  });
+  return next;
+};
+
+export const activateProjectStage = (
+  projectId: string,
+  stageId: string
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может активировать этапы');
+  }
+  const project = getProjectById(projectId);
+  if (!project) return undefined;
+  const stage = project.stages.find((item) => item.id === stageId);
+  if (!stage) return undefined;
+  const tasks = getTasks();
+  const task = tasks.find((item) => stage.taskIds.includes(item.id));
+  if (!task || !canActivateTask(project, task, tasks)) return undefined;
+
+  const updated = tasks.map((item) =>
+    item.id === task.id
+      ? { ...item, status: 'new' as const, updatedAt: new Date().toISOString() }
+      : item
+  );
+  setStored(STORAGE_KEYS.TASKS, updated);
+  recomputeProjectStatus(projectId);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'stage_activated',
+    entityType: 'project',
+    entityId: projectId,
+    details: `Проект «${project.name}»: активирован этап «${stage.title}»`,
+  });
+  return updated.find((item) => item.id === task.id);
+};
+
+export const skipProjectStage = (
+  projectId: string,
+  stageId: string,
+  skipped: boolean
+): Project | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять этапы');
+  }
+  const projects = getProjects();
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) return undefined;
+  const stage = project.stages.find((item) => item.id === stageId);
+  if (!stage || stage.isMandatory) return project;
+
+  const tasks = getTasks();
+  const updatedTasks = tasks.map((task) => {
+    if (!stage.taskIds.includes(task.id)) return task;
+    if (skipped && task.status !== 'done' && task.status !== 'cancelled') {
+      return { ...task, status: 'cancelled' as const, updatedAt: new Date().toISOString() };
+    }
+    if (!skipped && task.status === 'cancelled') {
+      return {
+        ...task,
+        status: (task.dependsOnTaskIds || []).length > 0 ? ('waiting' as const) : ('new' as const),
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    return task;
+  });
+
+  const next: Project = {
+    ...project,
+    stages: project.stages.map((item) =>
+      item.id === stageId
+        ? { ...item, status: skipped ? 'skipped' : 'pending', completedAt: undefined }
+        : item
+    ),
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(STORAGE_KEYS.TASKS, updatedTasks);
+  setStored(
+    STORAGE_KEYS.PROJECTS,
+    projects.map((item) => (item.id === projectId ? next : item))
+  );
+  recomputeProjectStatus(projectId);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: skipped ? 'stage_skipped' : 'stage_returned',
+    entityType: 'project',
+    entityId: projectId,
+    details: `Проект «${project.name}»: этап «${stage.title}» ${
+      skipped ? 'пропущен' : 'возвращён в работу'
+    }`,
+  });
+  return next;
 };
 
 // ==================== AUDIT & SETTINGS ====================
@@ -1372,6 +2473,7 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(INITIAL_DOCUMENTS));
   localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(INITIAL_EXPERTISES));
   localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(INITIAL_TASKS));
+  localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify([]));
   localStorage.setItem(STORAGE_KEYS.NUMBERING, JSON.stringify(INITIAL_EXPERTISE_NUMBERING));
   localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(INITIAL_AUDIT_LOGS));
   localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(INITIAL_NOTIFICATION_SETTINGS));
@@ -1379,6 +2481,10 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.NPA_DOCS, JSON.stringify(INITIAL_NPA_DOCS));
   localStorage.setItem(STORAGE_KEYS.NOMENCLATURE_ITEMS, JSON.stringify(INITIAL_NOMENCLATURE_ITEMS));
   localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(INITIAL_DOCX_TEMPLATES));
+  localStorage.setItem(STORAGE_KEYS.EMAIL_TEMPLATES, JSON.stringify(INITIAL_EMAIL_TEMPLATES));
+  localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify([]));
+  localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_PROFILE, JSON.stringify(DEFAULT_EXPERT_ORG_PROFILE));
+  localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, JSON.stringify([]));
   notifyListeners();
 };
 
@@ -1872,4 +2978,773 @@ export const recordDocxGenerationAudit = (
     entityId,
     details: `Сформирован документ DOCX по шаблону «${templateName}» для «${entityLabel}»`,
   });
+};
+
+// ==================== СОБЫТИЯ КАЛЕНДАРЯ ====================
+export const getCalendarEvents = (): CalendarEventItem[] => {
+  return getStored<CalendarEventItem[]>(STORAGE_KEYS.CALENDAR_EVENTS, []);
+};
+
+export const saveCalendarEvent = (
+  input: Partial<CalendarEventItem> & { title: string; date: string }
+): CalendarEventItem => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может создавать или изменять события календаря');
+  }
+
+  const list = getCalendarEvents();
+  const isNew = !input.id;
+  const existing = !isNew ? list.find((e) => e.id === input.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  const resolvedTaskId =
+    input.taskId !== undefined ? (input.taskId || undefined) : existing?.taskId;
+  const linkedTask = resolvedTaskId ? getTaskById(resolvedTaskId) : undefined;
+  const resolvedOrgId =
+    input.organizationId !== undefined
+      ? input.organizationId || undefined
+      : linkedTask?.organizationId || existing?.organizationId;
+
+  const item: CalendarEventItem = {
+    id: input.id || `cal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: input.title.trim(),
+    date: input.date.split('T')[0],
+    time: input.time !== undefined ? (input.time.trim() || undefined) : existing?.time,
+    eventType: input.eventType || existing?.eventType || 'meeting',
+    description:
+      input.description !== undefined
+        ? input.description.trim() || undefined
+        : existing?.description,
+    taskId: resolvedTaskId,
+    organizationId: resolvedOrgId,
+    createdById: existing?.createdById || currentUser.id,
+    createdByName: existing?.createdByName || currentUser.fullName,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((e) => (e.id === item.id ? item : e));
+
+  setStored(STORAGE_KEYS.CALENDAR_EVENTS, updatedList);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew ? 'created' : 'updated',
+    entityType: 'calendar_event',
+    entityId: item.id,
+    details: `${isNew ? 'Создано' : 'Обновлено'} событие календаря «${item.title}» на ${item.date}${
+      linkedTask ? ` (привязано к задаче «${linkedTask.title}»)` : ''
+    }`,
+  });
+
+  return item;
+};
+
+export const deleteCalendarEvent = (id: string) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять события календаря');
+  }
+
+  const list = getCalendarEvents();
+  const target = list.find((e) => e.id === id);
+  setStored(
+    STORAGE_KEYS.CALENDAR_EVENTS,
+    list.filter((e) => e.id !== id)
+  );
+
+  if (target) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'calendar_event',
+      entityId: id,
+      details: `Удалено событие календаря «${target.title}» (${target.date})`,
+    });
+  }
+};
+
+export const getCalendarTaskColors = (): TaskTypeCalendarColors => {
+  const stored = getStored<unknown>(
+    STORAGE_KEYS.CALENDAR_TASK_COLORS,
+    getDefaultTaskTypeColors()
+  );
+  return normalizeTaskTypeColors(stored);
+};
+
+export const saveCalendarTaskColors = (
+  colors: Partial<TaskTypeCalendarColors>
+): TaskTypeCalendarColors => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять цвета календаря');
+  }
+
+  const normalized = normalizeTaskTypeColors({
+    ...getCalendarTaskColors(),
+    ...colors,
+  });
+  setStored(STORAGE_KEYS.CALENDAR_TASK_COLORS, normalized);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'calendar_task_colors',
+    entityId: 'task_type_colors',
+    details: 'Обновлена цветовая палитра типов задач в календаре',
+  });
+
+  return normalized;
+};
+
+export const resetCalendarTaskColors = (): TaskTypeCalendarColors => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может сбрасывать цвета календаря');
+  }
+
+  const defaults = getDefaultTaskTypeColors();
+  setStored(STORAGE_KEYS.CALENDAR_TASK_COLORS, defaults);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'reset',
+    entityType: 'calendar_task_colors',
+    entityId: 'task_type_colors',
+    details: 'Цветовая палитра типов задач в календаре сброшена к значениям по умолчанию',
+  });
+
+  return defaults;
+};
+
+// ==================== ШАБЛОНЫ E-MAIL ПИСЕМ ====================
+export const getEmailTemplates = (): EmailTemplate[] => {
+  return getStored<EmailTemplate[]>(
+    STORAGE_KEYS.EMAIL_TEMPLATES,
+    INITIAL_EMAIL_TEMPLATES
+  );
+};
+
+export const saveEmailTemplate = (
+  input: Partial<EmailTemplate> & {
+    name: string;
+    subject: string;
+    body: string;
+    versionComment?: string;
+    restoredFromVersion?: number;
+  }
+): EmailTemplate => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять шаблоны e-mail');
+  }
+
+  const trimmedName = input.name.trim();
+  if (!trimmedName) {
+    throw new Error('Название шаблона e-mail не может быть пустым');
+  }
+
+  const list = getEmailTemplates();
+  const isNew = !input.id;
+  const existing = !isNew ? list.find((t) => t.id === input.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  const normalizedAttachments =
+    input.attachments !== undefined
+      ? input.attachments.map((att) => ({ ...att }))
+      : existing?.attachments
+      ? existing.attachments.map((att) => ({ ...att }))
+      : [];
+
+  const normalizedLibraryIds =
+    input.libraryDocumentIds !== undefined
+      ? Array.from(new Set(input.libraryDocumentIds.filter(Boolean)))
+      : existing?.libraryDocumentIds
+      ? Array.from(new Set(existing.libraryDocumentIds.filter(Boolean)))
+      : [];
+
+  const normalizedCategory = input.category || existing?.category || 'general';
+  const normalizedDescription =
+    input.description !== undefined
+      ? input.description.trim() || undefined
+      : existing?.description;
+  const normalizedSubject = input.subject.trim();
+  const normalizedBody = input.body;
+
+  let nextVersionNumber = 1;
+  let nextVersions = existing?.versions ? [...existing.versions] : [];
+
+  if (isNew || !existing) {
+    const firstSnapshot = createEmailTemplateVersionSnapshot({
+      version: 1,
+      name: trimmedName,
+      category: normalizedCategory,
+      description: normalizedDescription,
+      subject: normalizedSubject,
+      body: normalizedBody,
+      attachments: normalizedAttachments,
+      libraryDocumentIds: normalizedLibraryIds,
+      savedAt: nowIso,
+      savedBy: currentUser.fullName,
+      comment: input.versionComment?.trim() || 'Создание шаблона',
+      restoredFromVersion: input.restoredFromVersion,
+    });
+    nextVersionNumber = 1;
+    nextVersions = [firstSnapshot];
+  } else {
+    const priorVersions = getEmailTemplateVersions(existing);
+    const highestVersion = Math.max(
+      existing.version || 1,
+      ...priorVersions.map((v) => v.version)
+    );
+    const changed = hasEmailTemplateChanged(existing, {
+      name: trimmedName,
+      category: normalizedCategory,
+      description: normalizedDescription,
+      subject: normalizedSubject,
+      body: normalizedBody,
+      attachments: normalizedAttachments,
+      libraryDocumentIds: normalizedLibraryIds,
+    });
+
+    if (
+      changed ||
+      input.restoredFromVersion !== undefined ||
+      Boolean(input.versionComment?.trim())
+    ) {
+      nextVersionNumber = highestVersion + 1;
+      const newSnapshot = createEmailTemplateVersionSnapshot({
+        version: nextVersionNumber,
+        name: trimmedName,
+        category: normalizedCategory,
+        description: normalizedDescription,
+        subject: normalizedSubject,
+        body: normalizedBody,
+        attachments: normalizedAttachments,
+        libraryDocumentIds: normalizedLibraryIds,
+        savedAt: nowIso,
+        savedBy: currentUser.fullName,
+        comment:
+          input.versionComment?.trim() ||
+          (input.restoredFromVersion !== undefined
+            ? `Восстановлено из версии v${input.restoredFromVersion}`
+            : undefined),
+        restoredFromVersion: input.restoredFromVersion,
+      });
+      nextVersions = [newSnapshot, ...priorVersions].slice(
+        0,
+        MAX_EMAIL_TEMPLATE_VERSIONS
+      );
+    } else {
+      nextVersionNumber = existing.version || priorVersions[0]?.version || 1;
+      nextVersions = priorVersions;
+    }
+  }
+
+  const item: EmailTemplate = {
+    id: input.id || `email-tpl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmedName,
+    category: normalizedCategory,
+    description: normalizedDescription,
+    subject: normalizedSubject,
+    body: normalizedBody,
+    attachments: normalizedAttachments,
+    libraryDocumentIds: normalizedLibraryIds,
+    isDefault: input.isDefault ?? existing?.isDefault ?? false,
+    version: nextVersionNumber,
+    versions: nextVersions,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+    authorName: existing?.authorName || currentUser.fullName,
+  };
+
+  const updatedList =
+    isNew || !existing
+      ? [item, ...list]
+      : list.map((t) => (t.id === item.id ? item : t));
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.EMAIL_TEMPLATES, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    throw new Error(
+      'Недостаточно места в локальном хранилище браузера для сохранения прикреплённых файлов. Уменьшите размер или количество вложений.'
+    );
+  }
+
+  const totalAttCount = normalizedAttachments.length + normalizedLibraryIds.length;
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action:
+      input.restoredFromVersion !== undefined
+        ? 'restored'
+        : isNew || !existing
+        ? 'created'
+        : 'updated',
+    entityType: 'email_template',
+    entityId: item.id,
+    details:
+      input.restoredFromVersion !== undefined
+        ? `Восстановлена версия v${input.restoredFromVersion} шаблона e-mail «${item.name}» (новая версия v${item.version})`
+        : `${isNew || !existing ? 'Создан' : 'Обновлён'} шаблон e-mail «${item.name}» (v${item.version})${
+            totalAttCount > 0 ? `, вложений: ${totalAttCount}` : ''
+          }`,
+  });
+
+  return item;
+};
+
+export const restoreEmailTemplateVersion = (
+  templateId: string,
+  versionId: string
+): EmailTemplate => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error(
+      'Пользователь в режиме просмотра не может восстанавливать версии шаблонов e-mail'
+    );
+  }
+
+  const list = getEmailTemplates();
+  const template = list.find((t) => t.id === templateId);
+  if (!template) {
+    throw new Error('Шаблон e-mail не найден');
+  }
+
+  const versions = getEmailTemplateVersions(template);
+  const target = versions.find((v) => v.id === versionId);
+  if (!target) {
+    throw new Error('Указанная версия шаблона не найдена');
+  }
+
+  return saveEmailTemplate({
+    id: template.id,
+    name: target.name,
+    category: target.category,
+    description: target.description || '',
+    subject: target.subject,
+    body: target.body,
+    attachments: target.attachments ? target.attachments.map((att) => ({ ...att })) : [],
+    libraryDocumentIds: [...(target.libraryDocumentIds || [])],
+    isDefault: template.isDefault,
+    restoredFromVersion: target.version,
+    versionComment: `Восстановлено из версии v${target.version}`,
+  });
+};
+
+export const deleteEmailTemplate = (id: string) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять шаблоны e-mail');
+  }
+
+  const list = getEmailTemplates();
+  const target = list.find((t) => t.id === id);
+  setStored(
+    STORAGE_KEYS.EMAIL_TEMPLATES,
+    list.filter((t) => t.id !== id)
+  );
+
+  if (target) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'email_template',
+      entityId: id,
+      details: `Удалён шаблон e-mail «${target.name}»`,
+    });
+  }
+};
+
+export const resetEmailTemplatesToDefaults = (): EmailTemplate[] => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может сбрасывать шаблоны e-mail');
+  }
+
+  const defaults = INITIAL_EMAIL_TEMPLATES.map((t) => ({ ...t }));
+  setStored(STORAGE_KEYS.EMAIL_TEMPLATES, defaults);
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'reset',
+    entityType: 'email_template',
+    entityId: 'email_templates',
+    details: 'Типовые шаблоны e-mail восстановлены по умолчанию',
+  });
+
+  return defaults;
+};
+
+export const recordEmailComposeAudit = (params: {
+  templateName: string;
+  recipientEmail?: string;
+  expertiseId: string;
+  expertiseLabel: string;
+  deliveryMethod: 'mailto' | 'clipboard' | 'eml';
+  attachmentsCount?: number;
+}) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') return;
+
+  const attSuffix =
+    params.attachmentsCount && params.attachmentsCount > 0
+      ? `, вложений: ${params.attachmentsCount}`
+      : '';
+
+  const action =
+    params.deliveryMethod === 'mailto'
+      ? 'email_opened'
+      : params.deliveryMethod === 'eml'
+      ? 'email_draft_downloaded'
+      : 'email_copied';
+
+  const details =
+    params.deliveryMethod === 'mailto'
+      ? `Открыто письмо по шаблону «${params.templateName}» для ${params.recipientEmail || 'без адреса'} (ЭПБ: ${params.expertiseLabel}${attSuffix})`
+      : params.deliveryMethod === 'eml'
+      ? `Скачан черновик .eml по шаблону «${params.templateName}» для ${params.recipientEmail || 'без адреса'} (ЭПБ: ${params.expertiseLabel}${attSuffix})`
+      : `Скопирован текст письма по шаблону «${params.templateName}» (ЭПБ: ${params.expertiseLabel}${attSuffix})`;
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action,
+    entityType: 'expertise_email',
+    entityId: params.expertiseId,
+    details,
+  });
+};
+
+// ==================== БИБЛИОТЕКА ШАБЛОНОВ ДОКУМЕНТОВ (DOCX, PDF) ====================
+export const getDocumentLibrary = (): DocumentLibraryItem[] => {
+  return getStored<DocumentLibraryItem[]>(STORAGE_KEYS.DOCUMENT_LIBRARY, []);
+};
+
+export const saveDocumentLibraryItem = (
+  input: Partial<DocumentLibraryItem> & {
+    name: string;
+    category: DocumentLibraryCategory;
+    fileName: string;
+    fileSize: number;
+    fileType: string;
+  }
+): DocumentLibraryItem => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять библиотеку документов');
+  }
+
+  const trimmedName = input.name.trim();
+  if (!trimmedName) {
+    throw new Error('Укажите название документа');
+  }
+
+  const trimmedFileName = input.fileName.trim();
+  const lowerName = trimmedFileName.toLowerCase();
+  if (!lowerName.endsWith('.pdf') && !lowerName.endsWith('.docx')) {
+    throw new Error('В библиотеку документов можно загружать только файлы формата DOCX или PDF');
+  }
+
+  const list = getDocumentLibrary();
+  const isNew = !input.id;
+  const existing = !isNew ? list.find((d) => d.id === input.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  const item: DocumentLibraryItem = {
+    id: input.id || `doc-lib-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmedName,
+    category: input.category || existing?.category || 'other',
+    description:
+      input.description !== undefined
+        ? input.description.trim() || undefined
+        : existing?.description,
+    fileName: trimmedFileName,
+    fileSize: input.fileSize,
+    fileType: input.fileType || existing?.fileType || 'application/octet-stream',
+    dataUrl: input.dataUrl !== undefined ? input.dataUrl : existing?.dataUrl,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+    authorName: existing?.authorName || currentUser.fullName,
+  };
+
+  const updatedList =
+    isNew || !existing
+      ? [item, ...list]
+      : list.map((d) => (d.id === item.id ? item : d));
+
+  try {
+    localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify(updatedList));
+    notifyListeners();
+  } catch {
+    throw new Error(
+      'Недостаточно места в локальном хранилище браузера для сохранения файла. Уменьшите размер файла или удалите неиспользуемые документы.'
+    );
+  }
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew || !existing ? 'created' : 'updated',
+    entityType: 'document_library',
+    entityId: item.id,
+    details: `${isNew || !existing ? 'Загружен' : 'Обновлён'} типовой документ «${item.name}» (${item.fileName})`,
+  });
+
+  return item;
+};
+
+export const deleteDocumentLibraryItem = (id: string) => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять документы из библиотеки');
+  }
+
+  const list = getDocumentLibrary();
+  const target = list.find((d) => d.id === id);
+  const remaining = list.filter((d) => d.id !== id);
+  setStored(STORAGE_KEYS.DOCUMENT_LIBRARY, remaining);
+
+  // Clean up references in email templates
+  const templates = getEmailTemplates();
+  let templatesChanged = false;
+  const updatedTemplates = templates.map((tpl) => {
+    if (!tpl.libraryDocumentIds || !tpl.libraryDocumentIds.includes(id)) {
+      return tpl;
+    }
+    templatesChanged = true;
+    return {
+      ...tpl,
+      libraryDocumentIds: tpl.libraryDocumentIds.filter((docId) => docId !== id),
+    };
+  });
+  if (templatesChanged) {
+    setStored(STORAGE_KEYS.EMAIL_TEMPLATES, updatedTemplates);
+  }
+
+  if (target) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'document_library',
+      entityId: id,
+      details: `Удалён типовой документ «${target.name}» (${target.fileName})`,
+    });
+  }
+};
+
+export const syncLibraryDocumentTemplateLinks = (
+  documentId: string,
+  templateIds: string[]
+): number => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять связи с шаблонами e-mail');
+  }
+
+  const targetDoc = getDocumentLibrary().find((d) => d.id === documentId);
+  const selectedSet = new Set(templateIds.filter(Boolean));
+  const templates = getEmailTemplates();
+  const nowIso = new Date().toISOString();
+  let changedCount = 0;
+
+  const updatedTemplates = templates.map((tpl) => {
+    const existingIds = tpl.libraryDocumentIds || [];
+    const currentlyLinked = existingIds.includes(documentId);
+    const shouldBeLinked = selectedSet.has(tpl.id);
+
+    if (currentlyLinked === shouldBeLinked) {
+      return tpl;
+    }
+
+    changedCount += 1;
+    const nextIds = shouldBeLinked
+      ? Array.from(new Set([...existingIds, documentId]))
+      : existingIds.filter((id) => id !== documentId);
+
+    return {
+      ...tpl,
+      libraryDocumentIds: nextIds,
+      updatedAt: nowIso,
+    };
+  });
+
+  if (changedCount > 0) {
+    setStored(STORAGE_KEYS.EMAIL_TEMPLATES, updatedTemplates);
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'updated',
+      entityType: 'document_library',
+      entityId: documentId,
+      details: `Обновлены связи документа «${targetDoc?.name || documentId}» с шаблонами e-mail (привязано шаблонов: ${selectedSet.size})`,
+    });
+  }
+
+  return changedCount;
+};
+
+export const DEFAULT_EXPERT_ORG_PROFILE: ExpertOrgProfile = {
+  fullName: '',
+  shortName: '',
+  legalAddress: '',
+  postalAddress: '',
+  inn: '',
+  kpp: '',
+  ogrn: '',
+  phone: '',
+  email: '',
+  directorPosition: 'Генеральный директор',
+  directorName: '',
+  city: '',
+  licenseNumber: '',
+  licenseDate: '',
+  licenseTempNumber: '',
+  licenseTerm: 'бессрочно',
+  licenseIsUnlimited: true,
+  licenseValidUntil: '',
+  licenseAuthority: 'Ростехнадзор',
+  licenseWorkTypes: [],
+  licenseNotes: '',
+  lnkCertNumber: '',
+  lnkRegDate: '',
+  lnkValidUntil: '',
+  lnkName: '',
+  lnkAccreditationBody: '',
+  lnkHeadName: '',
+  lnkAddress: '',
+  lnkMethods: [],
+  lnkObjectsScope: '',
+};
+
+export const getExpertOrgProfile = (): ExpertOrgProfile => {
+  const stored = getStored<Partial<ExpertOrgProfile>>(
+    STORAGE_KEYS.EXPERT_ORG_PROFILE,
+    DEFAULT_EXPERT_ORG_PROFILE
+  );
+  return {
+    ...DEFAULT_EXPERT_ORG_PROFILE,
+    ...stored,
+    licenseWorkTypes: Array.isArray(stored.licenseWorkTypes) ? stored.licenseWorkTypes : [],
+    lnkMethods: Array.isArray(stored.lnkMethods) ? stored.lnkMethods : [],
+  };
+};
+
+export const saveExpertOrgProfile = (
+  profile: Partial<ExpertOrgProfile>,
+  auditDetails?: string
+): ExpertOrgProfile => {
+  const current = getExpertOrgProfile();
+  const merged: ExpertOrgProfile = {
+    ...current,
+    ...profile,
+    licenseWorkTypes: Array.isArray(profile.licenseWorkTypes)
+      ? profile.licenseWorkTypes
+      : current.licenseWorkTypes || [],
+    lnkMethods: Array.isArray(profile.lnkMethods)
+      ? profile.lnkMethods
+      : current.lnkMethods || [],
+  };
+  if (merged.licenseIsUnlimited) {
+    merged.licenseTerm = 'бессрочно';
+  } else if (merged.licenseValidUntil && (!merged.licenseTerm || merged.licenseTerm === 'бессрочно')) {
+    merged.licenseTerm = `до ${merged.licenseValidUntil}`;
+  }
+  setStored(STORAGE_KEYS.EXPERT_ORG_PROFILE, merged);
+  const currentUser = getCurrentUser();
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'expert_org',
+    entityId: 'profile',
+    details:
+      auditDetails ||
+      `Обновлены данные экспертной организации${merged.shortName ? ` «${merged.shortName}»` : ''}`,
+  });
+  return merged;
+};
+
+export const getExpertOrgEmployees = (): ExpertOrgEmployee[] => {
+  return getStored<ExpertOrgEmployee[]>(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, []);
+};
+
+export const saveExpertOrgEmployee = (
+  employee: Partial<ExpertOrgEmployee> & { fullName: string; position: string }
+): ExpertOrgEmployee => {
+  const current = getExpertOrgEmployees();
+  const nowIso = new Date().toISOString();
+  const currentUser = getCurrentUser();
+  const existingIndex = employee.id
+    ? current.findIndex((item) => item.id === employee.id)
+    : -1;
+  const existing = existingIndex >= 0 ? current[existingIndex] : undefined;
+
+  const saved: ExpertOrgEmployee = {
+    id: existing?.id || employee.id || `emp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    fullName: employee.fullName.trim(),
+    position: employee.position.trim(),
+    category: employee.category || existing?.category || 'expert_epb',
+    attestationNumber: employee.attestationNumber?.trim() || undefined,
+    attestationArea: employee.attestationArea?.trim() || undefined,
+    expertCategory: employee.expertCategory?.trim() || undefined,
+    attestationIssuedAt: employee.attestationIssuedAt?.trim() || undefined,
+    attestationValidUntil: employee.attestationValidUntil?.trim() || undefined,
+    ndtMethods: Array.isArray(employee.ndtMethods)
+      ? employee.ndtMethods
+      : existing?.ndtMethods || [],
+    phone: employee.phone?.trim() || undefined,
+    email: employee.email?.trim() || undefined,
+    isActive: employee.isActive !== undefined ? employee.isActive : existing?.isActive ?? true,
+    notes: employee.notes?.trim() || undefined,
+    createdAt: existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+
+  const next =
+    existingIndex >= 0
+      ? current.map((item, idx) => (idx === existingIndex ? saved : item))
+      : [saved, ...current];
+
+  setStored(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, next);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: existing ? 'updated' : 'created',
+    entityType: 'expert_org_employee',
+    entityId: saved.id,
+    details: existing
+      ? `Обновлена карточка сотрудника «${saved.fullName}» (${saved.position})`
+      : `Добавлен сотрудник «${saved.fullName}» (${saved.position})`,
+  });
+  return saved;
+};
+
+export const deleteExpertOrgEmployee = (id: string): void => {
+  const current = getExpertOrgEmployees();
+  const target = current.find((item) => item.id === id);
+  const next = current.filter((item) => item.id !== id);
+  setStored(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, next);
+  if (target) {
+    const currentUser = getCurrentUser();
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'expert_org_employee',
+      entityId: id,
+      details: `Удалён сотрудник «${target.fullName}»`,
+    });
+  }
 };

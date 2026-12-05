@@ -1,3 +1,4 @@
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -339,7 +340,7 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({ isOpen, onCl
                         Показано {filteredPreviewRows.length} из {parseResult.rows.length}
                       </span>
                     </div>
-                    <div className="overflow-x-auto max-h-[340px]">
+                    <TableScrollArea className="overflow-x-auto max-h-[340px]" title="Таблица прокручивается по горизонтали">
                       <table className="w-full text-left text-[11px]">
                         <thead className="bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-[10px] font-bold uppercase text-slate-500 sticky top-0 z-10">
                           <tr>
@@ -415,7 +416,7 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({ isOpen, onCl
                           ))}
                         </tbody>
                       </table>
-                    </div>
+                    </TableScrollArea>
                   </div>
                 </div>
               )}

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { useApp } from '../../context/AppContext';
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
+import { useApp, OrgDetailSubTab } from '../../context/AppContext';
 import {
   Organization,
   HazardObject,
@@ -19,7 +20,10 @@ import {
   OrgExportScope,
   OrgExportColumnsMode,
 } from '../../lib/export-organizations';
+import { computeOrgDeleteImpact } from '../../lib/org-hub';
 import { getVisibleConfigItems } from '../../lib/ui-config';
+import { DashboardView } from '../dashboard/DashboardView';
+import { ExpertiseEmailModal } from '../expertises/ExpertiseEmailModal';
 import { OrganizationDialog } from './OrganizationDialog';
 import { OrganizationDetailModal } from './OrganizationDetailModal';
 import { OrgExportModal } from './OrgExportModal';
@@ -60,6 +64,8 @@ import {
   Users,
   History,
   Landmark,
+  CheckSquare,
+  FileSignature,
 } from 'lucide-react';
 
 type QuickView = 'all' | 'attention' | 'archived';
@@ -349,7 +355,7 @@ export const OrgBulkActionBar: React.FC<OrgBulkActionBarProps> = ({
               className="h-8 px-2.5 rounded-md bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 text-[12.5px] font-medium text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Экспортировать выбранные в Excel (.xlsx)"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#159B72]" />
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354]" />
               <span>Excel</span>
             </button>
             <button
@@ -370,7 +376,7 @@ export const OrgBulkActionBar: React.FC<OrgBulkActionBarProps> = ({
             onClick={() => onArchiveSelected?.(true)}
             className="h-8 px-3 rounded-md bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 text-[12.5px] font-medium text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Archive className="w-3.5 h-3.5 text-[#D98B25]" />
+            <Archive className="w-3.5 h-3.5 text-[#965510]" />
             <span>В архив</span>
           </button>
         )}
@@ -390,7 +396,7 @@ export const OrgBulkActionBar: React.FC<OrgBulkActionBarProps> = ({
           <button
             type="button"
             onClick={onDeleteSelected}
-            className="h-8 px-3 rounded-md bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 text-[12.5px] font-medium text-[#D9364F] dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-8 px-3 rounded-md bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 text-[12.5px] font-medium text-[#BA2138] dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Удалить</span>
@@ -430,7 +436,7 @@ export const OrgBulkActionBar: React.FC<OrgBulkActionBarProps> = ({
                       }}
                       className="w-full px-3 py-2 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                     >
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#159B72]" />
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354]" />
                       <span>Экспорт в Excel (.xlsx) — {selectedCount}</span>
                     </button>
                     <button
@@ -473,7 +479,7 @@ export const OrgBulkActionBar: React.FC<OrgBulkActionBarProps> = ({
                     }}
                     className="w-full px-3 py-2 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                   >
-                    <Archive className="w-3.5 h-3.5 text-[#D98B25]" />
+                    <Archive className="w-3.5 h-3.5 text-[#965510]" />
                     <span>Архивировать выбранные</span>
                   </button>
                 )}
@@ -503,7 +509,7 @@ export const OrgBulkActionBar: React.FC<OrgBulkActionBarProps> = ({
                         setIsMenuOpen(false);
                         onDeleteSelected();
                       }}
-                      className="w-full px-3 py-2 text-xs text-[#D9364F] dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2 cursor-pointer"
+                      className="w-full px-3 py-2 text-xs text-[#BA2138] dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Удалить выбранные ({selectedCount})</span>
@@ -536,11 +542,12 @@ export interface OrganizationsTableProps {
   onToggleSelectOne: (id: string, e?: React.SyntheticEvent) => void;
   onToggleExpandRow: (id: string, e: React.MouseEvent) => void;
   onSortColumn: (key: OrgFiltersState['sortBy']) => void;
-  onOpenOrgDetail: (orgId: string, subTab?: 'overview' | 'opos' | 'expertises' | 'documents' | 'tasks') => void;
+  onOpenOrgDetail: (orgId: string, subTab?: OrgDetailSubTab) => void;
   onToggleMenu: (orgId: string | null) => void;
   onStartEdit: (org: Organization, e?: React.MouseEvent) => void;
   onStartDelete: (org: Organization, e?: React.MouseEvent) => void;
   onToggleArchive: (orgId: string, archive: boolean) => void;
+  onComposeEmail: (orgId: string) => void;
   onBulkExport?: (format?: OrgExportFormat) => void;
   onOpenExportModal?: () => void;
   onBulkArchive?: (archive: boolean) => void;
@@ -571,6 +578,7 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
   onStartEdit,
   onStartDelete,
   onToggleArchive,
+  onComposeEmail,
   onBulkExport,
   onOpenExportModal,
   onBulkArchive,
@@ -589,7 +597,7 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
       if (col.id === 'org') {
         result.push({ id: 'org', label: 'Организация' });
         if (columnPrefs.inn) {
-          result.push({ id: 'inn', label: 'ИНН' });
+          result.push({ id: 'inn', label: 'ИНН / КПП' });
         }
       } else {
         result.push(col);
@@ -597,6 +605,16 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
     }
     return result;
   }, [visibleColumns, columnPrefs]);
+
+  const COLUMN_PRIORITY_CLASS: Record<string, string> = {
+    inn: 'hidden sm:table-cell',
+    opo: 'hidden lg:table-cell',
+    expertises: 'hidden xl:table-cell',
+    contacts: 'hidden 2xl:table-cell',
+  };
+
+  const ACTIONS_STICKY_CLASS =
+    'sticky right-0 z-20 bg-inherit border-l border-[#DFE6ED]/70 dark:border-slate-700/70 shadow-[-8px_0_12px_-10px_rgba(21,50,75,0.35)]';
 
   const colSpanCount = effectiveColumns.length + 2;
   const hasContactsColumn = effectiveColumns.some((c) => c.id === 'contacts');
@@ -625,11 +643,14 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
         />
       )}
 
-      <div className="overflow-x-auto">
+      <TableScrollArea
+        className="overflow-auto max-h-[calc(100vh-295px)] min-h-[300px]"
+        title="Таблица прокручивается по горизонтали и вертикали"
+      >
         <table className="w-full text-left border-collapse">
-          <thead className="bg-[#F5F7FA] dark:bg-slate-800/80 border-b border-[#DFE6ED] dark:border-slate-800 text-[12px] font-medium text-[#345064] dark:text-slate-400">
+          <thead className="sticky top-0 z-10 bg-[#F5F7FA] dark:bg-slate-800/95 backdrop-blur-xs shadow-[inset_0_-1px_0_#DFE6ED] dark:shadow-[inset_0_-1px_0_#1e293b] text-[11.5px] font-semibold uppercase tracking-wider text-[#345064] dark:text-slate-400">
             <tr>
-              <th className="w-10 py-3 pl-4 pr-1">
+              <th className="w-9 py-2.5 pl-3.5 pr-1">
                 <input
                   type="checkbox"
                   ref={(el) => {
@@ -641,8 +662,8 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                   className="w-4 h-4 rounded border-[#DFE6ED] text-[#0358A1] focus:ring-[#0358A1] cursor-pointer"
                 />
               </th>
-              <th className="w-8 py-3 px-1" aria-label="Развернуть строку" />
-            {effectiveColumns.map((col) => {
+              <th className="w-7 py-2.5 px-1 border-r border-[#DFE6ED]/60 dark:border-slate-700/60" aria-label="Развернуть строку" />
+            {effectiveColumns.map((col, idx) => {
               const sortableKey: OrgFiltersState['sortBy'] | null =
                 col.id === 'org'
                   ? 'name'
@@ -652,11 +673,19 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                   ? 'status'
                   : null;
               const isSorted = sortableKey !== null && sortBy === sortableKey;
+              const isLast = idx === effectiveColumns.length - 1;
               return (
                 <th
                   key={col.id}
-                  className={`py-3 px-4 whitespace-nowrap ${
-                    col.id === 'actions' ? 'text-right' : ''
+                  title={col.id === 'expertises' ? 'Свои экспертизы CRM без импортированных записей ЗЭПБ' : undefined}
+                  className={`py-2.5 px-3.5 whitespace-nowrap ${
+                    COLUMN_PRIORITY_CLASS[col.id] || ''
+                  } ${
+                    !isLast ? 'border-r border-[#DFE6ED]/50 dark:border-slate-700/50' : ''
+                  } ${
+                    col.id === 'actions'
+                      ? `text-right sticky right-0 z-30 bg-[#F5F7FA] dark:bg-slate-800/95 border-l border-[#DFE6ED]/70 dark:border-slate-700/70 shadow-[-8px_0_12px_-10px_rgba(21,50,75,0.35)]`
+                      : ''
                   }`}
                 >
                   {sortableKey ? (
@@ -697,90 +726,138 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
             const isExpanded = expandedIds.includes(org.id);
             const isSelected = selectedIds.includes(org.id);
 
-            const renderCell = (colId: string) => {
+            const renderCell = (colId: string, isLast: boolean) => {
+              const zoneBorder = !isLast
+                ? 'border-r border-[#DFE6ED]/40 dark:border-slate-800/60'
+                : '';
+
               switch (colId) {
-                case 'org':
+                case 'org': {
+                  const secondaryOrgLine =
+                    (org.shortName && org.shortName !== org.name ? org.shortName : '') ||
+                    org.legalAddress ||
+                    org.address ||
+                    org.contactPerson ||
+                    '';
                   return (
-                    <td key={colId} className="py-3 px-4 align-middle min-w-[230px]">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenOrgDetail(org.id, 'overview');
-                          }}
-                          className="text-[14px] font-semibold text-[#0358A1] dark:text-sky-400 hover:underline text-left cursor-pointer"
+                    <td key={colId} className={`py-2 px-3.5 align-middle min-w-[240px] max-w-[360px] ${COLUMN_PRIORITY_CLASS[colId] || ''} ${zoneBorder}`}>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          title={org.name}
+                          className="text-[13.5px] font-semibold text-[#15324B] dark:text-slate-100 group-hover/row:text-[#0358A1] dark:group-hover/row:text-sky-400 transition-colors truncate max-w-[260px]"
                         >
                           {org.name}
-                        </button>
-                        <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-[#E8EFF3] dark:bg-slate-800 text-[#345064] dark:text-slate-300">
+                        </span>
+                        <span className="text-[10.5px] font-medium px-1.5 py-0.2 rounded bg-[#E8EFF3] dark:bg-slate-800 text-[#345064] dark:text-slate-300 shrink-0">
                           {ORG_TYPE_SHORT_LABELS[getOrgType(org)]}
                         </span>
                         {org.archived && (
-                          <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-[#D98B25] dark:text-amber-300">
+                          <span className="text-[10.5px] font-medium px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-[#965510] dark:text-amber-300 shrink-0">
                             Архив
                           </span>
                         )}
                       </div>
-                      {(org.contactPerson || (!hasContactsColumn && org.phone)) && (
-                        <div className="text-[12.5px] text-[#345064] dark:text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                          {org.contactPerson && (
-                            <span className="truncate max-w-[280px]">{org.contactPerson}</span>
-                          )}
-                          {!hasContactsColumn && org.phone && (
-                            <>
-                              {org.contactPerson && <span aria-hidden="true">·</span>}
-                              <span className="tabular-nums">{org.phone}</span>
-                            </>
-                          )}
-                        </div>
-                      )}
+                      <div className="text-[12px] text-[#345064] dark:text-slate-400 mt-0.5 flex items-center gap-1.5 truncate">
+                        {secondaryOrgLine ? (
+                          <span title={secondaryOrgLine} className="truncate">
+                            {secondaryOrgLine}
+                          </span>
+                        ) : (
+                          <span className="text-[#345064]/55">Открыть карточку организации</span>
+                        )}
+                        {!hasContactsColumn && org.phone && (
+                          <span className="shrink-0 tabular-nums text-[#15324B]/80 dark:text-slate-300">
+                            · {org.phone}
+                          </span>
+                        )}
+                      </div>
                     </td>
                   );
+                }
 
                 case 'inn':
                   return (
-                    <td key={colId} className="py-3 px-4 align-middle whitespace-nowrap">
+                    <td key={colId} className={`py-2 px-3.5 align-middle whitespace-nowrap ${COLUMN_PRIORITY_CLASS[colId] || ''} ${zoneBorder}`}>
                       <div className="text-[13px] font-medium tabular-nums text-[#15324B] dark:text-slate-200">
                         {org.inn || '—'}
                       </div>
-                      {org.kpp && (
-                        <div className="text-[11.5px] tabular-nums text-[#345064] dark:text-slate-400 mt-0.5">
-                          КПП {org.kpp}
-                        </div>
-                      )}
-                    </td>
-                  );
-
-                case 'contacts':
-                  return (
-                    <td key={colId} className="py-3 px-4 align-middle whitespace-nowrap">
-                      <div className="space-y-0.5">
-                        {org.phone && (
-                          <div className="flex items-center gap-1.5 text-[13px] text-[#15324B] dark:text-slate-200 tabular-nums">
-                            <Phone className="w-3.5 h-3.5 text-[#345064]/70 shrink-0" />
-                            <span>{org.phone}</span>
-                          </div>
-                        )}
-                        {org.email && (
-                          <div className="flex items-center gap-1.5 text-[13px] text-[#345064] dark:text-slate-400">
-                            <Mail className="w-3.5 h-3.5 text-[#345064]/70 shrink-0" />
-                            <a
-                              href={`mailto:${org.email}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="hover:text-[#0358A1] dark:hover:text-sky-400 truncate max-w-[190px]"
-                            >
-                              {org.email}
-                            </a>
-                          </div>
-                        )}
+                      <div className="text-[11.5px] tabular-nums text-[#345064] dark:text-slate-400 mt-0.5">
+                        {org.kpp
+                          ? `КПП ${org.kpp}`
+                          : org.ogrnip
+                          ? `ОГРНИП ${org.ogrnip}`
+                          : org.ogrn
+                          ? `ОГРН ${org.ogrn}`
+                          : '—'}
                       </div>
                     </td>
                   );
 
+                case 'contacts': {
+                  const primaryContact = orgContactsList.find((c) => c.isPrimary) || orgContactsList[0];
+                  const displayPhone = org.phone || primaryContact?.phone || '';
+                  const displayEmail = org.email || primaryContact?.email || '';
+                  const extraContactsCount = orgContactsList.length;
+
+                  return (
+                    <td key={colId} className={`py-2 px-3.5 align-middle whitespace-nowrap ${COLUMN_PRIORITY_CLASS[colId] || ''} ${zoneBorder}`}>
+                      {displayPhone || displayEmail ? (
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1.5 text-[12.5px] text-[#15324B] dark:text-slate-200 tabular-nums">
+                            {displayPhone ? (
+                              <a
+                                href={`tel:${displayPhone}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1.5 hover:text-[#0358A1] dark:hover:text-sky-400"
+                              >
+                                <Phone className="w-3 h-3 text-[#345064]/70 shrink-0" />
+                                <span>{displayPhone}</span>
+                              </a>
+                            ) : (
+                              <span className="text-[12px] text-[#345064]/70">Телефон не указан</span>
+                            )}
+                            {extraContactsCount > 0 && (
+                              <span
+                                title={`Контактных лиц в карточке: ${extraContactsCount}`}
+                                className="text-[10.5px] px-1 py-0.2 rounded bg-[#E8EFF3] dark:bg-slate-800 text-[#0358A1] dark:text-sky-300 font-semibold"
+                              >
+                                +{extraContactsCount}
+                              </span>
+                            )}
+                          </div>
+                          {displayEmail && (
+                            <div className="flex items-center gap-1.5 text-[12px] text-[#345064] dark:text-slate-400">
+                              <Mail className="w-3 h-3 text-[#345064]/70 shrink-0" />
+                              <a
+                                href={`mailto:${displayEmail}`}
+                                onClick={(e) => e.stopPropagation()}
+                                title={displayEmail}
+                                className="hover:text-[#0358A1] dark:hover:text-sky-400 truncate max-w-[185px]"
+                              >
+                                {displayEmail}
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenOrgDetail(org.id, 'contacts');
+                          }}
+                          className="text-[12px] text-[#345064]/70 hover:text-[#0358A1] dark:text-slate-500 cursor-pointer"
+                        >
+                          Добавить контакты
+                        </button>
+                      )}
+                    </td>
+                  );
+                }
+
                 case 'opo':
                   return (
-                    <td key={colId} className="py-3 px-4 align-middle whitespace-nowrap">
+                    <td key={colId} className={`py-2 px-3.5 align-middle whitespace-nowrap ${COLUMN_PRIORITY_CLASS[colId] || ''} ${zoneBorder}`}>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -789,23 +866,23 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                         }}
                         className="text-left group/opo cursor-pointer"
                       >
-                        <div className="text-[13.5px] font-semibold tabular-nums text-[#15324B] dark:text-slate-100 group-hover/opo:text-[#0358A1]">
+                        <div className="text-[13px] font-semibold tabular-nums text-[#15324B] dark:text-slate-100 group-hover/opo:text-[#0358A1]">
                           {orgOpos.length}{' '}
                           {pluralizeRu(orgOpos.length, 'объект', 'объекта', 'объектов')}
                         </div>
                         {hazardClasses.length > 0 ? (
-                          <div className="flex items-center gap-1 mt-1 flex-wrap">
+                          <div className="flex items-center gap-1 mt-0.5 flex-wrap">
                             {hazardClasses.map((cls) => (
                               <span
                                 key={cls}
-                                className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-[#E8EFF3] dark:bg-slate-800 text-[#15324B] dark:text-slate-300"
+                                className="text-[10.5px] font-medium px-1.5 py-0.2 rounded bg-[#E8EFF3] dark:bg-slate-800 text-[#15324B] dark:text-slate-300"
                               >
-                                {cls} класс
+                                {cls} кл.
                               </span>
                             ))}
                           </div>
                         ) : (
-                          <div className="text-[12px] text-[#345064]/70 dark:text-slate-500 mt-0.5">
+                          <div className="text-[11.5px] text-[#345064]/70 dark:text-slate-500 mt-0.5">
                             Нет ОПО
                           </div>
                         )}
@@ -813,57 +890,68 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                     </td>
                   );
 
-                case 'expertises':
+                case 'expertises': {
+                  const registeredCount = orgExps.filter((e) => e.status === 'registered').length;
                   return (
-                    <td key={colId} className="py-3 px-4 align-middle whitespace-nowrap">
+                    <td key={colId} className={`py-2 px-3.5 align-middle whitespace-nowrap ${COLUMN_PRIORITY_CLASS[colId] || ''} ${zoneBorder}`}>
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onOpenOrgDetail(org.id, 'expertises');
                         }}
-                        className="text-[13.5px] font-semibold tabular-nums text-[#0358A1] dark:text-sky-400 hover:underline cursor-pointer"
+                        className="text-left cursor-pointer group/exp"
                       >
-                        {orgExps.length}{' '}
-                        {pluralizeRu(orgExps.length, 'экспертиза', 'экспертизы', 'экспертиз')}
+                        <div className="text-[13px] font-semibold tabular-nums text-[#0358A1] dark:text-sky-400 group-hover/exp:underline">
+                          {orgExps.length}{' '}
+                          {pluralizeRu(orgExps.length, 'экспертиза', 'экспертизы', 'экспертиз')}
+                        </div>
+                        <div className="text-[11.5px] text-[#345064] dark:text-slate-400 mt-0.5 tabular-nums">
+                          {orgExps.length === 0
+                            ? 'Нет записей'
+                            : registeredCount > 0
+                            ? `В реестре РТН: ${registeredCount}`
+                            : 'В работе / оформлении'}
+                        </div>
                       </button>
                     </td>
                   );
+                }
 
                 case 'docStatus':
                   return (
-                    <td key={colId} className="py-3 px-4 align-middle whitespace-nowrap">
+                    <td key={colId} className={`py-2 px-3.5 align-middle whitespace-nowrap ${COLUMN_PRIORITY_CLASS[colId] || ''} ${zoneBorder}`}>
                       {docEval.status === 'expired' ? (
                         <div>
-                          <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#D9364F] dark:text-rose-400">
+                          <div className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#BA2138] dark:text-rose-400">
                             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                             <span className="tabular-nums">
                               Просрочено ({docEval.expiredCount})
                             </span>
                           </div>
-                          <div className="text-[12px] text-[#345064] dark:text-slate-400 mt-0.5">
-                            Требуется внимание
+                          <div className="text-[11.5px] text-[#345064] dark:text-slate-400 mt-0.5">
+                            Требуется обновление
                           </div>
                         </div>
                       ) : docEval.status === 'expiring' ? (
                         <div>
-                          <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#D98B25] dark:text-amber-400">
+                          <div className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#965510] dark:text-amber-400">
                             <Clock className="w-3.5 h-3.5 shrink-0" />
                             <span className="tabular-nums">
                               Истекает ({docEval.expiringCount})
                             </span>
                           </div>
-                          <div className="text-[12px] text-[#345064] dark:text-slate-400 mt-0.5">
-                            Приближается срок окончания
+                          <div className="text-[11.5px] text-[#345064] dark:text-slate-400 mt-0.5">
+                            Приближается срок
                           </div>
                         </div>
                       ) : (
                         <div>
-                          <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#159B72] dark:text-emerald-400">
+                          <div className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0E7354] dark:text-emerald-400">
                             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                             <span>В норме</span>
                           </div>
-                          <div className="text-[12px] text-[#345064] dark:text-slate-400 mt-0.5">
+                          <div className="text-[11.5px] text-[#345064] dark:text-slate-400 mt-0.5">
                             Документы актуальны
                           </div>
                         </div>
@@ -873,7 +961,10 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
 
                 case 'actions':
                   return (
-                    <td key={colId} className="py-3 px-4 align-middle text-right whitespace-nowrap">
+                    <td
+                      key={colId}
+                      className={`py-2 px-3.5 align-middle text-right whitespace-nowrap ${ACTIONS_STICKY_CLASS}`}
+                    >
                       <div
                         className="inline-flex items-center justify-end gap-1.5 relative"
                         onClick={(e) => e.stopPropagation()}
@@ -881,7 +972,7 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                         <button
                           type="button"
                           onClick={() => onOpenOrgDetail(org.id, 'overview')}
-                          className="h-8 px-2.5 rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 text-[12.5px] font-medium text-[#15324B] dark:text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          className="h-7 px-2.5 rounded border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 text-[12px] font-medium text-[#15324B] dark:text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
                         >
                           <span>Открыть</span>
                         </button>
@@ -890,7 +981,8 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                           type="button"
                           onClick={() => onToggleMenu(openMenuOrgId === org.id ? null : org.id)}
                           aria-label="Дополнительные действия"
-                          className="h-8 w-8 rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 text-[#345064] dark:text-slate-300 inline-flex items-center justify-center transition-colors cursor-pointer"
+                          aria-expanded={openMenuOrgId === org.id}
+                          className="h-7 w-7 rounded border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 text-[#345064] dark:text-slate-300 inline-flex items-center justify-center transition-colors cursor-pointer"
                         >
                           <MoreHorizontal className="w-4 h-4" />
                         </button>
@@ -901,10 +993,30 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                               className="fixed inset-0 z-20"
                               onClick={() => onToggleMenu(null)}
                             />
-                            <div className="absolute right-0 top-9 w-48 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg shadow-lg py-1 z-30 text-left">
+                            <div
+                              role="menu"
+                              className="absolute right-0 top-8 w-56 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg shadow-xl py-1.5 z-30 text-left"
+                            >
+                              {/* Основные */}
+                              <div className="px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#345064]/70 dark:text-slate-400">
+                                Основные
+                              </div>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  onToggleMenu(null);
+                                  onOpenOrgDetail(org.id, 'overview');
+                                }}
+                                className="w-full px-3 py-1.5 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5 text-[#0358A1]" />
+                                <span>Открыть карточку</span>
+                              </button>
                               {!isReadOnly && !org.archived && (
                                 <button
                                   type="button"
+                                  role="menuitem"
                                   onClick={(e) => onStartEdit(org, e)}
                                   className="w-full px-3 py-1.5 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                                 >
@@ -912,43 +1024,95 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                                   <span>Редактировать</span>
                                 </button>
                               )}
-                              {org.email && (
-                                <a
-                                  href={`mailto:${org.email}?subject=Уведомление ПБ-Эксперт`}
-                                  onClick={() => onToggleMenu(null)}
-                                  className="w-full px-3 py-1.5 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2"
-                                >
-                                  <Mail className="w-3.5 h-3.5 text-[#345064]" />
-                                  <span>Написать письмо</span>
-                                </a>
-                              )}
+
+                              {/* Связанные данные */}
+                              <div className="my-1 border-t border-[#DFE6ED] dark:border-slate-800" />
+                              <div className="px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#345064]/70 dark:text-slate-400">
+                                Связанные данные
+                              </div>
                               <button
                                 type="button"
+                                role="menuitem"
                                 onClick={() => {
                                   onToggleMenu(null);
                                   onOpenOrgDetail(org.id, 'opos');
                                 }}
-                                className="w-full px-3 py-1.5 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                                className="w-full px-3 py-1.5 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
                               >
-                                <ShieldAlert className="w-3.5 h-3.5 text-[#345064]" />
-                                <span>Объекты ОПО</span>
+                                <span className="inline-flex items-center gap-2">
+                                  <ShieldAlert className="w-3.5 h-3.5 text-[#345064]" />
+                                  <span>Объекты ОПО</span>
+                                </span>
+                                <span className="text-[11px] text-[#345064]/75 tabular-nums">{orgOpos.length}</span>
                               </button>
                               <button
                                 type="button"
+                                role="menuitem"
                                 onClick={() => {
                                   onToggleMenu(null);
                                   onOpenOrgDetail(org.id, 'expertises');
                                 }}
+                                className="w-full px-3 py-1.5 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="inline-flex items-center gap-2">
+                                  <FileCheck2 className="w-3.5 h-3.5 text-[#345064]" />
+                                  <span>Экспертизы ПБ</span>
+                                </span>
+                                <span className="text-[11px] text-[#345064]/75 tabular-nums">{orgExps.length}</span>
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  onToggleMenu(null);
+                                  onOpenOrgDetail(org.id, 'tasks');
+                                }}
                                 className="w-full px-3 py-1.5 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                               >
-                                <FileCheck2 className="w-3.5 h-3.5 text-[#345064]" />
-                                <span>Экспертизы ПБ</span>
+                                <CheckSquare className="w-3.5 h-3.5 text-[#345064]" />
+                                <span>Задачи и документы</span>
                               </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  onToggleMenu(null);
+                                  onOpenOrgDetail(org.id, 'contracts');
+                                }}
+                                className="w-full px-3 py-1.5 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                              >
+                                <FileSignature className="w-3.5 h-3.5 text-[#345064]" />
+                                <span>Договоры и календарь</span>
+                              </button>
+
+                              {/* Коммуникации */}
+                              <div className="my-1 border-t border-[#DFE6ED] dark:border-slate-800" />
+                              <div className="px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#345064]/70 dark:text-slate-400">
+                                Коммуникации
+                              </div>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  onToggleMenu(null);
+                                  onComposeEmail(org.id);
+                                }}
+                                className="w-full px-3 py-1.5 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                              >
+                                <Mail className="w-3.5 h-3.5 text-[#0358A1]" />
+                                <span>Написать письмо</span>
+                              </button>
+
                               {!isReadOnly && (
                                 <>
+                                  {/* Управление */}
                                   <div className="my-1 border-t border-[#DFE6ED] dark:border-slate-800" />
+                                  <div className="px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#345064]/70 dark:text-slate-400">
+                                    Управление
+                                  </div>
                                   <button
                                     type="button"
+                                    role="menuitem"
                                     onClick={() => {
                                       onToggleMenu(null);
                                       onToggleArchive(org.id, !org.archived);
@@ -958,22 +1122,29 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                                     {org.archived ? (
                                       <>
                                         <ArchiveRestore className="w-3.5 h-3.5 text-[#0358A1]" />
-                                        <span>Восстановить</span>
+                                        <span>Восстановить из архива</span>
                                       </>
                                     ) : (
                                       <>
-                                        <Archive className="w-3.5 h-3.5 text-[#D98B25]" />
+                                        <Archive className="w-3.5 h-3.5 text-[#965510]" />
                                         <span>Архивировать</span>
                                       </>
                                     )}
                                   </button>
+
+                                  {/* Опасные действия */}
+                                  <div className="my-1 border-t border-[#DFE6ED] dark:border-slate-800" />
+                                  <div className="px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#BA2138]/80">
+                                    Опасные действия
+                                  </div>
                                   <button
                                     type="button"
+                                    role="menuitem"
                                     onClick={(e) => onStartDelete(org, e)}
-                                    className="w-full px-3 py-1.5 text-xs text-[#D9364F] hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2 cursor-pointer"
+                                    className="w-full px-3 py-1.5 text-xs text-[#BA2138] hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2 cursor-pointer"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
-                                    <span>Удалить</span>
+                                    <span>Удалить организацию</span>
                                   </button>
                                 </>
                               )}
@@ -1055,17 +1226,17 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
             return (
               <React.Fragment key={org.id}>
                 <tr
-                  onClick={(e) => onToggleExpandRow(org.id, e)}
-                  className={`transition-colors cursor-pointer ${
+                  onClick={() => onOpenOrgDetail(org.id, 'overview')}
+                  className={`group/row h-[68px] bg-white dark:bg-slate-900 transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-[#E8EFF3]/70 dark:bg-blue-950/30'
+                      ? 'bg-[#E8EFF3]/75 dark:bg-blue-950/30'
                       : isExpanded
-                      ? 'bg-[#E8EFF3]/45 dark:bg-slate-800/45'
-                      : 'hover:bg-[#E8EFF3]/45 dark:hover:bg-slate-800/50'
+                      ? 'bg-[#E8EFF3]/50 dark:bg-slate-800/45'
+                      : 'hover:bg-[#E8EFF3]/55 dark:hover:bg-slate-800/60'
                   }`}
                 >
                   <td
-                    className="py-3 pl-4 pr-1 align-middle"
+                    className="py-2 pl-3.5 pr-1 align-middle"
                     onClick={(e) => onToggleSelectOne(org.id, e)}
                   >
                     <input
@@ -1077,13 +1248,14 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                       className="w-4 h-4 rounded border-[#DFE6ED] text-[#0358A1] focus:ring-[#0358A1] cursor-pointer"
                     />
                   </td>
-                  <td className="py-3 px-1 align-middle">
+                  <td className="py-2 px-1 align-middle border-r border-[#DFE6ED]/50 dark:border-slate-800/60">
                     <button
                       type="button"
                       onClick={(e) => onToggleExpandRow(org.id, e)}
                       aria-expanded={isExpanded}
                       aria-label={isExpanded ? 'Свернуть детали' : 'Развернуть детали'}
-                      className="w-6 h-6 rounded hover:bg-[#DFE6ED]/60 dark:hover:bg-slate-700 inline-flex items-center justify-center text-[#345064] dark:text-slate-400 cursor-pointer"
+                      title={isExpanded ? 'Свернуть детали' : 'Показать детали в строке'}
+                      className="w-6 h-6 rounded hover:bg-[#DFE6ED]/70 dark:hover:bg-slate-700 inline-flex items-center justify-center text-[#345064] dark:text-slate-400 cursor-pointer"
                     >
                       {isExpanded ? (
                         <ChevronDown className="w-4 h-4" />
@@ -1092,7 +1264,9 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                       )}
                     </button>
                   </td>
-                  {visibleColumns.map((col) => renderCell(col.id))}
+                  {effectiveColumns.map((col, idx) =>
+                    renderCell(col.id, idx === effectiveColumns.length - 1)
+                  )}
                 </tr>
 
                 {isExpanded && (
@@ -1222,7 +1396,7 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onOpenOrgDetail(org.id, 'overview');
+                                onOpenOrgDetail(org.id, 'contacts');
                               }}
                               className="text-[12px] font-medium text-[#0358A1] dark:text-sky-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
                             >
@@ -1249,7 +1423,10 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                                   className="p-2 rounded-md bg-[#F5F7FA] dark:bg-slate-800/60 border border-[#DFE6ED]/80 dark:border-slate-700/80 space-y-1"
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="font-medium text-[12.5px] text-[#15324B] dark:text-slate-100 truncate">
+                                    <span
+                                      title={contact.fullName}
+                                      className="font-medium text-[12.5px] text-[#15324B] dark:text-slate-100 truncate"
+                                    >
                                       {contact.fullName}
                                     </span>
                                     {contact.isPrimary && (
@@ -1258,7 +1435,10 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                                       </span>
                                     )}
                                   </div>
-                                  <div className="text-[11.5px] text-[#345064] dark:text-slate-400 truncate">
+                                  <div
+                                    title={contact.roleLabel}
+                                    className="text-[11.5px] text-[#345064] dark:text-slate-400 truncate"
+                                  >
                                     {contact.roleLabel}
                                   </div>
                                   {(contact.phone || contact.email) && (
@@ -1277,6 +1457,7 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                                         <a
                                           href={`mailto:${contact.email}`}
                                           onClick={(e) => e.stopPropagation()}
+                                          title={contact.email}
                                           className="inline-flex items-center gap-1 hover:text-[#0358A1] dark:hover:text-sky-400 truncate max-w-[180px]"
                                         >
                                           <Mail className="w-3 h-3 shrink-0" />
@@ -1326,7 +1507,9 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                                     key={opo.id}
                                     className="text-[12.5px] text-[#15324B] dark:text-slate-200 flex items-center justify-between gap-2"
                                   >
-                                    <span className="truncate">{opo.name}</span>
+                                    <span title={opo.name} className="truncate">
+                                      {opo.name}
+                                    </span>
                                     <span className="shrink-0 text-[11px] font-medium px-1.5 py-0.5 rounded bg-[#E8EFF3] dark:bg-slate-800 text-[#15324B] dark:text-slate-300 tabular-nums">
                                       {opo.hazardClass} кл · {opo.regNumber}
                                     </span>
@@ -1355,7 +1538,7 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                             </div>
                             {docEval.expiredItems.length === 0 &&
                             docEval.expiringItems.length === 0 ? (
-                              <div className="text-[12.5px] text-[#159B72] dark:text-emerald-400 inline-flex items-center gap-1.5">
+                              <div className="text-[12.5px] text-[#0E7354] dark:text-emerald-400 inline-flex items-center gap-1.5">
                                 <Check className="w-3.5 h-3.5" />
                                 <span>Все документы и экспертизы действуют</span>
                               </div>
@@ -1364,9 +1547,11 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                                 {docEval.expiredItems.slice(0, 2).map((item, idx) => (
                                   <li
                                     key={`exp-${idx}`}
-                                    className="text-[12px] text-[#D9364F] dark:text-rose-400 flex items-center justify-between gap-2"
+                                    className="text-[12px] text-[#BA2138] dark:text-rose-400 flex items-center justify-between gap-2"
                                   >
-                                    <span className="truncate">{item.label}</span>
+                                    <span title={item.label} className="truncate">
+                                      {item.label}
+                                    </span>
                                     <span className="shrink-0 tabular-nums">
                                       истёк {new Date(item.endDate).toLocaleDateString('ru-RU')}
                                     </span>
@@ -1375,9 +1560,11 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
                                 {docEval.expiringItems.slice(0, 2).map((item, idx) => (
                                   <li
                                     key={`soon-${idx}`}
-                                    className="text-[12px] text-[#D98B25] dark:text-amber-400 flex items-center justify-between gap-2"
+                                    className="text-[12px] text-[#965510] dark:text-amber-400 flex items-center justify-between gap-2"
                                   >
-                                    <span className="truncate">{item.label}</span>
+                                    <span title={item.label} className="truncate">
+                                      {item.label}
+                                    </span>
                                     <span className="shrink-0 tabular-nums">
                                       до {new Date(item.endDate).toLocaleDateString('ru-RU')}
                                     </span>
@@ -1396,7 +1583,7 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
           })}
         </tbody>
       </table>
-      </div>
+      </TableScrollArea>
     </div>
   );
 };
@@ -1407,6 +1594,7 @@ export const OrganizationsView: React.FC = () => {
     hazardObjects,
     documents,
     expertises,
+    tasks,
     orgContacts,
     auditLogs,
     selectedOrgId,
@@ -1444,8 +1632,10 @@ export const OrganizationsView: React.FC = () => {
     }
   };
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [isSavedViewsOpen, setIsSavedViewsOpen] = useState(false);
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
   const [isColumnsPopoverOpen, setIsColumnsPopoverOpen] = useState(false);
+  const [emailModalOrgId, setEmailModalOrgId] = useState<string | null>(null);
   const [columnPrefs, setColumnPrefs] = useState<OrgTableColumnPrefs>(() => {
     try {
       const raw = localStorage.getItem(ORG_COLUMN_PREFS_STORAGE_KEY);
@@ -1900,6 +2090,10 @@ export const OrganizationsView: React.FC = () => {
   const handleStartEdit = (org: Organization, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setOpenMenuOrgId(null);
+    // Диалог редактирования и карточка обе z-50, и карточка позже в DOM — она
+    // перекрывает форму. Закрываем карточку, а диалогу поднимаем z-уровень,
+    // чтобы форма была видна в любом потоке
+    setSelectedOrgId(null);
     setOrgToEdit(org);
     setIsEditDialogOpen(true);
   };
@@ -1911,27 +2105,57 @@ export const OrganizationsView: React.FC = () => {
   };
 
   const allSavedViews = [...BUILTIN_SAVED_VIEWS, ...customViews];
+  const activeSavedView = allSavedViews.find((v) => v.id === activeViewId) || null;
+  const deleteImpact = useMemo(
+    () =>
+      orgToDelete
+        ? computeOrgDeleteImpact({
+            orgId: orgToDelete.id,
+            hazardObjects,
+            expertises,
+            documents,
+            tasks,
+            orgContacts,
+          })
+        : null,
+    [orgToDelete, hazardObjects, expertises, documents, tasks, orgContacts]
+  );
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
-      {/* Page Title */}
+    <div className="space-y-4 max-w-[1680px] mx-auto">
+      {/* 1. Page Title & Description ABOVE KPI */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="max-w-2xl">
           <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
             Организации
           </h1>
           <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
-            Реестр компаний, опасных производственных объектов и экспертиз.
+            Реестр заказчиков, опасных производственных объектов, экспертиз ПБ и контрольных сроков.
           </p>
         </div>
+
+        {!isReadOnly && (
+          <PearlButton
+            variant="primary"
+            size="sm"
+            onClick={() => setIsNewOrgOpen(true)}
+            icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
+            className="h-9 px-3.5 text-[13px]"
+          >
+            Добавить организацию
+          </PearlButton>
+        )}
       </div>
 
-      {/* Unified Search, Quick Views & Filter Toolbar */}
-      <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg p-3.5 space-y-3">
-        {/* Row 1: Search & Primary Actions */}
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#345064]/70 pointer-events-none" />
+      {/* 2. KPI Strip */}
+      <DashboardView />
+
+      {/* 3. Compact Registry Control Panel */}
+      <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg p-2.5 space-y-2.5">
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2">
+          {/* Search */}
+          <div className="relative flex-1 min-w-[210px]">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#345064]/70 pointer-events-none" />
             <input
               type="text"
               value={localSearch}
@@ -1940,8 +2164,8 @@ export const OrganizationsView: React.FC = () => {
                 setCurrentPage(1);
               }}
               aria-label="Поиск по названию организации, ИНН, ОПО или контактному лицу"
-              placeholder="Поиск по названию организации, ИНН, ОПО или контактному лицу..."
-              className="w-full h-9 pl-9 pr-8 bg-[#F5F7FA] dark:bg-slate-800/80 border border-[#DFE6ED] dark:border-slate-700 rounded-md text-[13px] text-[#15324B] dark:text-slate-100 placeholder:text-[#345064]/65 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/20 focus:border-[#0358A1] transition-colors"
+              placeholder="Поиск по названию, ИНН, ОПО или контакту..."
+              className="w-full h-8 pl-8 pr-7 bg-[#F5F7FA] dark:bg-slate-800/80 border border-[#DFE6ED] dark:border-slate-700 rounded-md text-[12.5px] text-[#15324B] dark:text-slate-100 placeholder:text-[#345064]/65 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/20 focus:border-[#0358A1] transition-colors"
             />
             {localSearch && (
               <button
@@ -1951,54 +2175,63 @@ export const OrganizationsView: React.FC = () => {
                   setCurrentPage(1);
                 }}
                 aria-label="Очистить поиск"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-[#345064] hover:text-[#15324B] dark:hover:text-slate-200 rounded cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[#345064] hover:text-[#15324B] dark:hover:text-slate-200 rounded cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
-            {/* View Switcher: Table / Cards */}
-            <div
-              role="group"
-              aria-label="Режим отображения реестра организаций"
-              className="inline-flex items-center p-0.5 rounded-md bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 h-9"
+          {/* Quick Views Segmented Control */}
+          <div
+            role="group"
+            aria-label="Фильтр представлений организаций"
+            className="inline-flex items-center p-0.5 rounded-md bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 h-8 shrink-0"
+          >
+            <button
+              type="button"
+              aria-pressed={quickView === 'all'}
+              onClick={() => handleQuickViewChange('all')}
+              className={`h-7 px-2 rounded text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                quickView === 'all'
+                  ? 'bg-white dark:bg-slate-900 text-[#15324B] dark:text-white shadow-2xs'
+                  : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B]'
+              }`}
             >
-              <button
-                type="button"
-                aria-pressed={viewMode === 'table'}
-                onClick={() => handleSetViewMode('table')}
-                className={`h-8 px-2.5 rounded text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-                  viewMode === 'table'
-                    ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-2xs border border-[#DFE6ED]/70 dark:border-slate-700'
-                    : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B]'
-                }`}
-                title="Табличный вид"
-              >
-                <TableIcon className="w-3.5 h-3.5" />
-                <span>Таблица</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === 'cards'}
-                onClick={() => handleSetViewMode('cards')}
-                className={`h-8 px-2.5 rounded text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-                  viewMode === 'cards'
-                    ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-2xs border border-[#DFE6ED]/70 dark:border-slate-700'
-                    : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B]'
-                }`}
-                title="Карточный вид"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span>Карточки</span>
-              </button>
-            </div>
+              Все <span className="tabular-nums opacity-75">({activeOrgsCount})</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={quickView === 'attention'}
+              onClick={() => handleQuickViewChange('attention')}
+              className={`h-7 px-2 rounded text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                quickView === 'attention'
+                  ? 'bg-white dark:bg-slate-900 text-[#BA2138] dark:text-rose-400 shadow-2xs'
+                  : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B]'
+              }`}
+            >
+              Внимание <span className="tabular-nums opacity-75">({attentionOrgsCount})</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={quickView === 'archived'}
+              onClick={() => handleQuickViewChange('archived')}
+              className={`h-7 px-2 rounded text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                quickView === 'archived'
+                  ? 'bg-white dark:bg-slate-900 text-[#15324B] dark:text-white shadow-2xs'
+                  : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B]'
+              }`}
+            >
+              Архив <span className="tabular-nums opacity-75">({archivedOrgsCount})</span>
+            </button>
+          </div>
 
+          {/* Compact Controls Group */}
+          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
             <button
               type="button"
               onClick={() => setIsFiltersOpen((prev) => !prev)}
-              className={`h-9 px-3 rounded-md border text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`h-8 px-2.5 rounded-md border text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 isFiltersOpen || advancedFilterCount > 0
                   ? 'bg-[#E8EFF3] dark:bg-slate-800 border-[#0358A1]/40 text-[#0358A1] dark:text-sky-300'
                   : 'bg-white dark:bg-slate-900 border-[#DFE6ED] dark:border-slate-700 text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA]'
@@ -2007,18 +2240,113 @@ export const OrganizationsView: React.FC = () => {
               <Filter className="w-3.5 h-3.5" />
               <span>Фильтры</span>
               {advancedFilterCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded bg-[#0358A1] text-white text-[11px] font-semibold tabular-nums">
+                <span className="px-1.5 py-0.2 rounded bg-[#0358A1] text-white text-[10.5px] font-semibold tabular-nums">
                   {advancedFilterCount}
                 </span>
               )}
             </button>
+
+            {/* Saved Views Popover */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={isSavedViewsOpen}
+                onClick={() => setIsSavedViewsOpen((prev) => !prev)}
+                className={`h-8 px-2.5 rounded-md border text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  isSavedViewsOpen || activeSavedView
+                    ? 'bg-[#E8EFF3] dark:bg-slate-800 border-[#0358A1]/40 text-[#0358A1] dark:text-sky-300'
+                    : 'bg-white dark:bg-slate-900 border-[#DFE6ED] dark:border-slate-700 text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800'
+                }`}
+                title="Сохранённые виды и выборки"
+              >
+                <Bookmark className="w-3.5 h-3.5" />
+                <span>{activeSavedView ? activeSavedView.name : 'Виды'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+
+              {isSavedViewsOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setIsSavedViewsOpen(false)}
+                  />
+                  <div className="absolute right-0 top-9 w-64 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg shadow-lg p-2 z-30 space-y-1.5">
+                    <div className="px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#345064]/80 dark:text-slate-400">
+                      Сохранённые виды
+                    </div>
+                    <div className="space-y-1">
+                      {allSavedViews.map((view) => {
+                        const isViewActive = activeViewId === view.id;
+                        return (
+                          <div key={view.id} className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                applySavedView(view);
+                                setIsSavedViewsOpen(false);
+                              }}
+                              className={`flex-1 px-2 py-1.5 rounded text-left text-[12.5px] font-medium transition-colors cursor-pointer truncate ${
+                                isViewActive
+                                  ? 'bg-[#E8EFF3] dark:bg-blue-950/50 text-[#0358A1] dark:text-sky-300'
+                                  : 'text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {view.name}
+                            </button>
+                            {!view.builtIn && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteCustomView(view.id, e)}
+                                className="p-1 text-[#345064]/70 hover:text-[#BA2138] rounded cursor-pointer"
+                                title="Удалить вид"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="pt-1.5 border-t border-[#DFE6ED] dark:border-slate-800">
+                      {!isSavingView ? (
+                        <button
+                          type="button"
+                          onClick={() => setIsSavingView(true)}
+                          className="w-full px-2 py-1.5 rounded text-left text-[12px] font-medium text-[#0358A1] dark:text-sky-400 hover:bg-[#E8EFF3]/70 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          + Сохранить текущий вид
+                        </button>
+                      ) : (
+                        <form onSubmit={handleSaveCustomView} className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            value={newViewName}
+                            onChange={(e) => setNewViewName(e.target.value)}
+                            placeholder="Название..."
+                            autoFocus
+                            className="flex-1 h-7 px-2 text-xs rounded border border-[#0358A1] bg-white dark:bg-slate-800 text-[#15324B] dark:text-slate-100 focus:outline-none min-w-0"
+                          />
+                          <button
+                            type="submit"
+                            className="h-7 px-2 rounded bg-[#0358A1] text-white text-xs font-medium cursor-pointer shrink-0"
+                          >
+                            Ок
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
 
             <div className="relative">
               <button
                 type="button"
                 aria-expanded={isColumnsPopoverOpen}
                 onClick={() => setIsColumnsPopoverOpen((prev) => !prev)}
-                className={`h-9 px-3 rounded-md border text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`h-8 px-2.5 rounded-md border text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   isColumnsPopoverOpen || activeColumnPrefCount < totalColumnPrefCount
                     ? 'bg-[#E8EFF3] dark:bg-slate-800 border-[#0358A1]/40 text-[#0358A1] dark:text-sky-300'
                     : 'bg-white dark:bg-slate-900 border-[#DFE6ED] dark:border-slate-700 text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800'
@@ -2028,7 +2356,7 @@ export const OrganizationsView: React.FC = () => {
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 <span>Столбцы</span>
                 {activeColumnPrefCount < totalColumnPrefCount && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded bg-[#0358A1] text-white text-[11px] font-semibold tabular-nums">
+                  <span className="px-1.5 py-0.2 rounded bg-[#0358A1] text-white text-[10.5px] font-semibold tabular-nums">
                     {activeColumnPrefCount}/{totalColumnPrefCount}
                   </span>
                 )}
@@ -2040,7 +2368,7 @@ export const OrganizationsView: React.FC = () => {
                     className="fixed inset-0 z-20"
                     onClick={() => setIsColumnsPopoverOpen(false)}
                   />
-                  <div className="absolute right-0 top-10 w-64 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg shadow-lg p-2.5 z-30 space-y-2">
+                  <div className="absolute right-0 top-9 w-64 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg shadow-lg p-2.5 z-30 space-y-2">
                     <div className="flex items-center justify-between px-1 pb-1.5 border-b border-[#DFE6ED] dark:border-slate-800">
                       <span className="text-[12px] font-semibold text-[#15324B] dark:text-slate-100">
                         Отображаемые столбцы
@@ -2104,17 +2432,17 @@ export const OrganizationsView: React.FC = () => {
                 aria-expanded={isExportMenuOpen}
                 aria-haspopup="menu"
                 onClick={() => setIsExportMenuOpen((prev) => !prev)}
-                className={`h-9 px-3 rounded-md border text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`h-8 px-2.5 rounded-md border text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   isExportMenuOpen
                     ? 'bg-[#E8EFF3] dark:bg-slate-800 border-[#0358A1]/40 text-[#0358A1] dark:text-sky-300'
                     : 'bg-white dark:bg-slate-900 border-[#DFE6ED] dark:border-slate-700 text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800'
                 }`}
                 title="Экспорт реестра организаций в Excel или CSV"
               >
-                <Download className="w-3.5 h-3.5 text-[#159B72]" />
+                <Download className="w-3.5 h-3.5 text-[#0E7354]" />
                 <span>Экспорт</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-[#345064] transition-transform ${
+                  className={`w-3 h-3 text-[#345064] transition-transform ${
                     isExportMenuOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -2128,7 +2456,7 @@ export const OrganizationsView: React.FC = () => {
                   />
                   <div
                     role="menu"
-                    className="absolute right-0 top-10 w-72 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg shadow-lg py-1.5 z-30 text-left"
+                    className="absolute right-0 top-9 w-72 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg shadow-lg py-1.5 z-30 text-left"
                   >
                     <div className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#345064]/80 dark:text-slate-400">
                       Текущий список ({filteredOrgs.length})
@@ -2144,7 +2472,7 @@ export const OrganizationsView: React.FC = () => {
                       className="w-full px-3 py-2 text-[12.5px] text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 disabled:opacity-45 flex items-center justify-between gap-2 cursor-pointer disabled:cursor-not-allowed"
                     >
                       <span className="inline-flex items-center gap-2">
-                        <FileSpreadsheet className="w-3.5 h-3.5 text-[#159B72] shrink-0" />
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354] shrink-0" />
                         <span>Excel (.xlsx)</span>
                       </span>
                       <span className="text-[11px] text-[#345064] dark:text-slate-400 tabular-nums">
@@ -2186,7 +2514,7 @@ export const OrganizationsView: React.FC = () => {
                           className="w-full px-3 py-2 text-[12.5px] text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center justify-between gap-2 cursor-pointer"
                         >
                           <span className="inline-flex items-center gap-2">
-                            <FileSpreadsheet className="w-3.5 h-3.5 text-[#159B72] shrink-0" />
+                            <FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354] shrink-0" />
                             <span>Выбранные в Excel (.xlsx)</span>
                           </span>
                         </button>
@@ -2229,164 +2557,66 @@ export const OrganizationsView: React.FC = () => {
               )}
             </div>
 
-            {!isReadOnly && (
-              <PearlButton
-                variant="primary"
-                size="sm"
-                onClick={() => setIsNewOrgOpen(true)}
-                icon={<Plus className="w-4 h-4 stroke-[2.5]" />}
-                className="h-9 px-3.5 text-[13px]"
+            {/* Sort compact */}
+            <div className="inline-flex items-center gap-1">
+              <select
+                aria-label="Сортировка организаций"
+                value={filters.sortBy}
+                onChange={(e) => updateFilter('sortBy', e.target.value as OrgFiltersState['sortBy'])}
+                className="h-8 bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 rounded-md px-2 text-[12px] text-[#15324B] dark:text-slate-200 focus:outline-none focus:border-[#0358A1]"
               >
-                Добавить организацию
-              </PearlButton>
-            )}
-          </div>
-        </div>
+                <option value="date">По дате</option>
+                <option value="name">По названию</option>
+                <option value="opos">По ОПО</option>
+                <option value="status">По документам</option>
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  updateFilter('sortOrder', filters.sortOrder === 'asc' ? 'desc' : 'asc')
+                }
+                className="h-8 w-8 rounded-md border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#F5F7FA] inline-flex items-center justify-center text-[#345064] dark:text-slate-300 cursor-pointer"
+                title="Изменить направление сортировки"
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
-        {/* Row 2: Quick Views + Saved Views + Sort */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[#DFE6ED]/80 dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Quick Views Segmented Control */}
+            {/* View Switcher: Table / Cards */}
             <div
               role="group"
-              aria-label="Фильтр представлений организаций"
-              className="inline-flex items-center p-0.5 rounded-md bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700"
+              aria-label="Режим отображения реестра организаций"
+              className="inline-flex items-center p-0.5 rounded-md bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 h-8"
             >
               <button
                 type="button"
-                aria-pressed={quickView === 'all'}
-                onClick={() => handleQuickViewChange('all')}
-                className={`px-2.5 py-1 rounded text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  quickView === 'all'
-                    ? 'bg-white dark:bg-slate-900 text-[#15324B] dark:text-white shadow-2xs'
+                aria-pressed={viewMode === 'table'}
+                onClick={() => handleSetViewMode('table')}
+                className={`h-7 px-2 rounded text-[12px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-2xs border border-[#DFE6ED]/70 dark:border-slate-700'
                     : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B]'
                 }`}
+                title="Табличный вид"
               >
-                Все <span className="tabular-nums opacity-80">({activeOrgsCount})</span>
+                <TableIcon className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Таблица</span>
               </button>
               <button
                 type="button"
-                aria-pressed={quickView === 'attention'}
-                onClick={() => handleQuickViewChange('attention')}
-                className={`px-2.5 py-1 rounded text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  quickView === 'attention'
-                    ? 'bg-white dark:bg-slate-900 text-[#D9364F] dark:text-rose-400 shadow-2xs'
+                aria-pressed={viewMode === 'cards'}
+                onClick={() => handleSetViewMode('cards')}
+                className={`h-7 px-2 rounded text-[12px] font-medium inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+                  viewMode === 'cards'
+                    ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-2xs border border-[#DFE6ED]/70 dark:border-slate-700'
                     : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B]'
                 }`}
+                title="Карточный вид"
               >
-                Требуют внимания <span className="tabular-nums opacity-80">({attentionOrgsCount})</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={quickView === 'archived'}
-                onClick={() => handleQuickViewChange('archived')}
-                className={`px-2.5 py-1 rounded text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  quickView === 'archived'
-                    ? 'bg-white dark:bg-slate-900 text-[#15324B] dark:text-white shadow-2xs'
-                    : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B]'
-                }`}
-              >
-                Архив <span className="tabular-nums opacity-80">({archivedOrgsCount})</span>
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Карточки</span>
               </button>
             </div>
-
-            {/* Saved Views */}
-            <div className="flex flex-wrap items-center gap-1.5 pl-1">
-              <span className="text-[12px] text-[#345064] dark:text-slate-400 inline-flex items-center gap-1">
-                <Bookmark className="w-3.5 h-3.5" />
-                Виды:
-              </span>
-              {allSavedViews.map((view) => {
-                const isViewActive = activeViewId === view.id;
-                return (
-                  <button
-                    key={view.id}
-                    type="button"
-                    onClick={() => applySavedView(view)}
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[12px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                      isViewActive
-                        ? 'bg-[#E8EFF3] dark:bg-blue-950/50 border-[#0358A1]/40 text-[#0358A1] dark:text-sky-300'
-                        : 'bg-white dark:bg-slate-900 border-[#DFE6ED] dark:border-slate-700 text-[#345064] dark:text-slate-300 hover:bg-[#F5F7FA]'
-                    }`}
-                  >
-                    <span>{view.name}</span>
-                    {!view.builtIn && (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => handleDeleteCustomView(view.id, e)}
-                        className="ml-0.5 text-[#345064]/70 hover:text-[#D9364F]"
-                        title="Удалить представление"
-                      >
-                        <X className="w-3 h-3" />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-
-              {!isSavingView ? (
-                <button
-                  type="button"
-                  onClick={() => setIsSavingView(true)}
-                  className="px-2 py-1 rounded text-[12px] font-medium text-[#0358A1] dark:text-sky-400 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  + Сохранить вид
-                </button>
-              ) : (
-                <form onSubmit={handleSaveCustomView} className="inline-flex items-center gap-1">
-                  <input
-                    type="text"
-                    value={newViewName}
-                    onChange={(e) => setNewViewName(e.target.value)}
-                    placeholder="Название вида..."
-                    autoFocus
-                    className="h-7 px-2 text-xs rounded border border-[#0358A1] bg-white dark:bg-slate-800 text-[#15324B] dark:text-slate-100 focus:outline-none w-36"
-                  />
-                  <button
-                    type="submit"
-                    className="h-7 px-2 rounded bg-[#0358A1] text-white text-xs font-medium cursor-pointer"
-                  >
-                    Ок
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsSavingView(false);
-                      setNewViewName('');
-                    }}
-                    className="h-7 px-1.5 rounded text-xs text-[#345064] hover:bg-slate-100 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </form>
-              )}
-            </div>
-          </div>
-
-          {/* Sort Controls */}
-          <div className="flex items-center gap-2 text-[12px] shrink-0">
-            <span className="text-[#345064] dark:text-slate-400">Сортировка:</span>
-            <select
-              value={filters.sortBy}
-              onChange={(e) => updateFilter('sortBy', e.target.value as OrgFiltersState['sortBy'])}
-              className="h-7 bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 rounded px-2 text-[12px] text-[#15324B] dark:text-slate-200 focus:outline-none focus:border-[#0358A1]"
-            >
-              <option value="date">По дате добавления</option>
-              <option value="name">По названию</option>
-              <option value="opos">По числу ОПО</option>
-              <option value="status">По статусу документов</option>
-            </select>
-            <button
-              type="button"
-              onClick={() =>
-                updateFilter('sortOrder', filters.sortOrder === 'asc' ? 'desc' : 'asc')
-              }
-              className="h-7 w-7 rounded border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-[#F5F7FA] inline-flex items-center justify-center text-[#345064] dark:text-slate-300 cursor-pointer"
-              title="Изменить направление сортировки"
-            >
-              <ArrowUpDown className="w-3.5 h-3.5" />
-            </button>
           </div>
         </div>
 
@@ -2625,7 +2855,7 @@ export const OrganizationsView: React.FC = () => {
                               {ORG_TYPE_SHORT_LABELS[getOrgType(org)]}
                             </span>
                             {org.archived && (
-                              <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-[#D98B25]">
+                              <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-[#965510]">
                                 Архив
                               </span>
                             )}
@@ -2693,7 +2923,9 @@ export const OrganizationsView: React.FC = () => {
                         {org.email && (
                           <div className="flex items-center gap-1.5 truncate">
                             <Mail className="w-3.5 h-3.5 text-[#345064]/70 shrink-0" />
-                            <span className="truncate">{org.email}</span>
+                            <span title={org.email} className="truncate">
+                              {org.email}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -2706,17 +2938,17 @@ export const OrganizationsView: React.FC = () => {
                     onClick={(e) => e.stopPropagation()}
                   >
                     {docEval.status === 'expired' ? (
-                      <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#D9364F] dark:text-rose-400 tabular-nums">
+                      <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#BA2138] dark:text-rose-400 tabular-nums">
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                         <span>Просрочено ({docEval.expiredCount})</span>
                       </span>
                     ) : docEval.status === 'expiring' ? (
-                      <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#D98B25] dark:text-amber-400 tabular-nums">
+                      <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#965510] dark:text-amber-400 tabular-nums">
                         <Clock className="w-3.5 h-3.5 shrink-0" />
                         <span>Истекает ({docEval.expiringCount})</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#159B72] dark:text-emerald-400">
+                      <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#0E7354] dark:text-emerald-400">
                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                         <span>В норме</span>
                       </span>
@@ -2780,6 +3012,7 @@ export const OrganizationsView: React.FC = () => {
             onStartEdit={handleStartEdit}
             onStartDelete={handleStartDelete}
             onToggleArchive={setOrgArchived}
+            onComposeEmail={(orgId) => setEmailModalOrgId(orgId)}
             onBulkExport={(format: OrgExportFormat = 'xlsx') =>
               handleRunExport({ scope: 'selected', format })
             }
@@ -2853,13 +3086,25 @@ export const OrganizationsView: React.FC = () => {
           const org = organizations.find((o) => o.id === selectedOrgId);
           if (org) handleStartEdit(org);
         }}
+        onComposeEmail={(orgId) => setEmailModalOrgId(orgId)}
       />
 
-      {/* Delete Confirmation */}
+      {/* Email Compose Modal */}
+      <ExpertiseEmailModal
+        isOpen={Boolean(emailModalOrgId)}
+        onClose={() => setEmailModalOrgId(null)}
+        initialOrganizationId={emailModalOrgId}
+      />
+
+      {/* Delete Confirmation with explicit consequences */}
       <ConfirmDialog
         isOpen={!!orgToDelete}
         title="Удаление организации"
-        message={`Вы действительно хотите удалить организацию «${orgToDelete?.name}»? Все связанные ОПО, документы и договоры будут перемещены в архив.`}
+        message={
+          orgToDelete
+            ? `Вы действительно хотите безвозвратно удалить организацию «${orgToDelete.name}»? ${deleteImpact?.summaryText || ''}`
+            : ''
+        }
         confirmText="Удалить организацию"
         isDestructive
         onConfirm={() => {
@@ -2876,7 +3121,7 @@ export const OrganizationsView: React.FC = () => {
       <ConfirmDialog
         isOpen={isBulkDeleteOpen}
         title="Массовое удаление организаций"
-        message={`Вы действительно хотите удалить выбранные организации (${selectedIds.length})? Все связанные ОПО, документы и экспертизы будут удалены.`}
+        message={`Вы действительно хотите безвозвратно удалить выбранные организации (${selectedIds.length})? Все связанные ОПО, документы и экспертизы этих организаций будут удалены из CRM. Если нужно сохранить данные, используйте архивирование.`}
         confirmText={`Удалить (${selectedIds.length})`}
         isDestructive
         onConfirm={handleBulkDeleteConfirm}

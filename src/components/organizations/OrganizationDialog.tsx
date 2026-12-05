@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Organization, OrgType, ORG_TYPE_LABELS, LEGAL_FORM_OPTIONS } from '../../types';
-import { Building2, X, AlertCircle, Landmark } from 'lucide-react';
+import { normalizeOrganizationShortName } from '../../lib/organization-fields';
+import { Building2, X, AlertCircle, Landmark, ChevronDown, Check } from 'lucide-react';
 import { PearlButton } from '@/components/ui/pearl-button';
 
 interface OrganizationDialogProps {
@@ -22,6 +23,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
   // Тип и общие поля
   const [orgType, setOrgType] = useState<OrgType>('legal_entity');
   const [name, setName] = useState('');
+  const [shortName, setShortName] = useState('');
   const [inn, setInn] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -45,6 +47,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
   const [correspondentAccount, setCorrespondentAccount] = useState('');
 
   const [allowNotifications, setAllowNotifications] = useState(true);
+  const [isOrgTypeAccordionOpen, setIsOrgTypeAccordionOpen] = useState(false);
   const [error, setError] = useState('');
   // Версия организации на момент открытия формы — для защиты от конфликтов между вкладками
   const [openedUpdatedAt, setOpenedUpdatedAt] = useState<string | null>(null);
@@ -63,6 +66,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
     if (orgToEdit) {
       setOrgType(orgToEdit.orgType || 'legal_entity');
       setName(orgToEdit.name);
+      setShortName(orgToEdit.shortName || '');
       setInn(orgToEdit.inn);
       setPhone(orgToEdit.phone || '');
       setEmail(orgToEdit.email || '');
@@ -86,6 +90,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
     } else {
       setOrgType('legal_entity');
       setName('');
+      setShortName('');
       setInn('');
       setPhone('');
       setEmail('');
@@ -106,6 +111,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
       setAllowNotifications(true);
       setOpenedUpdatedAt(null);
     }
+    setIsOrgTypeAccordionOpen(false);
     setError('');
     // Инициализация выполняется один раз на открытие/смену организации,
     // чтобы контекстные обновления не затирали ввод пользователя
@@ -210,8 +216,11 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
     createOrUpdateOrg({
       id: orgToEdit?.id,
       name: name.trim(),
+      shortName: normalizeOrganizationShortName(orgType, shortName),
       orgType,
       inn: inn.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
       kpp: isIp ? '' : kpp.trim(),
       ogrn: isIp || isBranch ? '' : ogrn.trim(),
       ogrnip: isIp ? ogrnip.trim() : '',
@@ -244,7 +253,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
     'text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400 pt-1';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
 
         {/* Header */}
@@ -281,23 +290,51 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
             </div>
           )}
 
-          {/* Шаг 1: Тип организации */}
+          {/* Шаг 1: Тип организации (аккордеон) */}
           <div>
             <label className={labelClass}>Тип контрагента *</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {ORG_TYPE_BUTTONS.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  disabled={isReadOnly}
-                  onClick={() => setOrgType(t)}
-                  className={`pearl-btn h-9 px-3 rounded-xl text-xs font-semibold ${
-                    orgType === t ? 'pearl-btn-primary' : 'pearl-btn-secondary'
+            <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+              <button
+                type="button"
+                disabled={isReadOnly}
+                aria-expanded={isOrgTypeAccordionOpen}
+                onClick={() => setIsOrgTypeAccordionOpen((prev) => !prev)}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left text-sm font-semibold text-slate-900 dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <span>{ORG_TYPE_LABELS[orgType]}</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-150 ${
+                    isOrgTypeAccordionOpen ? 'rotate-180' : ''
                   }`}
-                >
-                  <span className="relative z-10">{ORG_TYPE_LABELS[t]}</span>
-                </button>
-              ))}
+                />
+              </button>
+
+              {isOrgTypeAccordionOpen && (
+                <div className="border-t border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-700/80 bg-slate-50/70 dark:bg-slate-900/40">
+                  {ORG_TYPE_BUTTONS.map((t) => {
+                    const isSelected = orgType === t;
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        disabled={isReadOnly}
+                        onClick={() => {
+                          setOrgType(t);
+                          setIsOrgTypeAccordionOpen(false);
+                        }}
+                        className={`w-full px-3.5 py-2 text-left text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-50 dark:bg-blue-950/60 text-[#0358A1] dark:text-sky-300 font-semibold'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                        }`}
+                      >
+                        <span>{ORG_TYPE_LABELS[t]}</span>
+                        {isSelected && <Check className="w-4 h-4 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
@@ -365,6 +402,17 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
           {orgType === 'legal_entity' && (
             <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-4">
               <div className={sectionTitleClass}>Реквизиты юридического лица</div>
+              <div>
+                <label className={labelClass}>Сокращённое наименование</label>
+                <input
+                  type="text"
+                  disabled={isReadOnly}
+                  value={shortName}
+                  onChange={(e) => setShortName(e.target.value)}
+                  placeholder="ООО «Вертикаль»"
+                  className={inputClass}
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className={labelClass}>КПП * (9 цифр)</label>

@@ -1,3 +1,4 @@
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Task, TaskPriority, TaskStatus } from '../../types';
@@ -38,25 +39,26 @@ const PRIORITY_META: Record<
   high: {
     label: 'Высокий',
     badgeClass:
-      'bg-rose-50 text-[#D9364F] border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60',
-    textClass: 'text-[#D9364F] dark:text-rose-400',
+      'bg-rose-50 text-[#BA2138] border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60',
+    textClass: 'text-[#BA2138] dark:text-rose-400',
   },
   medium: {
     label: 'Средний',
     badgeClass:
-      'bg-amber-50 text-[#D98B25] border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60',
-    textClass: 'text-[#D98B25] dark:text-amber-400',
+      'bg-amber-50 text-[#965510] border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60',
+    textClass: 'text-[#965510] dark:text-amber-400',
   },
   low: {
     label: 'Низкий',
     badgeClass:
-      'bg-emerald-50 text-[#159B72] border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60',
-    textClass: 'text-[#159B72] dark:text-emerald-400',
+      'bg-emerald-50 text-[#0E7354] border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60',
+    textClass: 'text-[#0E7354] dark:text-emerald-400',
   },
 };
 
 interface TaskListProps {
   tasks: Task[];
+  selectedTaskId?: string | null;
   sortBy?: TaskSortField;
   sortOrder?: 'asc' | 'desc';
   onSortColumn?: (field: TaskSortField) => void;
@@ -67,6 +69,7 @@ interface TaskListProps {
 
 export const TaskList: React.FC<TaskListProps> = ({
   tasks,
+  selectedTaskId,
   sortBy = 'default',
   sortOrder = 'desc',
   onSortColumn,
@@ -74,7 +77,7 @@ export const TaskList: React.FC<TaskListProps> = ({
   onDeleteTask,
   onOpenColumnsConfig,
 }) => {
-  const { organizations, users, createOrUpdateTask, currentUser, uiConfig } = useApp();
+  const { organizations, users, projects, createOrUpdateTask, currentUser, uiConfig } = useApp();
 
   const isReadOnly = currentUser.role === 'viewer';
 
@@ -140,7 +143,7 @@ export const TaskList: React.FC<TaskListProps> = ({
 
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
-      <div className="overflow-x-auto">
+      <TableScrollArea className="overflow-x-auto" title="Таблица прокручивается по горизонтали">
         <table className="w-full text-left text-xs">
           <thead className="bg-[#F5F7FA] dark:bg-slate-800/80 border-b border-[#DFE6ED] dark:border-slate-800 text-[12px] font-medium text-[#345064] dark:text-slate-400 sticky top-0">
             <tr>
@@ -239,6 +242,27 @@ export const TaskList: React.FC<TaskListProps> = ({
                         )}
                       </td>
                     );
+                  case 'project': {
+                    const project = task.projectId
+                      ? projects.find((item) => item.id === task.projectId)
+                      : undefined;
+                    return (
+                      <td key={colId} className="py-3 px-4 max-w-[170px]">
+                        {project ? (
+                          <div>
+                            <div className="font-mono text-[10px] font-bold text-[#0358A1] dark:text-sky-400">
+                              {project.number}
+                            </div>
+                            <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate" title={project.name}>
+                              {project.name}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
+                    );
+                  }
                   case 'taskType':
                     return (
                       <td key={colId} className="py-3 px-4">
@@ -475,11 +499,17 @@ export const TaskList: React.FC<TaskListProps> = ({
                   ? 'bg-amber-50/45 dark:bg-amber-950/15 hover:bg-amber-50/80 dark:hover:bg-amber-950/25 shadow-[inset_3px_0_0_0_#f59e0b]'
                   : 'hover:bg-blue-50/30 dark:hover:bg-slate-800/50';
 
+              const isSelected = selectedTaskId === task.id;
+
               return (
                 <tr
                   key={task.id}
                   onClick={() => onOpenTask(task.id)}
-                  className={`transition-colors cursor-pointer group ${rowUrgencyClass}`}
+                  className={`transition-colors cursor-pointer group ${rowUrgencyClass} ${
+                    isSelected
+                      ? 'bg-blue-50/75 dark:bg-blue-950/35 ring-1 ring-inset ring-[#0358A1]/35'
+                      : ''
+                  }`}
                 >
                   {visibleColumns.map((col) => renderCell(col.id))}
                 </tr>
@@ -487,7 +517,7 @@ export const TaskList: React.FC<TaskListProps> = ({
             })}
           </tbody>
         </table>
-      </div>
+      </TableScrollArea>
     </div>
   );
 };

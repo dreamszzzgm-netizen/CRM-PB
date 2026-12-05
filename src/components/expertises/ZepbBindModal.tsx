@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ZepbRegistryRecord } from '../../types';
 import { formatZepbDate } from '../../lib/zepb-import';
+import { getExpertiseTypeLabel } from '../../lib/expertise-draft';
 import { Link2, Unlink, Search, X, CheckCircle2, Building2, Award } from 'lucide-react';
 import { PearlButton } from '@/components/ui/pearl-button';
 
@@ -67,7 +68,7 @@ export const ZepbBindModal: React.FC<ZepbBindModalProps> = ({ record, onClose })
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+    <div className="fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
       <div
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
         role="dialog"
@@ -173,7 +174,7 @@ export const ZepbBindModal: React.FC<ZepbBindModalProps> = ({ record, onClose })
                             {exp.conclusionNumber || 'б/н'}
                           </span>
                           <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
-                            {exp.type}
+                            {getExpertiseTypeLabel(exp.type)}
                           </span>
                           {(matchesReg || matchesConclusion || matchesInn) && (
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold">

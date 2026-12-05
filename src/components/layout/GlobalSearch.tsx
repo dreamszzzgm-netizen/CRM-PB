@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { countUnifiedRows } from '../../lib/expertise-unified';
+import { PROJECT_STATUS_META } from '../../lib/project-management';
 import {
   Search,
   X,
@@ -7,10 +9,11 @@ import {
   ShieldAlert,
   FileCheck2,
   CheckSquare,
+  FolderKanban,
   ArrowUpRight,
 } from 'lucide-react';
 
-type SearchCategory = 'all' | 'organization' | 'opo' | 'expertise' | 'task';
+type SearchCategory = 'all' | 'organization' | 'opo' | 'expertise' | 'task' | 'project';
 
 interface GlobalSearchResult {
   id: string;
@@ -28,6 +31,7 @@ const CATEGORY_TABS: { id: SearchCategory; label: string }[] = [
   { id: 'opo', label: 'ОПО' },
   { id: 'expertise', label: 'Экспертизы' },
   { id: 'task', label: 'Задачи' },
+  { id: 'project', label: 'Проекты' },
 ];
 
 const TASK_STATUS_LABELS: Record<string, string> = {
@@ -66,12 +70,14 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     expertises,
     zepbRegistry,
     tasks,
+    projects,
     users,
     globalSearch,
     setGlobalSearch,
     setActiveTab,
     openOrganizationDetail,
     setSelectedTaskId,
+    openProjectDetail,
   } = useApp();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -240,26 +246,27 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     for (const rec of zepbRegistry) {
       if (
         matchesText(
-          rec.objectName,
+          rec.zepbName,
+          rec.expertiseObject,
           rec.regNumber,
           rec.conclusionNumber,
-          rec.applicantName,
+          rec.applicant,
           rec.applicantInnOrg,
           rec.expertOrgName
         )
       ) {
         const parts = [rec.regNumber || rec.conclusionNumber || 'ЗЭПБ'];
-        if (rec.applicantName) parts.push(rec.applicantName);
+        if (rec.applicant) parts.push(rec.applicant);
         expertiseResults.push({
           id: `zepb-${rec.id}`,
           category: 'expertise',
           kindLabel: 'Реестр ЗЭПБ',
-          title: rec.objectName || rec.conclusionNumber || rec.regNumber,
+          title: rec.zepbName || rec.expertiseObject || rec.conclusionNumber || rec.regNumber,
           subtitle: parts.join(' · '),
           meta: rec.signingDate || undefined,
           onSelect: () => {
             setActiveTab('expertises');
-            setGlobalSearch(rec.regNumber || rec.conclusionNumber || rec.objectName || '');
+            setGlobalSearch(rec.regNumber || rec.conclusionNumber || rec.zepbName || '');
           },
         });
       }
@@ -304,7 +311,41 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       }
     }
 
-    return [...orgResults, ...opoResults, ...expertiseResults, ...taskResults];
+    const projectResults: GlobalSearchResult[] = [];
+    for (const project of projects) {
+      const parentOrg = orgById.get(project.organizationId);
+      const manager = userById.get(project.managerId);
+      if (
+        matchesText(
+          project.name,
+          project.number,
+          project.description,
+          parentOrg?.name,
+          parentOrg?.inn,
+          manager?.fullName
+        )
+      ) {
+        const parts = [project.number];
+        parts.push(PROJECT_STATUS_META[project.status]?.label || project.status);
+        if (parentOrg) parts.push(parentOrg.name);
+        projectResults.push({
+          id: `project-${project.id}`,
+          category: 'project',
+          kindLabel: 'Проект',
+          title: project.name,
+          subtitle: parts.join(' · '),
+          meta: project.plannedEndDate
+            ? `до ${new Date(project.plannedEndDate).toLocaleDateString('ru-RU')}`
+            : undefined,
+          onSelect: () => {
+            setActiveTab('projects');
+            openProjectDetail(project.id);
+          },
+        });
+      }
+    }
+
+    return [...orgResults, ...opoResults, ...expertiseResults, ...taskResults, ...projectResults];
   }, [
     normalizedQuery,
     compactQuery,
@@ -313,11 +354,13 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     expertises,
     zepbRegistry,
     tasks,
+    projects,
     orgById,
     userById,
     setActiveTab,
     openOrganizationDetail,
     setSelectedTaskId,
+    openProjectDetail,
     setGlobalSearch,
   ]);
 
@@ -328,6 +371,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       opo: 0,
       expertise: 0,
       task: 0,
+      project: 0,
     };
     for (const item of allResults) {
       counts[item.category] += 1;
@@ -388,11 +432,13 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       case 'organization':
         return <Building2 className="w-4 h-4 text-[#0358A1] dark:text-sky-400 shrink-0" />;
       case 'opo':
-        return <ShieldAlert className="w-4 h-4 text-[#D98B25] dark:text-amber-400 shrink-0" />;
+        return <ShieldAlert className="w-4 h-4 text-[#965510] dark:text-amber-400 shrink-0" />;
       case 'expertise':
-        return <FileCheck2 className="w-4 h-4 text-[#159B72] dark:text-emerald-400 shrink-0" />;
+        return <FileCheck2 className="w-4 h-4 text-[#0E7354] dark:text-emerald-400 shrink-0" />;
       case 'task':
         return <CheckSquare className="w-4 h-4 text-[#345064] dark:text-slate-300 shrink-0" />;
+      case 'project':
+        return <FolderKanban className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />;
     }
   };
 
@@ -411,7 +457,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
             if (!isOpen) setIsOpen(true);
           }}
           onKeyDown={handleInputKeyDown}
-          placeholder="Поиск по организациям, ИНН, ОПО, ЭПБ и задачам..."
+          placeholder="Поиск по организациям, ИНН, ОПО, ЭПБ, задачам и проектам..."
           aria-label="Глобальный поиск по CRM"
           aria-expanded={isOpen}
           role="combobox"
@@ -523,7 +569,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
                 >
                   <div className="text-[#345064] dark:text-slate-400">Экспертизы ПБ</div>
                   <div className="text-[15px] font-semibold tabular-nums text-[#15324B] dark:text-slate-100 mt-0.5">
-                    {expertises.length + zepbRegistry.length}
+                    {countUnifiedRows(expertises, zepbRegistry)}
                   </div>
                 </button>
                 <button

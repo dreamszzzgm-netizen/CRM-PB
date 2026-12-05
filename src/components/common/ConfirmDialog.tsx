@@ -9,6 +9,7 @@ interface ConfirmDialogProps {
   confirmText?: string;
   cancelText?: string;
   isDestructive?: boolean;
+  zIndexClass?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -20,13 +21,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   confirmText = 'Подтвердить',
   cancelText = 'Отмена',
   isDestructive = false,
+  zIndexClass = 'z-50',
   onConfirm,
   onCancel,
 }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+    <div className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in`}>
       <div
         className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl animate-in zoom-in-95 duration-150"
         role="dialog"

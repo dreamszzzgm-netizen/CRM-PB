@@ -1,7 +1,23 @@
 import * as XLSX from 'xlsx';
-import { Organization, Task, Expertise, HazardObject, User, DocumentItem, OrgContact } from '../types';
+import {
+  Organization,
+  Task,
+  Expertise,
+  HazardObject,
+  User,
+  DocumentItem,
+  OrgContact,
+  ZepbRegistryRecord,
+} from '../types';
 import { TASK_TYPE_LABELS } from './checklist-templates';
 import { exportOrganizations } from './export-organizations';
+import {
+  buildExpertiseUnifiedRows,
+  resolveExpertiseExperts,
+  type ExpertiseUnifiedRow,
+} from './expertise-unified';
+import { getExpertiseTypeLabel } from './expertise-draft';
+import { formatZepbDate, isZepbUnlimitedDate } from './zepb-import';
 
 export function exportOrganizationsXLS(
   organizations: Organization[],
@@ -72,43 +88,222 @@ export function exportTasksXLS(tasks: Task[], organizations: Organization[], use
   XLSX.writeFile(workbook, fileName);
 }
 
-export function exportExpertisesXLS(expertises: Expertise[], organizations: Organization[], opos: HazardObject[]) {
-  const data = expertises.map((exp, index) => {
-    const org = organizations.find((o) => o.id === exp.organizationId);
-    const opo = opos.find((o) => o.id === exp.hazardObjectId);
+const EXPERTISE_SOURCE_LABEL: Record<ExpertiseUnifiedRow['source'], string> = {
+  own: 'Своя',
+  merged: 'Своя + импорт',
+  imported: 'Импорт',
+};
 
-    const statusMap: Record<string, string> = {
-      in_progress: 'В работе / На оформлении',
-      approved: 'Заключение оформлено',
-      registered: 'Внесено в реестр Ростехнадзора',
-      expired: 'Срок действия истек',
-      rejected: 'Отклонено / Замечания',
-    };
+const EXPERTISE_STATUS_LABEL: Record<string, string> = {
+  in_progress: 'В работе / На оформлении',
+  approved: 'Заключение оформлено',
+  registered: 'Внесено в реестр Ростехнадзора',
+  expired: 'Срок действия истек',
+  rejected: 'Отклонено / Замечания',
+};
 
-    return {
+const exportDate = (value: string): string =>
+  value ? formatZepbDate(value) : '—';
+
+const COLUMN_ID_TO_HEADER: Record<string, string> = {
+  status: 'Статус',
+  source: 'Источник',
+  regNumber: 'Регистрационный №',
+  registryStatus: 'Статус реестра',
+  regDate: 'Дата регистрации',
+  tempNumber: 'Временный №',
+  tempNumberDate: 'Дата присвоения ВР №',
+  conclusionNumber: '№ заключения от экспертной организации',
+  signingDate: 'Дата подписания ЗЭПБ',
+  erulNumber: 'Номер ЕРУЛ',
+  termUntil: 'Срок дальнейшей безопасной эксплуатации',
+  expertOrgInn: 'ИНН Экспертной организации',
+  conclusionVerdict: 'Вывод заключения',
+  applicantName: 'Наименование заявителя',
+  applicantInn: 'ИНН заявителя',
+  expertiseObject: 'Объект экспертизы',
+  zepbName: 'Наименование ЗЭПБ',
+  expertOrgName: 'Наименование Экспертной организации',
+  exclusionDate: 'Дата исключения из реестра',
+  linkedZepb: 'Привязано записей ЗЭПБ',
+};
+
+export interface ExportExpertisesOptions {
+  scopeLabel?: string;
+  sheetName?: string;
+  columnsMode?: 'full' | 'visible';
+  visibleColumnIds?: string[];
+}
+
+export interface ExportExpertisesResult {
+  count: number;
+  fileName: string;
+}
+
+function sanitizeFileSuffix(value?: string): string {
+  if (!value) return '';
+  const cleaned = value
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+  return cleaned ? `_${cleaned}` : '';
+}
+
+export function buildExpertisesExportRows(
+  rows: ExpertiseUnifiedRow[],
+  options: Pick<ExportExpertisesOptions, 'columnsMode' | 'visibleColumnIds'> = {}
+): Record<string, string | number>[] {
+  const { columnsMode = 'full', visibleColumnIds } = options;
+
+  const allowedHeaders =
+    columnsMode === 'visible' && visibleColumnIds && visibleColumnIds.length > 0
+      ? new Set<string>([
+          '№ п/п',
+          ...visibleColumnIds
+            .map((id) => COLUMN_ID_TO_HEADER[id])
+            .filter((header): header is string => Boolean(header)),
+        ])
+      : null;
+
+  return rows.map((row, index) => {
+    const experts = resolveExpertiseExperts(row.expertise);
+    const fullRow: Record<string, string | number> = {
       '№ п/п': index + 1,
-      'Статус': statusMap[exp.status] || exp.status,
-      'Регистрационный №': exp.regNumber || '—',
-      'Дата регистрации': exp.regDate ? new Date(exp.regDate).toLocaleDateString('ru-RU') : '—',
-      'Временный №': '—',
-      'Дата присвоения ВР №': '—',
-      '№ заключения от экспертной организации': exp.conclusionNumber || '—',
-      'Дата подписания ЗЭПБ': exp.date ? new Date(exp.date).toLocaleDateString('ru-RU') : '—',
-      'Срок дальнейшей безопасной эксплуатации': exp.endDate ? new Date(exp.endDate).toLocaleDateString('ru-RU') : '—',
-      'ИНН Экспертной организации': '—',
-      'Вывод заключения': exp.verdict || '—',
-      'Наименование заявителя': org?.name || exp.applicantName || '—',
-      'ИНН заявителя': org?.inn || exp.applicantInn || '—',
-      'Объект экспертизы': opo?.name || exp.objectCategory || exp.type,
-      'Наименование ЗЭПБ': exp.name,
-      'Наименование Экспертной организации': exp.expertName || '—',
+      'Источник': EXPERTISE_SOURCE_LABEL[row.source],
+      'Статус': row.expertise
+        ? EXPERTISE_STATUS_LABEL[row.expertise.status] || row.expertise.status
+        : row.status.label,
+      'Тип ЭПБ': row.expertise ? getExpertiseTypeLabel(row.expertise.type) : '—',
+      'Регистрационный №': row.fields.regNumber || '—',
+      'Дата регистрации': exportDate(row.fields.regDate),
+      'Временный №': row.fields.tempNumber || '—',
+      'Дата присвоения ВР №': exportDate(row.fields.tempNumberDate),
+      'Номер ЕРУЛ': row.fields.erulNumber || '—',
+      '№ заключения от экспертной организации': row.fields.conclusionNumber || '—',
+      'Дата подписания ЗЭПБ': exportDate(row.fields.signingDate),
+      'Срок дальнейшей безопасной эксплуатации': isZepbUnlimitedDate(row.fields.termUntil)
+        ? 'Бессрочно'
+        : exportDate(row.fields.termUntil),
+      'Срок действия (лет)': row.expertise?.term ?? '—',
+      'Эксперты': experts.length > 0 ? experts.join(', ') : '—',
+      'ИНН Экспертной организации': row.fields.expertOrgInn || '—',
+      'Вывод заключения': row.fields.conclusionVerdict || '—',
+      'Наименование заявителя': row.fields.applicantName || '—',
+      'ИНН заявителя': row.fields.applicantInn || '—',
+      'ОПО': row.hazardObject?.name || '—',
+      'Объект экспертизы': row.fields.expertiseObject || '—',
+      'Наименование ЗЭПБ': row.fields.zepbName || '—',
+      'Наименование Экспертной организации': row.fields.expertOrgName || '—',
+      'Статус реестра': row.fields.registryStatus || '—',
+      'Дата исключения из реестра': exportDate(row.fields.exclusionDate),
+      'Привязано записей ЗЭПБ': row.registryRecords.length,
     };
+
+    if (!allowedHeaders || allowedHeaders.size <= 1) {
+      return fullRow;
+    }
+
+    const filteredRow: Record<string, string | number> = {};
+    for (const [key, val] of Object.entries(fullRow)) {
+      if (allowedHeaders.has(key)) {
+        filteredRow[key] = val;
+      }
+    }
+    return filteredRow;
+  });
+}
+
+export function buildExpertisesWorkbook(
+  rows: ExpertiseUnifiedRow[],
+  options: ExportExpertisesOptions = {}
+): { workbook: XLSX.WorkBook; count: number; fileName: string } {
+  const mappedRows = buildExpertisesExportRows(rows, options);
+  const sheetData =
+    mappedRows.length > 0
+      ? mappedRows
+      : [{ '№ п/п': '', 'Наименование ЗЭПБ': 'Нет записей для экспорта' }];
+
+  const worksheet = XLSX.utils.json_to_sheet(sheetData);
+  const keys = Object.keys(sheetData[0] || {});
+  worksheet['!cols'] = keys.map((key) => {
+    const maxCellLen = sheetData.reduce((acc, row) => {
+      const valLen = String(row[key] ?? '').length;
+      return Math.max(acc, valLen);
+    }, key.length);
+    return { wch: Math.min(Math.max(maxCellLen + 3, 12), 50) };
   });
 
-  const worksheet = XLSX.utils.json_to_sheet(data);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Реестр Экспертиз ПБ');
+  if (mappedRows.length > 0 && keys.length > 0) {
+    worksheet['!autofilter'] = {
+      ref: XLSX.utils.encode_range({
+        s: { r: 0, c: 0 },
+        e: { r: mappedRows.length, c: keys.length - 1 },
+      }),
+    };
+  }
 
-  const fileName = `Реестр_Экспертиз_ПБ_${new Date().toISOString().split('T')[0]}.xlsx`;
+  const workbook = XLSX.utils.book_new();
+  const sheetName = (options.sheetName || 'Реестр Экспертиз ПБ').slice(0, 31);
+  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+
+  const ownCount = rows.filter((r) => r.source === 'own').length;
+  const mergedCount = rows.filter((r) => r.source === 'merged').length;
+  const importedCount = rows.filter((r) => r.source === 'imported').length;
+  const registeredCount = rows.filter(
+    (r) => r.status.tone === 'registered' || Boolean(r.fields.regNumber)
+  ).length;
+  const expiredCount = rows.filter((r) => r.status.tone === 'expired').length;
+
+  const summarySheet = XLSX.utils.json_to_sheet([
+    { 'Показатель': 'Всего строк в выгрузке', 'Значение': rows.length },
+    { 'Показатель': 'Свои экспертизы (CRM)', 'Значение': ownCount },
+    { 'Показатель': 'Склеено (CRM + реестр ЗЭПБ)', 'Значение': mergedCount },
+    { 'Показатель': 'Импортированные записи (ЗЭПБ)', 'Значение': importedCount },
+    { 'Показатель': 'С регистрационным номером РТН', 'Значение': registeredCount },
+    { 'Показатель': 'С истёкшим сроком действия', 'Значение': expiredCount },
+    {
+      'Показатель': 'Дата и время выгрузки',
+      'Значение': new Date().toLocaleString('ru-RU'),
+    },
+  ]);
+  summarySheet['!cols'] = [{ wch: 36 }, { wch: 24 }];
+  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Сводка');
+
+  const dateStr = new Date().toISOString().split('T')[0];
+  const suffix = sanitizeFileSuffix(options.scopeLabel);
+  const fileName = `Реестр_Экспертиз_ПБ${suffix}_${dateStr}.xlsx`;
+
+  return { workbook, count: rows.length, fileName };
+}
+
+export function exportExpertisesXLS(
+  rows: ExpertiseUnifiedRow[],
+  options: ExportExpertisesOptions = {}
+): ExportExpertisesResult {
+  const { workbook, count, fileName } = buildExpertisesWorkbook(rows, options);
   XLSX.writeFile(workbook, fileName);
+  return { count, fileName };
+}
+
+export function exportCrmExpertisesXLS(params: {
+  expertises: Expertise[];
+  organizations: Organization[];
+  hazardObjects: HazardObject[];
+  zepbRegistry?: ZepbRegistryRecord[];
+  scopeLabel?: string;
+  sheetName?: string;
+}): ExportExpertisesResult {
+  const rows = buildExpertiseUnifiedRows({
+    expertises: params.expertises,
+    zepbRegistry: params.zepbRegistry || [],
+    organizations: params.organizations,
+    hazardObjects: params.hazardObjects,
+  });
+
+  return exportExpertisesXLS(rows, {
+    scopeLabel: params.scopeLabel,
+    sheetName: params.sheetName,
+  });
 }

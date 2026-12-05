@@ -1,9 +1,23 @@
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { ZepbRegistryRecord } from '../../types';
-import { ZEPB_ALL_COLUMNS, formatZepbDate, isZepbUnlimitedDate } from '../../lib/zepb-import';
+import { Expertise, HazardObject, Organization, ZepbRegistryRecord } from '../../types';
+import { formatZepbDate, isZepbUnlimitedDate } from '../../lib/zepb-import';
+import {
+  buildUnifiedRowForZepbRecord,
+  isInteractiveTableTarget,
+  resolveExpertiseExperts,
+} from '../../lib/expertise-unified';
 import { getVisibleConfigItems } from '../../lib/ui-config';
+import { ExpertiseCardModal } from './ExpertiseCardModal';
+import { ExpertiseEmailModal } from './ExpertiseEmailModal';
 import { ZepbBindModal } from './ZepbBindModal';
+import { ZepbRecordFieldsGrid } from './ZepbRecordFieldsGrid';
+import { DocxGenerateModal } from '../common/DocxGenerateModal';
+import {
+  EpbConclusionExportModal,
+  type EpbConclusionDraftInput,
+} from '../organizations/EpbConclusionExportModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
 import { PearlButton } from '@/components/ui/pearl-button';
@@ -40,12 +54,17 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
     zepbRegistry,
     expertises,
     organizations,
+    hazardObjects,
     currentUser,
     uiConfig,
     linkZepbToExpertise,
     deleteZepbRecord,
+    createOrUpdateExp,
+    deleteExp,
     setSelectedOrgId,
+    openOrganizationDetail,
     setActiveTab,
+    addToast,
   } = useApp();
 
   const sourceRecords = records ?? zepbRegistry;
@@ -59,9 +78,44 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
   const [query, setQuery] = useState('');
   const [linkFilter, setLinkFilter] = useState<'all' | 'unlinked' | 'linked' | 'excluded'>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [activeCardRecordId, setActiveCardRecordId] = useState<string | null>(null);
   const [recordToBind, setRecordToBind] = useState<ZepbRegistryRecord | null>(null);
   const [recordToDelete, setRecordToDelete] = useState<ZepbRegistryRecord | null>(null);
+  const [expertiseToDelete, setExpertiseToDelete] = useState<Expertise | null>(null);
+  const [docxTarget, setDocxTarget] = useState<{
+    expertise: Expertise;
+    organization?: Organization;
+    hazardObject?: HazardObject;
+  } | null>(null);
+  const [conclusionExportState, setConclusionExportState] = useState<{
+    isOpen: boolean;
+    expertise?: Expertise;
+    draft: EpbConclusionDraftInput | null;
+  }>({ isOpen: false, draft: null });
+  const [emailModalExpertise, setEmailModalExpertise] = useState<Expertise | null>(null);
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
+
+  const activeCardRow = useMemo(() => {
+    if (!activeCardRecordId) return null;
+    const record =
+      zepbRegistry.find((r) => r.id === activeCardRecordId) ||
+      sourceRecords.find((r) => r.id === activeCardRecordId);
+    if (!record) return null;
+    return buildUnifiedRowForZepbRecord({
+      record,
+      expertises,
+      zepbRegistry,
+      organizations,
+      hazardObjects,
+    });
+  }, [
+    activeCardRecordId,
+    zepbRegistry,
+    sourceRecords,
+    expertises,
+    organizations,
+    hazardObjects,
+  ]);
 
   const filteredRecords = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -124,10 +178,10 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
 
           {onOpenSmartImport && canEdit && (
             <PearlButton
-              variant="primary"
+              variant="secondary"
               size="sm"
               onClick={onOpenSmartImport}
-              icon={<Upload className="w-3.5 h-3.5" />}
+              icon={<Upload className="w-3.5 h-3.5 text-[#0358A1]" />}
             >
               Smart Import (XLSX)
             </PearlButton>
@@ -221,7 +275,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
           По заданному поиску и фильтру записей реестра ЗЭПБ не найдено
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <TableScrollArea className="overflow-x-auto" title="Таблица прокручивается по горизонтали">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-800 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <tr>
@@ -493,7 +547,18 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
 
                 return (
                   <React.Fragment key={rec.id}>
-                    <tr className="hover:bg-blue-50/25 dark:hover:bg-slate-800/40 transition-colors align-top">
+                    <tr
+                      onDoubleClick={(e) => {
+                        if (isInteractiveTableTarget(e.target)) return;
+                        setActiveCardRecordId(rec.id);
+                      }}
+                      title={
+                        linkedExp
+                          ? 'Дважды нажмите на строку, чтобы открыть карточку экспертизы'
+                          : 'Дважды нажмите на строку, чтобы открыть карточку записи ЗЭПБ'
+                      }
+                      className="hover:bg-blue-50/25 dark:hover:bg-slate-800/40 transition-colors align-top cursor-pointer"
+                    >
                       {visibleColumns.map((col) => renderCell(col.id))}
                     </tr>
 
@@ -501,40 +566,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                     {isExpanded && (
                       <tr className="bg-slate-50/80 dark:bg-slate-900/60">
                         <td colSpan={Math.max(visibleColumns.length, 1)} className="px-6 py-4">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2.5">
-                            Полные реквизиты записи реестра ЗЭПБ
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                            {ZEPB_ALL_COLUMNS.map((col) => {
-                              const rawVal = rec[col.key] || '';
-                              const displayVal = col.isDate
-                                ? formatZepbDate(rawVal)
-                                : rawVal || '—';
-                              return (
-                                <div
-                                  key={col.key}
-                                  className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                                >
-                                  <div className="text-[10px] text-slate-400 font-semibold">
-                                    {col.header}
-                                  </div>
-                                  <div
-                                    className={`mt-1 text-slate-800 dark:text-slate-100 break-words ${
-                                      col.isInn ||
-                                      col.key === 'regNumber' ||
-                                      col.key === 'erulNumber' ||
-                                      col.key === 'conclusionNumber' ||
-                                      col.key === 'tempNumber'
-                                        ? 'font-mono font-semibold'
-                                        : ''
-                                    }`}
-                                  >
-                                    {displayVal}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
+                          <ZepbRecordFieldsGrid record={rec} />
                         </td>
                       </tr>
                     )}
@@ -543,15 +575,102 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
               })}
             </tbody>
           </table>
-        </div>
+        </TableScrollArea>
       )}
 
       {/* Manual Bind Modal */}
       <ZepbBindModal record={recordToBind} onClose={() => setRecordToBind(null)} />
 
+      <ExpertiseCardModal
+        isOpen={Boolean(activeCardRow)}
+        row={activeCardRow}
+        zIndexClass="z-[65]"
+        onClose={() => setActiveCardRecordId(null)}
+        onOpenOrganization={(organizationId) => {
+          setActiveCardRecordId(null);
+          openOrganizationDetail(organizationId, 'expertises');
+          setActiveTab('organizations');
+        }}
+        onOpenDocx={(exp, org, opo) =>
+          setDocxTarget({ expertise: exp, organization: org, hazardObject: opo })
+        }
+        onOpenConclusionExport={(exp, org, opo) =>
+          setConclusionExportState({
+            isOpen: true,
+            expertise: exp,
+            draft: {
+              expertiseId: exp.id,
+              name: exp.name,
+              type: exp.type,
+              conclusionNumber: exp.conclusionNumber,
+              date: exp.date,
+              regNumber: exp.regNumber,
+              expertNames: resolveExpertiseExperts(exp),
+              participants: exp.participants || [],
+              opo,
+              customerOrg: org,
+              orderNumber: exp.orderNumber,
+              orderDate: exp.orderDate,
+              objectSerialNumber: exp.objectSerialNumber,
+              objectUsageMode: exp.objectUsageMode,
+            },
+          })
+        }
+        onOpenEmail={(exp) => setEmailModalExpertise(exp)}
+        onBindRecord={(rec) => setRecordToBind(rec)}
+        onRequestDeleteExpertise={(exp) => setExpertiseToDelete(exp)}
+        onRequestDeleteRecord={(rec) => setRecordToDelete(rec)}
+      />
+
+      {docxTarget && (
+        <DocxGenerateModal
+          scope="expertise"
+          org={docxTarget.organization}
+          opo={docxTarget.hazardObject}
+          expertise={docxTarget.expertise}
+          participants={docxTarget.expertise.participants}
+          onClose={() => setDocxTarget(null)}
+        />
+      )}
+
+      {conclusionExportState.isOpen && conclusionExportState.draft && (
+        <EpbConclusionExportModal
+          isOpen={conclusionExportState.isOpen}
+          onClose={() =>
+            setConclusionExportState((prev) => ({ ...prev, isOpen: false }))
+          }
+          draft={conclusionExportState.draft}
+          onAddToast={addToast}
+          onApplyDraftUpdates={(updates) => {
+            const targetExp = conclusionExportState.expertise;
+            if (!targetExp || !canEdit) return;
+            createOrUpdateExp({
+              id: targetExp.id,
+              organizationId: targetExp.organizationId,
+              name: targetExp.name,
+              orderNumber: updates.orderNumber,
+              orderDate: updates.orderDate,
+              objectSerialNumber: updates.objectSerialNumber,
+              objectUsageMode: updates.objectUsageMode,
+              participants:
+                updates.participants.length > 0
+                  ? updates.participants
+                  : targetExp.participants,
+            });
+          }}
+        />
+      )}
+
+      <ExpertiseEmailModal
+        isOpen={Boolean(emailModalExpertise)}
+        initialExpertise={emailModalExpertise}
+        onClose={() => setEmailModalExpertise(null)}
+      />
+
       {/* Delete Confirmation */}
       <ConfirmDialog
         isOpen={!!recordToDelete}
+        zIndexClass="z-[80]"
         title="Удаление записи реестра ЗЭПБ"
         message={`Удалить запись рег. № «${recordToDelete?.regNumber}» из импортированного списка ЗЭПБ? Связанная экспертиза CRM затронута не будет.`}
         confirmText="Удалить запись"
@@ -559,10 +678,29 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
         onConfirm={() => {
           if (recordToDelete) {
             deleteZepbRecord(recordToDelete.id);
+            if (activeCardRecordId === recordToDelete.id) {
+              setActiveCardRecordId(null);
+            }
             setRecordToDelete(null);
           }
         }}
         onCancel={() => setRecordToDelete(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(expertiseToDelete)}
+        zIndexClass="z-[80]"
+        title="Удалить экспертизу?"
+        message={`Заключение «${expertiseToDelete?.name || ''}» будет удалено. Привязанные записи реестра ЗЭПБ останутся в реестре без привязки.`}
+        confirmText="Удалить"
+        isDestructive
+        onCancel={() => setExpertiseToDelete(null)}
+        onConfirm={() => {
+          if (expertiseToDelete) {
+            deleteExp(expertiseToDelete.id);
+          }
+          setExpertiseToDelete(null);
+        }}
       />
 
       <TableColumnsConfigModal

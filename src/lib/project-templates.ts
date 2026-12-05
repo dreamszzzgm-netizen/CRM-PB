@@ -12,6 +12,7 @@ export const PREDEFINED_PROJECT_TEMPLATES: ProjectTemplate[] = [
         taskType: 'dogovor',
         priority: 'high',
         daysToDeadline: 5,
+        isMandatory: true,
         description: 'Подготовка договора, согласование стоимости, запрос паспортов оборудования, актов освидетельствования и технологических схем.',
       },
       {
@@ -20,6 +21,7 @@ export const PREDEFINED_PROJECT_TEMPLATES: ProjectTemplate[] = [
         priority: 'high',
         daysToDeadline: 20,
         predecessorIndex: 0,
+        isMandatory: true,
         description: 'Выезд на объект, инструментальный контроль (ВИК, УЗК), подготовка заключения ЭПБ и подача в Ростехнадзор.',
       },
       {
@@ -28,6 +30,7 @@ export const PREDEFINED_PROJECT_TEMPLATES: ProjectTemplate[] = [
         priority: 'medium',
         daysToDeadline: 25,
         predecessorIndex: 0,
+        isMandatory: false,
         description: 'Расчет зон риска, моделирование аварийных сценариев, согласование с аттестованным ПАСФ.',
       },
       {
@@ -36,6 +39,7 @@ export const PREDEFINED_PROJECT_TEMPLATES: ProjectTemplate[] = [
         priority: 'medium',
         daysToDeadline: 30,
         predecessorIndex: 1,
+        isMandatory: false,
         description: 'Актуализация структуры производственного контроля в соответствии с последними изменениями законодательства РФ.',
       },
       {
@@ -43,7 +47,8 @@ export const PREDEFINED_PROJECT_TEMPLATES: ProjectTemplate[] = [
         taskType: 'audit_pb',
         priority: 'high',
         daysToDeadline: 40,
-        predecessorIndex: 2,
+        predecessorIndexes: [1, 2, 3],
+        isMandatory: true,
         description: 'Итоговая проверка пакета документов, контроль получения подтверждения о внесении в реестр Ростехнадзора и подписание актов выполненных работ.',
       },
     ],
@@ -59,6 +64,7 @@ export const PREDEFINED_PROJECT_TEMPLATES: ProjectTemplate[] = [
         taskType: 'expertiza_pb',
         priority: 'high',
         daysToDeadline: 7,
+        isMandatory: true,
         description: 'Ознакомление с паспортом сосуда/трубопровода, визуально-измерительный и ультразвуковой контроль.',
       },
       {
@@ -67,6 +73,7 @@ export const PREDEFINED_PROJECT_TEMPLATES: ProjectTemplate[] = [
         priority: 'high',
         daysToDeadline: 21,
         predecessorIndex: 0,
+        isMandatory: true,
         description: 'Проведение прочностных расчетов, назначение остаточного ресурса, передача заключения в территориальное управление РТН.',
       },
     ],

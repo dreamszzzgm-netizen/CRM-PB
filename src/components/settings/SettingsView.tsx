@@ -1,13 +1,19 @@
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
-  STORAGE_KEYS,
   getAuditLogs,
   getNomenclatureCounters,
+  logAudit,
   saveNomenclatureCounters,
+  STORAGE_KEYS,
 } from '../../lib/storage';
+import { createBackup, restoreBackup, serializeBackup, validateBackup } from '../../lib/backup';
 import { NomenclatureCounters } from '../../types';
 import { SectionColumnsManager } from './SectionColumnsManager';
+import { EmailTemplatesManager } from './EmailTemplatesManager';
+import { DocumentLibrary } from './DocumentLibrary';
+import { ExpertOrganizationManager } from './ExpertOrganizationManager';
 import { NomenclatureView } from '../nomenclature/NomenclatureView';
 import { PearlButton } from '../ui/pearl-button';
 import {
@@ -25,7 +31,15 @@ export const SettingsView: React.FC = () => {
   const { users, currentUser, addToast, resetData, resetUiConfig } = useApp();
 
   const [activeSettingsTab, setActiveSettingsTab] = useState<
-    'sections' | 'nomenclature' | 'docx_templates' | 'users' | 'audit' | 'database'
+    | 'sections'
+    | 'expert_org'
+    | 'nomenclature'
+    | 'docx_templates'
+    | 'doc_library'
+    | 'email_templates'
+    | 'users'
+    | 'audit'
+    | 'database'
   >('sections');
 
   // Nomenclature state
@@ -47,72 +61,96 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleBackupExport = () => {
-    const fullState = {
-      organizations: JSON.parse(localStorage.getItem(STORAGE_KEYS.ORGANIZATIONS) || '[]'),
-      hazardObjects: JSON.parse(localStorage.getItem(STORAGE_KEYS.HAZARD_OBJECTS) || '[]'),
-      documents: JSON.parse(localStorage.getItem(STORAGE_KEYS.DOCUMENTS) || '[]'),
-      expertises: JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPERTISES) || '[]'),
-      tasks: JSON.parse(localStorage.getItem(STORAGE_KEYS.TASKS) || '[]'),
-      users: JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS) || '[]'),
-      zepbRegistry: JSON.parse(localStorage.getItem(STORAGE_KEYS.ZEPB_REGISTRY) || '[]'),
-      uiConfig: JSON.parse(localStorage.getItem(STORAGE_KEYS.UI_CONFIG) || 'null'),
-      npaDocuments: JSON.parse(localStorage.getItem(STORAGE_KEYS.NPA_DOCS) || '[]'),
-      npaDictionaries: JSON.parse(localStorage.getItem(STORAGE_KEYS.NPA_DICTIONARIES) || 'null'),
-      nomenclatureItems: JSON.parse(localStorage.getItem(STORAGE_KEYS.NOMENCLATURE_ITEMS) || '[]'),
-      docxTemplates: JSON.parse(localStorage.getItem(STORAGE_KEYS.DOCX_TEMPLATES) || '[]'),
-      counters: getNomenclatureCounters(),
-      exportedAt: new Date().toISOString(),
-    };
+    try {
+      const json = serializeBackup(createBackup());
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `PB_Expert_CRM_Backup_${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
 
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(fullState, null, 2));
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.setAttribute('href', dataStr);
-    downloadAnchor.setAttribute('download', `PB_Expert_CRM_Backup_${new Date().toISOString().split('T')[0]}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-
-    addToast({
-      type: 'success',
-      title: 'Резервная копия успешно выгружена в JSON',
-    });
+      logAudit({
+        userId: currentUser.id,
+        username: currentUser.fullName,
+        action: 'exported_backup',
+        entityType: 'backup',
+        entityId: 'localStorage',
+        details: 'Экспорт версионированной резервной копии localStorage',
+      });
+      addToast({ type: 'success', title: 'Резервная копия успешно выгружена в JSON' });
+    } catch (error) {
+      addToast({
+        type: 'error',
+        title: 'Не удалось сформировать резервную копию',
+        message: error instanceof Error ? error.message : undefined,
+      });
+    }
   };
 
   const handleBackupImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    if (isReadOnly) {
+      addToast({
+        type: 'error',
+        title: 'Недостаточно прав',
+        message: 'Восстанавливать базу данных может только администратор или оператор.',
+      });
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (evt) => {
-      try {
-        const parsed = JSON.parse(evt.target?.result as string);
-        if (parsed.organizations) localStorage.setItem(STORAGE_KEYS.ORGANIZATIONS, JSON.stringify(parsed.organizations));
-        if (parsed.hazardObjects) localStorage.setItem(STORAGE_KEYS.HAZARD_OBJECTS, JSON.stringify(parsed.hazardObjects));
-        if (parsed.documents) localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(parsed.documents));
-        if (parsed.expertises) localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(parsed.expertises));
-        if (parsed.tasks) localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(parsed.tasks));
-        if (parsed.users) localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(parsed.users));
-        if (parsed.zepbRegistry) localStorage.setItem(STORAGE_KEYS.ZEPB_REGISTRY, JSON.stringify(parsed.zepbRegistry));
-        if (parsed.uiConfig) localStorage.setItem(STORAGE_KEYS.UI_CONFIG, JSON.stringify(parsed.uiConfig));
-        if (parsed.npaDocuments) localStorage.setItem(STORAGE_KEYS.NPA_DOCS, JSON.stringify(parsed.npaDocuments));
-        if (parsed.npaDictionaries) localStorage.setItem(STORAGE_KEYS.NPA_DICTIONARIES, JSON.stringify(parsed.npaDictionaries));
-        if (parsed.nomenclatureItems) localStorage.setItem(STORAGE_KEYS.NOMENCLATURE_ITEMS, JSON.stringify(parsed.nomenclatureItems));
-        if (parsed.docxTemplates) localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(parsed.docxTemplates));
-        if (parsed.counters) saveNomenclatureCounters(parsed.counters);
-
-        window.location.reload();
-      } catch {
+      const content = String(evt.target?.result ?? '');
+      const validation = validateBackup(content);
+      const envelope = validation.envelope;
+      if (!validation.ok || !envelope) {
         addToast({
           type: 'error',
-          title: 'Ошибка при чтении файла резервной копии',
+          title: 'Файл не является резервной копией CRM-PB',
+          message: validation.errors.join(' '),
         });
+        return;
       }
+
+      const sections = Object.keys(envelope.data).length;
+      if (!window.confirm(`Восстановить ${sections} разделов? Текущие данные будут перезаписаны.`)) return;
+
+      const result = restoreBackup(content);
+      if (!result.ok) {
+        addToast({
+          type: 'error',
+          title: 'Ошибка восстановления из резервной копии',
+          message: result.errors.join(' '),
+        });
+        return;
+      }
+
+      logAudit({
+        userId: currentUser.id,
+        username: currentUser.fullName,
+        action: 'imported_backup',
+        entityType: 'backup',
+        entityId: 'localStorage',
+        details: `Восстановлено разделов: ${result.appliedKeys?.length ?? 0}`,
+      });
+      addToast({ type: 'success', title: 'Резервная копия успешно восстановлена' });
+      window.location.reload();
+    };
+    reader.onerror = () => {
+      addToast({ type: 'error', title: 'Ошибка при чтении файла резервной копии' });
     };
     reader.readAsText(file);
   };
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="space-y-5 max-w-[1680px] mx-auto">
       {/* Page Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -120,7 +158,7 @@ export const SettingsView: React.FC = () => {
             Настройки и администрирование
           </h1>
           <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
-            Разделы и столбцы, номенклатура дел, шаблоны DOCX, права доступа, аудит операций и база данных.
+            Разделы и столбцы, номенклатура дел, библиотека шаблонов документов (DOCX, PDF), шаблоны e-mail, права доступа, аудит и база данных.
           </p>
         </div>
 
@@ -141,8 +179,11 @@ export const SettingsView: React.FC = () => {
         <div className="flex items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800/80 p-1 rounded-lg border border-[#DFE6ED] dark:border-slate-700 overflow-x-auto text-xs">
           {[
             { id: 'sections', label: 'Разделы и столбцы' },
+            { id: 'expert_org', label: 'Экспертная организация' },
             { id: 'nomenclature', label: 'Номенклатура дел' },
             { id: 'docx_templates', label: 'Шаблоны DOCX' },
+            { id: 'doc_library', label: 'Библиотека документов' },
+            { id: 'email_templates', label: 'Шаблоны e-mail' },
             { id: 'users', label: 'Эксперты и права доступа' },
             { id: 'audit', label: 'Журнал аудита действий' },
             { id: 'database', label: 'Управление базой данных' },
@@ -183,6 +224,9 @@ export const SettingsView: React.FC = () => {
           <SectionColumnsManager />
         </div>
       )}
+
+      {/* TAB 0B: EXPERT ORGANIZATION */}
+      {activeSettingsTab === 'expert_org' && <ExpertOrganizationManager />}
 
       {/* TAB 1: NOMENCLATURE & NUMBERING COUNTERS */}
       {activeSettingsTab === 'nomenclature' && (
@@ -323,6 +367,16 @@ export const SettingsView: React.FC = () => {
         <NomenclatureView embedded forcedTab="templates" />
       )}
 
+      {/* TAB 1B-2: DOCUMENT TEMPLATE LIBRARY (DOCX, PDF FOR EMAILS) */}
+      {activeSettingsTab === 'doc_library' && <DocumentLibrary />}
+
+      {/* TAB 1C: EMAIL TEMPLATES */}
+      {activeSettingsTab === 'email_templates' && (
+        <EmailTemplatesManager
+          onOpenDocumentLibrary={() => setActiveSettingsTab('doc_library')}
+        />
+      )}
+
       {/* TAB 2: EXPERTS DIRECTORY */}
       {activeSettingsTab === 'users' && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
@@ -392,7 +446,7 @@ export const SettingsView: React.FC = () => {
             </span>
           </div>
 
-          <div className="overflow-x-auto max-h-[600px]">
+          <TableScrollArea className="overflow-x-auto max-h-[600px]" title="Таблица прокручивается по горизонтали">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-100 dark:border-slate-800 text-[10px] font-bold uppercase text-slate-500 sticky top-0">
                 <tr>
@@ -427,7 +481,7 @@ export const SettingsView: React.FC = () => {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScrollArea>
         </div>
       )}
 
@@ -440,7 +494,7 @@ export const SettingsView: React.FC = () => {
               <span>Резервное копирование и обслуживание базы данных</span>
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              Экспорт и импорт базы данных CRM (клиенты, ОПО, экспертизы, задачи, чек-листы)
+              Версионированный экспорт и импорт всех {Object.keys(STORAGE_KEYS).length} разделов localStorage CRM (организации, ОПО, экспертизы, задачи, реестр, НПА, шаблоны, настройки)
             </p>
           </div>
 
@@ -472,15 +526,22 @@ export const SettingsView: React.FC = () => {
                 <span>Восстановление из файла (JSON)</span>
               </div>
               <p className="text-xs text-slate-400">
-                Загрузите ранее сохранённый файл бэкапа для восстановления всех таблиц.
+                Загрузите файл бэкапа CRM-PB. Доступно администратору и оператору; перед перезаписью потребуется подтверждение.
               </p>
-              <label className="pearl-btn pearl-btn-primary h-8 px-3 text-xs gap-1.5 rounded-lg cursor-pointer">
+              <label
+                className={`pearl-btn pearl-btn-primary h-8 px-3 text-xs gap-1.5 rounded-lg ${
+                  isReadOnly ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                }`}
+                aria-disabled={isReadOnly}
+                title={isReadOnly ? 'Доступно только администратору или оператору' : undefined}
+              >
                 <Upload className="w-3.5 h-3.5 relative z-10" />
                 <span className="relative z-10">Выбрать JSON файл</span>
                 <input
                   type="file"
                   accept=".json"
                   onChange={handleBackupImport}
+                  disabled={isReadOnly}
                   className="hidden"
                 />
               </label>

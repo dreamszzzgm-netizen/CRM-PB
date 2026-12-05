@@ -13,13 +13,151 @@ export interface User {
 
 export type HazardClass = 'I' | 'II' | 'III' | 'IV';
 
+export type TechnicalDeviceNumberType = 'factory' | 'inventory';
+
+export interface OpoTechnicalDevice {
+  id: string;
+  name: string;
+  brandModel?: string;
+  numberType: TechnicalDeviceNumberType;
+  numberValue?: string;
+  regNumber?: string;
+  characteristics?: string;
+  manufactureYear?: string;
+  commissioningYear?: string;
+}
+
+export interface OpoBuildingStructure {
+  id: string;
+  name: string;
+  area?: string;
+  width?: string;
+  length?: string;
+  height?: string;
+  constructionYear?: string;
+  commissioningYear?: string;
+  cadastralNumber?: string;
+}
+
+export interface OpoCharacterizingCompositionRow {
+  id: string;
+  siteName: string;
+  hazardBrief: string;
+  substanceAndDevices: string;
+  characteristicsAndYears: string;
+  processCodes: string;
+}
+
+export interface OpoCharacterizingInfo {
+  // Раздел 1. ОПО
+  fullName: string;
+  typicalName: string;
+  industryCode: string;
+  address: string;
+  oktmo: string;
+  commissioningDate: string;
+  ownerName: string;
+  ownerInn: string;
+
+  // Раздел 2. Процессы (работы) по прил. 1 к 116-ФЗ
+  processes: {
+    p21: boolean;
+    p22a: boolean;
+    p22b: boolean;
+    p22v: boolean;
+    p23: boolean;
+    p24: boolean;
+    p25: boolean;
+    p26: boolean;
+  };
+
+  // Раздел 3. Класс опасности ОПО
+  hazardClass: HazardClass;
+
+  // Раздел 4. Классификация ОПО
+  classification: {
+    c41: boolean;
+    c42: boolean;
+    c43: boolean;
+    c44: boolean;
+    c45: boolean;
+    c46: boolean;
+    c47: boolean;
+    c48: boolean;
+    c49: boolean;
+    c410: boolean;
+    c411Oopt: boolean;
+    c411Shelf: boolean;
+    c411Waters: boolean;
+    c411ArtificialIsland: boolean;
+    c412: boolean;
+  };
+
+  // Раздел 5. Виды деятельности, требующие лицензии
+  licenses: {
+    l51: boolean;
+    l52: boolean;
+    l53: boolean;
+  };
+
+  // Раздел 6. Сведения о составе ОПО
+  compositionRows: OpoCharacterizingCompositionRow[];
+  totalHazardousSubstances: string;
+
+  // Раздел 7. Количество опасных веществ (< 500 м на других ОПО)
+  nearbyHazardousSubstances: string;
+
+  // Раздел 8. Заявитель (ЮЛ и ИП)
+  applicant: {
+    // 8.1 Юридическое лицо
+    orgFullName: string;
+    orgShortName: string;
+    orgInn: string;
+    orgOgrn: string;
+    directorPosition: string;
+    directorFullName: string;
+    orgAddress: string;
+    directorSignature: string;
+    signDate: string;
+    // Индивидуальный предприниматель
+    ipFullName: string;
+    ipInn: string;
+    ipOgrnip: string;
+    ipPassportAddress: string;
+    ipSignature: string;
+    ipSignDate: string;
+  };
+
+  // Раздел 9. Реквизиты ОПО и территориального органа Ростехнадзора
+  rtnDetails: {
+    regNumber: string;
+    tempNumber: string;
+    regDate: string;
+    changeDate: string;
+    registeringBody: string;
+    authorizedPosition: string;
+    authorizedFullName: string;
+    authorizedSignature: string;
+    authorizedSignDate: string;
+  };
+
+  // Блок достоверности в конце документа
+  reliabilitySigner: string;
+  reliabilityDate: string;
+  updatedAt?: string;
+}
+
 export interface HazardObject {
   id: string;
   organizationId: string;
   name: string;
   address: string;
   regNumber: string;
+  factoryNumber?: string;
   hazardClass: HazardClass;
+  technicalDevices?: OpoTechnicalDevice[];
+  buildingsStructures?: OpoBuildingStructure[];
+  characterizingInfo?: OpoCharacterizingInfo;
   createdAt: string;
   updatedAt: string;
 }
@@ -42,7 +180,7 @@ export interface DocumentItem {
   updatedAt: string;
 }
 
-export type ExpertiseType = 'ЗС' | 'ТУ' | 'ПМЛА' | 'Декларация' | 'Здания' | 'Технические устройства' | 'Прочее';
+export type ExpertiseType = 'ТУ' | 'ЗС' | 'ТП' | 'ДК' | 'ДЛ';
 export type ExpertiseStatusVerdict = 'in_progress' | 'approved' | 'registered' | 'expired' | 'rejected';
 
 export interface Expertise {
@@ -55,12 +193,18 @@ export interface Expertise {
   term: number; // 1-5 лет
   endDate: string;
   expertName: string;
+  expertNames?: string[];
   importKey?: string;
   status: ExpertiseStatusVerdict;
   regNumber?: string;
   regDate?: string;
   conclusionNumber?: string;
   verdict?: string;
+  expertiseObject?: string;
+  objectPurpose?: string;
+  expertOrgInn?: string;
+  regionalOffice?: string;
+  attachedDocuments?: string;
   applicantInn?: string;
   applicantName?: string;
   objectCategory?: string;
@@ -71,6 +215,10 @@ export interface Expertise {
   nomenclatureId?: string;
   nomenclatureIndex?: string;
   participants?: ExpertiseParticipant[];
+  orderNumber?: string;
+  orderDate?: string;
+  objectSerialNumber?: string;
+  objectUsageMode?: 'planned' | 'operating';
   createdAt: string;
   updatedAt: string;
 }
@@ -150,6 +298,7 @@ export interface OrgContact {
 export interface Organization {
   id: string;
   name: string;
+  shortName?: string;
   orgType?: OrgType;
   legalForm?: LegalForm | string;
   inn: string;
@@ -157,7 +306,9 @@ export interface Organization {
   ogrn?: string;
   ogrnip?: string;
   phone: string;
+  responsiblePhone?: string;
   email: string;
+  additionalEmail?: string;
   address?: string;
   legalAddress?: string;
   actualAddress?: string;
@@ -205,6 +356,8 @@ export interface TaskChecklistItem {
   isChecked: boolean;
   checkedAt?: string;
   sortOrder: number;
+  assigneeId?: string;
+  dueDate?: string;
 }
 
 export interface TaskOpoLink {
@@ -261,6 +414,7 @@ export interface Task {
   priority: TaskPriority;
   status: TaskStatus;
   taskType: TaskType;
+  expertiseId?: string;
   tags: string[];
   templateTasks?: string[];
   isTemplateBased?: boolean;
@@ -273,7 +427,12 @@ export interface Task {
   fileUrl?: string;
   fileName?: string;
   attachments?: TaskAttachment[];
+  /** Устаревшая одиночная зависимость; сохраняется для обратной совместимости. */
   predecessorId?: string;
+  /** Фактические зависимости задачи внутри проекта (может быть несколько). */
+  dependsOnTaskIds?: string[];
+  projectId?: string;
+  projectStageId?: string;
   projectTemplateId?: string;
   nomenclatureId?: string;
   nomenclatureIndex?: string;
@@ -309,8 +468,14 @@ export interface ProjectTemplateTask {
   title: string;
   taskType: TaskType;
   priority: TaskPriority;
+  /** Плановый срок в днях от даты старта проекта. */
   daysToDeadline: number;
+  /** Устаревшая одиночная зависимость; поддерживается для старых шаблонов. */
   predecessorIndex?: number;
+  /** Несколько предыдущих задач этапа. */
+  predecessorIndexes?: number[];
+  /** Необязательную задачу можно исключить при создании проекта. */
+  isMandatory?: boolean;
   description?: string;
 }
 
@@ -320,6 +485,59 @@ export interface ProjectTemplate {
   description: string;
   tasks: ProjectTemplateTask[];
   createdAt: string;
+}
+
+export type ProjectStatus = 'new' | 'in_progress' | 'paused' | 'completed' | 'cancelled';
+
+export type ProjectStageStatus = 'pending' | 'ready' | 'active' | 'completed' | 'skipped';
+
+export interface ProjectStage {
+  id: string;
+  projectId: string;
+  title: string;
+  description?: string;
+  order: number;
+  isMandatory: boolean;
+  taskIds: string[];
+  plannedStartDate?: string;
+  plannedEndDate?: string;
+  status: ProjectStageStatus;
+  completedAt?: string;
+}
+
+export interface ProjectDependency {
+  id: string;
+  projectId: string;
+  taskId: string;
+  dependsOnTaskId: string;
+  type: 'finish_to_start';
+}
+
+export interface Project {
+  id: string;
+  number: string;
+  name: string;
+  description: string;
+  organizationId: string;
+  hazardObjectId?: string;
+  /** Вид работ, если проект создан вручную. */
+  taskType?: TaskType;
+  templateId?: string;
+  templateName?: string;
+  managerId: string;
+  assigneeIds: string[];
+  startDate: string;
+  plannedEndDate: string;
+  actualEndDate?: string;
+  status: ProjectStatus;
+  pauseReason?: string;
+  cancelReason?: string;
+  /** Ключ идемпотентности, защищает от повторного создания при двойной отправке. */
+  creationKey?: string;
+  stages: ProjectStage[];
+  dependencies: ProjectDependency[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ImportReport {
@@ -389,6 +607,7 @@ export interface NotificationSettings {
 export type SectionId =
   | 'organizations'
   | 'tasks'
+  | 'projects'
   | 'expertises'
   | 'npa'
   | 'calendar'
@@ -542,6 +761,198 @@ export interface ExpertiseParticipant {
   id: string;
   fullName: string;
   role: string;
+  certificateType?: string;
+  certificateNumber?: string;
+  attestationArea?: string;
+  category?: string;
+  issuedAt?: string;
+  validUntil?: string;
 }
 
+export type ExpertOrgEmployeeCategory =
+  | 'expert_epb'
+  | 'ndt_specialist'
+  | 'manager'
+  | 'staff';
 
+export const EXPERT_ORG_EMPLOYEE_CATEGORY_LABELS: Record<
+  ExpertOrgEmployeeCategory,
+  string
+> = {
+  expert_epb: 'Эксперт ЭПБ',
+  ndt_specialist: 'Специалист НК',
+  manager: 'Руководитель / ГИП',
+  staff: 'Инженер / специалист',
+};
+
+export interface ExpertOrgEmployee {
+  id: string;
+  fullName: string;
+  position: string;
+  category: ExpertOrgEmployeeCategory;
+  attestationNumber?: string;
+  attestationArea?: string;
+  expertCategory?: string;
+  attestationIssuedAt?: string;
+  attestationValidUntil?: string;
+  ndtMethods?: string[];
+  phone?: string;
+  email?: string;
+  isActive: boolean;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExpertOrgProfile {
+  fullName: string;
+  shortName: string;
+  legalAddress: string;
+  postalAddress: string;
+  inn: string;
+  kpp: string;
+  ogrn?: string;
+  phone: string;
+  email: string;
+  directorPosition: string;
+  directorName: string;
+  city: string;
+  licenseNumber: string;
+  licenseDate: string;
+  licenseTempNumber: string;
+  licenseTerm: string;
+  licenseIsUnlimited?: boolean;
+  licenseValidUntil?: string;
+  licenseAuthority?: string;
+  licenseWorkTypes?: ExpertiseType[];
+  licenseNotes?: string;
+  lnkCertNumber: string;
+  lnkRegDate: string;
+  lnkValidUntil: string;
+  lnkName?: string;
+  lnkAccreditationBody?: string;
+  lnkHeadName?: string;
+  lnkAddress?: string;
+  lnkMethods?: string[];
+  lnkObjectsScope?: string;
+}
+
+export type CalendarEventType =
+  | 'meeting'
+  | 'visit'
+  | 'inspection'
+  | 'deadline'
+  | 'reminder'
+  | 'other';
+
+export const CALENDAR_EVENT_TYPE_LABELS: Record<CalendarEventType, string> = {
+  meeting: 'Совещание / встреча',
+  visit: 'Выезд на ОПО',
+  inspection: 'Проверка / обследование',
+  deadline: 'Контрольный срок',
+  reminder: 'Напоминание',
+  other: 'Прочее событие',
+};
+
+export interface CalendarEventItem {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  time?: string; // HH:mm
+  eventType: CalendarEventType;
+  description?: string;
+  taskId?: string;
+  organizationId?: string;
+  createdById: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CalendarColorKey =
+  | 'blue'
+  | 'purple'
+  | 'amber'
+  | 'emerald'
+  | 'cyan'
+  | 'indigo'
+  | 'orange'
+  | 'rose'
+  | 'teal'
+  | 'slate';
+
+export type TaskTypeCalendarColors = Record<TaskType, CalendarColorKey>;
+
+// ==================== ШАБЛОНЫ E-MAIL ПИСЕМ ====================
+export type EmailTemplateCategory =
+  | 'documents_request'
+  | 'visit_notice'
+  | 'draft_ready'
+  | 'rtn_registered'
+  | 'renewal_reminder'
+  | 'general';
+
+export type DocumentLibraryCategory =
+  | 'contract_form'
+  | 'regulation'
+  | 'checklist_memo'
+  | 'application_form'
+  | 'commercial_offer'
+  | 'other';
+
+export interface DocumentLibraryItem {
+  id: string;
+  name: string;
+  category: DocumentLibraryCategory;
+  description?: string;
+  fileName: string;
+  fileSize: number;
+  fileType: string;
+  dataUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+  authorName: string;
+}
+
+export interface EmailTemplateAttachment {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  dataUrl?: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+}
+
+export interface EmailTemplateVersion {
+  id: string;
+  version: number;
+  name: string;
+  category: EmailTemplateCategory;
+  subject: string;
+  body: string;
+  description?: string;
+  attachments?: EmailTemplateAttachment[];
+  libraryDocumentIds?: string[];
+  savedAt: string;
+  savedBy: string;
+  comment?: string;
+  restoredFromVersion?: number;
+}
+
+export interface EmailTemplate {
+  id: string;
+  name: string;
+  category: EmailTemplateCategory;
+  subject: string;
+  body: string;
+  description?: string;
+  attachments?: EmailTemplateAttachment[];
+  libraryDocumentIds?: string[];
+  isDefault?: boolean;
+  version?: number;
+  versions?: EmailTemplateVersion[];
+  createdAt: string;
+  updatedAt: string;
+  authorName: string;
+}

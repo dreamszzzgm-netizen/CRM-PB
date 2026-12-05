@@ -1,9 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useApp } from "../../context/AppContext";
-import { exportOrganizationsXLS, exportTasksXLS } from "../../lib/export-xls";
+import {
+  exportCrmExpertisesXLS,
+  exportOrganizationsXLS,
+  exportTasksXLS,
+} from "../../lib/export-xls";
 import { exportTasksCSV } from "../../lib/export-csv";
 import { exportTaskAnalyticsReportPDF } from "../../lib/export-pdf";
 import { getVisibleConfigItems } from "../../lib/ui-config";
+import { buildExpertiseUnifiedRows } from "../../lib/expertise-unified";
+import { EXPERTISE_TYPE_OPTIONS, getExpertiseTypeLabel } from "../../lib/expertise-draft";
+import { ExpertiseMonthlyWorkloadChart } from "../expertises/ExpertiseMonthlyWorkloadChart";
 import { TableColumnsConfigModal } from "../settings/TableColumnsConfigModal";
 import {
   AlertTriangle,
@@ -163,6 +170,7 @@ export const ReportsView: React.FC = () => {
     hazardObjects,
     documents,
     expertises,
+    zepbRegistry,
     tasks,
     users,
     currentUser,
@@ -266,13 +274,25 @@ export const ReportsView: React.FC = () => {
 
   // Expertise type breakdown
   const expByType = useMemo(
-    () => [
-      { type: "ТУ", label: "Технические устройства (ТУ)", count: expertises.filter((e) => e.type === "ТУ").length, tone: "blue" as const },
-      { type: "ЗС", label: "Здания и сооружения (ЗС)", count: expertises.filter((e) => e.type === "ЗС").length, tone: "ink" as const },
-      { type: "ПМЛА", label: "Планы мероприятий (ПМЛА)", count: expertises.filter((e) => e.type === "ПМЛА").length, tone: "teal" as const },
-      { type: "Декларация", label: "Декларации ПБ", count: expertises.filter((e) => e.type === "Декларация").length, tone: "ochre" as const },
-    ],
+    () =>
+      EXPERTISE_TYPE_OPTIONS.map((option, index) => ({
+        type: option.value,
+        label: option.label,
+        count: expertises.filter((e) => e.type === option.value).length,
+        tone: (['blue', 'ink', 'teal', 'ochre', 'coral'] as const)[index % 5],
+      })),
     [expertises]
+  );
+
+  const unifiedExpertiseRows = useMemo(
+    () =>
+      buildExpertiseUnifiedRows({
+        expertises,
+        zepbRegistry,
+        organizations,
+        hazardObjects,
+      }),
+    [expertises, zepbRegistry, organizations, hazardObjects]
   );
 
   // Expiring items calculation (both Expertises and Documents)
@@ -288,7 +308,7 @@ export const ReportsView: React.FC = () => {
       return {
         id: e.id,
         kind: "exp" as const,
-        title: `${e.name} (${e.type})`,
+        title: `${e.name} (${getExpertiseTypeLabel(e.type)})`,
         organizationId: e.organizationId,
         regOrFile: e.regNumber || e.fileName || "На оформлении",
         endDate: e.endDate,
@@ -643,6 +663,21 @@ export const ReportsView: React.FC = () => {
   // Handlers
   const handleExportOrgsXLS = () =>
     exportOrganizationsXLS(organizations, hazardObjects, expertises);
+  const handleExportExpertisesXLS = () =>
+    exportCrmExpertisesXLS({
+      expertises,
+      organizations,
+      hazardObjects,
+      zepbRegistry,
+    });
+  const handleExportFilteredExpertisesXLS = () =>
+    exportCrmExpertisesXLS({
+      expertises: filteredExpertises,
+      organizations,
+      hazardObjects,
+      scopeLabel:
+        expQuery.trim() || expTypeFilter !== "all" ? "фильтр" : undefined,
+    });
   const handleExportTasksXLS = () => exportTasksXLS(tasks, organizations, users);
   const handleExportTasksCSV = () => exportTasksCSV(tasks, organizations, users);
   const handleDownloadReportPDF = () =>
@@ -781,6 +816,15 @@ export const ReportsView: React.FC = () => {
                   >
                     <FileSpreadsheet aria-hidden="true" />
                     <span>Клиенты XLS</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="gd-secondary"
+                    onClick={handleExportExpertisesXLS}
+                    title="Выгрузить реестр экспертиз ПБ в Excel (.xlsx)"
+                  >
+                    <FileSpreadsheet aria-hidden="true" />
+                    <span>ЭПБ XLS</span>
                   </button>
                   <button
                     type="button"
@@ -1544,6 +1588,8 @@ export const ReportsView: React.FC = () => {
                       />
                     </div>
 
+                    <ExpertiseMonthlyWorkloadChart rows={unifiedExpertiseRows} />
+
                     <GlassyPanel
                       title={`Сводный реестр заключений ЭПБ (${filteredExpertises.length})`}
                       subtitle="Заключения экспертизы промышленной безопасности с привязкой к организациям"
@@ -1567,12 +1613,22 @@ export const ReportsView: React.FC = () => {
                               onChange={(e) => setExpTypeFilter(e.target.value)}
                             >
                               <option value="all">Все типы</option>
-                              <option value="ТУ">ТУ</option>
-                              <option value="ЗС">ЗС</option>
-                              <option value="ПМЛА">ПМЛА</option>
-                              <option value="Декларация">Декларация</option>
+                              {EXPERTISE_TYPE_OPTIONS.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
                             </select>
                           </label>
+                          <button
+                            type="button"
+                            className="gd-secondary"
+                            onClick={handleExportFilteredExpertisesXLS}
+                            title="Выгрузить отображаемый список заключений ЭПБ в Excel (.xlsx)"
+                          >
+                            <FileSpreadsheet aria-hidden="true" />
+                            <span>Excel ({filteredExpertises.length})</span>
+                          </button>
                         </div>
                       }
                     >

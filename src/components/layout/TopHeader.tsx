@@ -4,10 +4,12 @@ import { SectionId, UserRole } from '../../types';
 import { GlobalSearch } from './GlobalSearch';
 import { Plus } from 'lucide-react';
 import { PearlButton } from '@/components/ui/pearl-button';
+import { ThemeToggle } from '@/components/common/ThemeToggle';
 
 const SECTION_TITLES: Record<SectionId, string> = {
   organizations: 'Организации',
   tasks: 'Задачи',
+  projects: 'Проекты',
   expertises: 'Экспертизы ПБ',
   npa: 'Справочник НПА',
   calendar: 'Календарь',
@@ -44,8 +46,9 @@ export const TopHeader: React.FC = () => {
         <GlobalSearch />
       </div>
 
-      {/* Zone 3: User context & Primary Quick Action */}
+      {/* Zone 3: Theme, user context & Primary Quick Action */}
       <div className="flex items-center gap-4 shrink-0 whitespace-nowrap">
+        <ThemeToggle />
         <div className="hidden xl:flex items-center gap-1.5 text-[12px] text-[#345064] dark:text-slate-400">
           <span className="font-medium text-[#15324B] dark:text-slate-200">
             {currentUser.fullName.split(' ')[0]} {currentUser.fullName.split(' ')[1]?.[0] || ''}.

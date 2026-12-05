@@ -1,3 +1,4 @@
+import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useMemo, useState } from 'react';
 import {
   Search,
@@ -152,7 +153,7 @@ export const NpaView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto">
+    <div className="space-y-5 max-w-[1680px] mx-auto">
       {/* Header & Unified KPI Strip */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -218,10 +219,10 @@ export const NpaView: React.FC = () => {
               Действующие
             </div>
             <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#159B72] dark:text-emerald-400">
+              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#0E7354] dark:text-emerald-400">
                 {stats.active}
               </span>
-              <span className="text-[12px] text-[#159B72] dark:text-emerald-400">
+              <span className="text-[12px] text-[#0E7354] dark:text-emerald-400">
                 Актуальны
               </span>
             </div>
@@ -236,7 +237,7 @@ export const NpaView: React.FC = () => {
               Заменены
             </div>
             <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#D98B25] dark:text-amber-400">
+              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#965510] dark:text-amber-400">
                 {stats.replaced}
               </span>
               <span className="text-[12px] text-[#345064] dark:text-slate-400">
@@ -257,7 +258,7 @@ export const NpaView: React.FC = () => {
               <span
                 className={`text-[28px] leading-none font-semibold tabular-nums ${
                   stats.repealed > 0
-                    ? 'text-[#D9364F] dark:text-rose-400'
+                    ? 'text-[#BA2138] dark:text-rose-400'
                     : 'text-[#15324B] dark:text-slate-100'
                 }`}
               >
@@ -377,7 +378,7 @@ export const NpaView: React.FC = () => {
 
       {/* Results Table (2.4) */}
       <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
+        <TableScrollArea className="overflow-x-auto" title="Таблица прокручивается по горизонтали">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[#F5F7FA] dark:bg-slate-800/60 border-b border-[#DFE6ED] dark:border-slate-800 text-[12px] font-semibold uppercase tracking-wider text-[#345064] dark:text-slate-400">
@@ -497,7 +498,7 @@ export const NpaView: React.FC = () => {
               )}
             </tbody>
           </table>
-        </div>
+        </TableScrollArea>
       </div>
 
       {isDialogOpen && (
