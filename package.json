@@ -11,7 +11,8 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "server:dev": "tsx watch server/index.ts",
-    "server:start": "tsx server/index.ts"
+    "server:start": "tsx server/index.ts",
+    "db:migrate": "tsx server/db/run-migrations.ts"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.0",
