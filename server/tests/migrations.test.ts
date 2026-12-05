@@ -41,6 +41,7 @@ describeWithDatabase('PostgreSQL migrations', () => {
     expect(firstRun).toEqual([
       '001_core.sql',
       '002_intake_indexes.sql',
+      '003_intake_field_warnings.sql',
     ]);
     expect(secondRun).toEqual([]);
   });
