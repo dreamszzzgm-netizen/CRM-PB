@@ -95,20 +95,28 @@ export class IntakeService {
       throw new Error('Intake batch is not accepting files');
     }
 
-    const safeOriginalName = originalName
-      .replace(/\\\\/g, '/')
+    const safeOriginalName = Array.from(originalName)
+      .filter((character) => {
+        const code = character.charCodeAt(0);
+        return code >= 32 && code !== 127;
+      })
+      .join('')
+      .split(String.fromCharCode(92))
+      .join('/')
       .split('/')
       .pop()
-      ?.replace(/[\\u0000-\\u001f\\u007f]/g, '')
-      .trim()
+      ?.trim()
       .slice(0, 255);
     if (!safeOriginalName) {
       throw new Error('Original file name is required');
     }
 
+    const mimeParts = mimeType.split('/');
     const safeMimeType =
-      /^[a-zA-Z0-9.+-]+\\/[a-zA-Z0-9.+-]+$/.test(mimeType) &&
-      mimeType.length <= 127
+      mimeType.length <= 127 &&
+      mimeParts.length === 2 &&
+      /^[a-zA-Z0-9.+-]+$/.test(mimeParts[0] || '') &&
+      /^[a-zA-Z0-9.+-]+$/.test(mimeParts[1] || '')
         ? mimeType
         : 'application/octet-stream';
 
@@ -331,50 +339,7 @@ export class IntakeService {
         const placeholders = Array.from(
           { length: columnsPerRow },
           (_, column) => {
-            const parameter = '
-        return `(${placeholders.join(', ')})`;
-      });
-
-      await client.query(
-        `INSERT INTO intake_fields
-          (id, batch_id, file_id, entity_type, field_path, record_group,
-           raw_value, proposed_value, normalized_value, source_locator,
-           extraction_method, status, warnings)
-         VALUES ${tuples.join(', ')}`,
-        values
-      );
-    }
-  }
-
-  private async deleteFileIfUnreferenced(
-    stored: StoredFileMetadata
-  ): Promise<void> {
-    const client = await this.database.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-        stored.sha256,
-      ]);
-      const references = await client.query<{ count: string }>(
-        'SELECT COUNT(*)::text AS count FROM intake_files WHERE storage_key = $1',
-        [stored.storageKey]
-      );
-      if (references.rows[0]?.count === '0') {
-        await this.fileStorage.deleteFile(stored.storageKey);
-      }
-      await client.query('COMMIT');
-    } catch {
-      try {
-        await client.query('ROLLBACK');
-      } catch {
-        // Cleanup is best effort; the original request failure is already known.
-      }
-    } finally {
-      client.release();
-    }
-  }
-}
- + String(start + column + 1);
+            const parameter = '$' + String(start + column + 1);
             return column === 9 || column === 12
               ? parameter + '::jsonb'
               : parameter;
