@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: crm-pb-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-crm_pb}
+      POSTGRES_USER: ${POSTGRES_USER:-crm_pb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - crm_pb_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-crm_pb} -d ${POSTGRES_DB:-crm_pb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  crm_pb_postgres_data:
