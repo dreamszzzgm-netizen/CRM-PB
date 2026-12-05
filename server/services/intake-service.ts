@@ -3,7 +3,6 @@ import type { Pool } from 'pg';
 import { extractDocxFields } from '../extractors/docx';
 import { extractXlsxFields } from '../extractors/xlsx';
 import type { ExtractedField } from '../extractors/types';
-import type { PrivateFileStorage, StoredFileMetadata } from './file-storage';
 
 type Database = Pick<Pool, 'query' | 'connect'>;
 
@@ -134,9 +133,8 @@ export class IntakeService {
           ? await extractDocxFields(buffer, fileId)
           : await extractXlsxFields(buffer, fileId);
     } catch (error) {
-      if (stored.createdNew) {
-        await this.deleteFileIfUnreferenced(stored);
-      }
+      // Leave unreferenced content-addressed files for a later GC job.
+      // Deleting here could race with another request that has the same hash.
       throw error;
     }
 
@@ -211,9 +209,6 @@ export class IntakeService {
       throw error;
     } finally {
       client.release();
-      if (!committed && stored.createdNew) {
-        await this.deleteFileIfUnreferenced(stored);
-      }
     }
 
     return (
@@ -356,34 +351,6 @@ export class IntakeService {
          VALUES ${tuples.join(', ')}`,
         values
       );
-    }
-  }
-
-  private async deleteFileIfUnreferenced(
-    stored: StoredFileMetadata
-  ): Promise<void> {
-    const client = await this.database.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-        stored.sha256,
-      ]);
-      const references = await client.query<{ count: string }>(
-        'SELECT COUNT(*)::text AS count FROM intake_files WHERE storage_key = $1',
-        [stored.storageKey]
-      );
-      if (references.rows[0]?.count === '0') {
-        await this.fileStorage.deleteFile(stored.storageKey);
-      }
-      await client.query('COMMIT');
-    } catch {
-      try {
-        await client.query('ROLLBACK');
-      } catch {
-        // Cleanup is best effort; the original request failure is already known.
-      }
-    } finally {
-      client.release();
     }
   }
 }
