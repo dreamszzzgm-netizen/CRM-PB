@@ -36,6 +36,17 @@ function createWorkbook(): Buffer {
   return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 }
 
+
+function createNumericInnWorkbook(): Buffer {
+  const workbook = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    ['Наименование организации', 'ИНН организации'],
+    ['ООО Север', 7707083893],
+  ]);
+  XLSX.utils.book_append_sheet(workbook, sheet, 'Организация');
+  return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
+}
+
 describeWithDatabase('intake service', () => {
   let storageDirectory: string;
   let service: IntakeService;
@@ -177,6 +188,28 @@ describeWithDatabase('intake service', () => {
     await expect(
       service.getBatch(batch.id, otherUserId)
     ).rejects.toThrow('Intake batch not found or access denied');
+  });
+
+  it('persists extraction warnings and sanitizes uploaded file names', async () => {
+    const batch = await service.createBatch(ownerId);
+
+    const added = await service.addFile(
+      batch.id,
+      ownerId,
+      'C:\\private\\organization.xlsx',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      createNumericInnWorkbook()
+    );
+
+    const review = await service.getBatch(batch.id, ownerId);
+    expect(review.files[0]?.originalName).toBe('organization.xlsx');
+    expect(review.fields).toContainEqual(
+      expect.objectContaining({
+        fieldPath: 'inn',
+        warnings: ['numeric_identifier_may_have_lost_leading_zeroes'],
+      })
+    );
+    expect(added.extractedFields).toBe(2);
   });
 
   it('rejects a file whose contents cannot be parsed and leaves no partial batch file row', async () => {
