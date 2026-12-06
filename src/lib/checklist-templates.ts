@@ -83,6 +83,7 @@ export const TASK_WORKFLOW_STATUSES: TaskStatus[] = [
   'new',
   'in_progress',
   'waiting',
+  'paused',
   'review',
   'done',
 ];
@@ -106,6 +107,11 @@ export const TASK_STATUS_META: Record<
     dotClass: 'bg-violet-500',
     pillClass: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800',
   },
+  paused: {
+    label: 'Отложена',
+    dotClass: 'bg-slate-400',
+    pillClass: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700',
+  },
   review: {
     label: 'На проверке',
     dotClass: 'bg-amber-500',
@@ -121,6 +127,33 @@ export const TASK_STATUS_META: Record<
     dotClass: 'bg-rose-500',
     pillClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
   },
+};
+
+export const WAITING_REASON_PRESETS: string[] = [
+  'Ожидаем исходные данные',
+  'Ожидаем документы от заказчика',
+  'Ожидаем согласование',
+  'Ожидаем решение руководителя',
+];
+
+export const DOCUMENT_TYPE_SUGGESTIONS: string[] = [
+  'Лицензия Ростехнадзора на эксплуатацию ОПО',
+  'Свидетельство о регистрации ОПО',
+  'Положение о производственном контроле (ППК)',
+  'План мероприятий по локализации и ликвидации аварий (ПМЛА)',
+  'Договор с аварийно-спасательным формированием (ПАСФ)',
+  'Страховой полис ОСОПО',
+  'Декларация промышленной безопасности',
+  'Сведения, характеризующие ОПО',
+  'Паспорт технического устройства',
+  'Прочие документы',
+];
+
+export const SIMPLE_TASK_TYPES: TaskType[] = ['dogovor', 'consultation', 'other'];
+
+export const shouldAutoCreateChecklist = (taskType?: TaskType): boolean => {
+  if (!taskType) return true;
+  return !SIMPLE_TASK_TYPES.includes(taskType);
 };
 
 const STANDARD_OTHER_CHECKLIST: string[] = [
@@ -177,3 +210,52 @@ export const EXPERTISE_LIFECYCLE_LABELS = {
     color: 'bg-emerald-100 text-emerald-800 border-emerald-200',
   },
 };
+
+export interface ChecklistGroupPreset {
+  id: string;
+  title: string;
+  description: string;
+  items: string[];
+}
+
+export const CHECKLIST_GROUP_PRESETS: ChecklistGroupPreset[] = [
+  {
+    id: 'empty',
+    title: 'Пустой чек-лист',
+    description: 'Создать новый чек-лист и добавить пункты вручную',
+    items: [],
+  },
+  {
+    id: 'client_docs',
+    title: 'Пакет документов от заказчика',
+    description: 'Контроль получения исходно-разрешительной и технической документации',
+    items: [
+      'Запросить сведения, характеризующие ОПО, и карту учёта',
+      'Получить паспорта и руководства по эксплуатации оборудования',
+      'Проверить предыдущие заключения ЭПБ и предписания РТН',
+      'Получить подписанный договор и реквизиты организации',
+    ],
+  },
+  {
+    id: 'field_inspection',
+    title: 'Выезд и обследование ОПО',
+    description: 'Подготовка к выезду, инструментальный контроль и фотофиксация',
+    items: [
+      'Согласовать дату выезда и оформление пропусков на объект',
+      'Провести визуальный и измерительный контроль (ВИК)',
+      'Выполнить толщинометрию / неразрушающий контроль (НК)',
+      'Оформить акт обследования и фотофиксацию замечаний',
+    ],
+  },
+  {
+    id: 'rtn_registration',
+    title: 'Нормоконтроль и реестр РТН',
+    description: 'Проверка оформления заключения, ЭЦП и подача заявления',
+    items: [
+      'Провести внутренний нормоконтроль заключения ЭПБ',
+      'Подписать заключение усиленной квалифицированной ЭЦП',
+      'Сформировать заявление о внесении в реестр Ростехнадзора',
+      'Получить уведомление о регистрации и передать заказчику',
+    ],
+  },
+];

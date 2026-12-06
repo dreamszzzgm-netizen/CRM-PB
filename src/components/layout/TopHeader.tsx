@@ -24,7 +24,7 @@ const ROLE_SHORT_LABELS: Record<UserRole, string> = {
 };
 
 export const TopHeader: React.FC = () => {
-  const { activeTab, currentUser, setActiveTab, setIsNewTaskOpen } = useApp();
+  const { activeTab, currentUser, setActiveTab, openNewTaskDialog } = useApp();
 
   return (
     <header className="hidden md:flex sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-[#DFE6ED] dark:border-slate-800 px-6 lg:px-8 items-center justify-between gap-8 shrink-0">
@@ -63,7 +63,7 @@ export const TopHeader: React.FC = () => {
             size="sm"
             onClick={() => {
               setActiveTab('tasks');
-              setIsNewTaskOpen(true);
+              openNewTaskDialog();
             }}
             icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />}
           >

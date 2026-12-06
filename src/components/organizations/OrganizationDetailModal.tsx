@@ -156,7 +156,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
     nomenclatureItems,
     issueNomenclatureNumber,
     addToast,
-    setIsNewTaskOpen,
+    openNewTaskDialog,
     setSelectedTaskId,
     setActiveTab,
     selectedOrgSubTab,
@@ -1081,7 +1081,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       size="xs"
                       onClick={() => {
                         onClose();
-                        setIsNewTaskOpen(true);
+                        openNewTaskDialog({ organizationId: org.id });
                       }}
                       icon={<Plus className="w-3.5 h-3.5" />}
                     >
@@ -1944,6 +1944,20 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                             >
                               Сформировать Сведения, характеризующие ОПО
                             </PearlButton>
+                            {!isReadOnly && !org.archived && (
+                              <PearlButton
+                                variant="secondary"
+                                size="xs"
+                                onClick={() => {
+                                  onClose();
+                                  openNewTaskDialog({ organizationId: org.id, opoId: opo.id });
+                                }}
+                                icon={<Plus className="w-3.5 h-3.5 text-[#0358A1]" />}
+                                title="Создать задачу с привязкой к этому ОПО"
+                              >
+                                Поставить задачу
+                              </PearlButton>
+                            )}
                           </div>
 
                           <button
@@ -2467,7 +2481,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                     size="xs"
                     onClick={() => {
                       onClose();
-                      setIsNewTaskOpen(true);
+                      openNewTaskDialog({ organizationId: org.id });
                     }}
                     icon={<Plus className="w-3.5 h-3.5" />}
                   >
@@ -2566,7 +2580,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
               }}
               onCreateContractTask={() => {
                 onClose();
-                setIsNewTaskOpen(true);
+                openNewTaskDialog({ organizationId: org.id, taskType: 'dogovor' });
               }}
               onAddContractDoc={() => {
                 resetDocFormFields('Договор с аварийно-спасательным формированием (ПАСФ)');

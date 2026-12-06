@@ -12,6 +12,8 @@ import {
   GripVertical,
   Clock,
   AlertTriangle,
+  Hourglass,
+  Archive,
 } from 'lucide-react';
 
 interface TaskKanbanProps {
@@ -24,6 +26,7 @@ const KANBAN_COLUMNS: { id: TaskStatus; title: string; color: string; badgeBg: s
   { id: 'new', title: 'Новая', color: 'border-t-blue-400', badgeBg: 'bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300' },
   { id: 'in_progress', title: 'В работе', color: 'border-t-sky-500', badgeBg: 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300' },
   { id: 'waiting', title: 'Ожидание', color: 'border-t-violet-500', badgeBg: 'bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300' },
+  { id: 'paused', title: 'Отложена', color: 'border-t-slate-400', badgeBg: 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300' },
   { id: 'review', title: 'На проверке', color: 'border-t-amber-500', badgeBg: 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300' },
   { id: 'done', title: 'Завершена', color: 'border-t-emerald-500', badgeBg: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' },
 ];
@@ -134,7 +137,7 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5 items-start">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-start">
       {KANBAN_COLUMNS.map((col) => {
         const colTasks = tasks.filter((t) => t.status === col.id);
         const isDropTarget = Boolean(
@@ -246,6 +249,28 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
                         <h4 className="font-semibold text-xs text-slate-900 dark:text-slate-100 leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                           {task.title}
                         </h4>
+
+                        {(task.isWaiting || task.archived) && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            {task.isWaiting && (
+                              <span
+                                title={task.waitingReason || 'Ожидает документов или действий заказчика'}
+                                className="inline-flex items-center gap-1 rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:border-violet-800/60 dark:bg-violet-950/60 dark:text-violet-300 max-w-full"
+                              >
+                                <Hourglass className="w-2.5 h-2.5 shrink-0" />
+                                <span className="truncate">
+                                  {task.waitingReason || 'Ожидание от заказчика'}
+                                </span>
+                              </span>
+                            )}
+                            {task.archived && (
+                              <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                <Archive className="w-2.5 h-2.5 shrink-0" />
+                                <span>Архив</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {/* Organization & OPO info */}
                         <div className="text-[11px] text-slate-500 space-y-0.5">

@@ -32,6 +32,8 @@ import {
   RotateCcw,
   Filter,
   ArrowUpDown,
+  Hourglass,
+  Archive,
 } from 'lucide-react';
 
 type DeadlineFilter = 'all' | 'overdue' | 'soon48h' | 'today' | 'week' | 'none';
@@ -46,9 +48,10 @@ const STATUS_SORT_ORDER: Record<TaskStatus, number> = {
   new: 1,
   in_progress: 2,
   waiting: 3,
-  review: 4,
-  done: 5,
-  cancelled: 6,
+  paused: 4,
+  review: 5,
+  done: 6,
+  cancelled: 7,
 };
 
 const formatShortUserName = (fullName: string): string => {
@@ -66,6 +69,7 @@ export const TasksView: React.FC = () => {
     setSelectedTaskId,
     isNewTaskOpen,
     setIsNewTaskOpen,
+    openNewTaskDialog,
     isProjectTemplateOpen,
     setIsProjectTemplateOpen,
     deleteTask,
@@ -96,6 +100,7 @@ export const TasksView: React.FC = () => {
   const [assigneeFilter, setAssigneeFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [waitingOnly, setWaitingOnly] = useState<boolean>(false);
   const [deadlineFilter, setDeadlineFilter] = useState<DeadlineFilter>('all');
   const [sortBy, setSortBy] = useState<TaskSortField>('priority');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -116,13 +121,23 @@ export const TasksView: React.FC = () => {
   weekEndDate.setDate(weekEndDate.getDate() + 7);
   const weekEndStr = formatLocalDateISO(weekEndDate);
 
-  // Metrics
-  const totalTasks = tasks.length;
-  const inProgressTasks = tasks.filter(
+  const nonArchivedTasks = useMemo(
+    () => tasks.filter((t) => !t.archived),
+    [tasks]
+  );
+  const archivedCount = tasks.length - nonArchivedTasks.length;
+  const waitingFlagCount = useMemo(
+    () => nonArchivedTasks.filter((t) => Boolean(t.isWaiting)).length,
+    [nonArchivedTasks]
+  );
+
+  // Metrics (по неархивным задачам)
+  const totalTasks = nonArchivedTasks.length;
+  const inProgressTasks = nonArchivedTasks.filter(
     (t) => t.status === 'in_progress' || t.status === 'waiting' || t.status === 'review'
   ).length;
-  const registeredExps = tasks.filter((t) => t.expertiseStatus === 'registered' || t.status === 'done').length;
-  const overdueTasks = tasks.filter(
+  const registeredExps = nonArchivedTasks.filter((t) => t.expertiseStatus === 'registered' || t.status === 'done').length;
+  const overdueTasks = nonArchivedTasks.filter(
     (t) => getTaskDeadlineUrgency(t.deadline, t.status, now).state === 'overdue'
   ).length;
 
@@ -134,7 +149,7 @@ export const TasksView: React.FC = () => {
     let none = 0;
     const refNow = new Date();
 
-    for (const task of tasks) {
+    for (const task of nonArchivedTasks) {
       const urgency = getTaskDeadlineUrgency(task.deadline, task.status, refNow);
       const dateStr = urgency.dateStr;
       const isClosed = task.status === 'done' || task.status === 'cancelled';
@@ -158,7 +173,7 @@ export const TasksView: React.FC = () => {
     }
 
     return { overdue, soon48h, today, week, none };
-  }, [tasks, todayStr, weekEndStr]);
+  }, [nonArchivedTasks, todayStr, weekEndStr]);
 
   // Filter tasks
   const filteredTasks = useMemo(() => {
@@ -166,6 +181,14 @@ export const TasksView: React.FC = () => {
     const refNow = new Date();
 
     return tasks.filter((task) => {
+      if (statusFilter === 'archived') {
+        if (!task.archived) return false;
+      } else {
+        if (task.archived) return false;
+      }
+
+      if (waitingOnly && !task.isWaiting) return false;
+
       if (query) {
         const org = organizations.find((o) => o.id === task.organizationId);
         const matchTitle = task.title.toLowerCase().includes(query);
@@ -173,7 +196,8 @@ export const TasksView: React.FC = () => {
         const matchNum = (task.expertiseNumber || '').toLowerCase().includes(query);
         const matchReg = (task.registryNumber || '').toLowerCase().includes(query);
         const matchTags = (task.tags || []).some((t) => t.toLowerCase().includes(query));
-        if (!matchTitle && !matchOrg && !matchNum && !matchReg && !matchTags) return false;
+        const matchWaiting = (task.waitingReason || '').toLowerCase().includes(query);
+        if (!matchTitle && !matchOrg && !matchNum && !matchReg && !matchTags && !matchWaiting) return false;
       }
 
       if (typeFilter !== 'all' && task.taskType !== typeFilter) return false;
@@ -188,7 +212,7 @@ export const TasksView: React.FC = () => {
       if (priorityFilter !== 'all' && task.priority !== priorityFilter) return false;
       if (statusFilter === 'active') {
         if (task.status === 'done' || task.status === 'cancelled') return false;
-      } else if (statusFilter !== 'all' && task.status !== statusFilter) {
+      } else if (statusFilter !== 'all' && statusFilter !== 'archived' && task.status !== statusFilter) {
         return false;
       }
 
@@ -222,6 +246,7 @@ export const TasksView: React.FC = () => {
     assigneeFilter,
     priorityFilter,
     statusFilter,
+    waitingOnly,
     deadlineFilter,
     todayStr,
     weekEndStr,
@@ -275,7 +300,7 @@ export const TasksView: React.FC = () => {
 
   const priorityCounts = useMemo(() => {
     const counts: Record<TaskPriority, number> = { high: 0, medium: 0, low: 0 };
-    for (const task of tasks) {
+    for (const task of nonArchivedTasks) {
       if (statusFilter === 'active' && (task.status === 'done' || task.status === 'cancelled')) {
         continue;
       }
@@ -284,7 +309,7 @@ export const TasksView: React.FC = () => {
       }
     }
     return counts;
-  }, [tasks, statusFilter]);
+  }, [nonArchivedTasks, statusFilter]);
 
   const handleSortColumn = (field: TaskSortField) => {
     if (sortBy === field) {
@@ -302,6 +327,7 @@ export const TasksView: React.FC = () => {
     assigneeFilter !== 'all' ||
     priorityFilter !== 'all' ||
     statusFilter !== 'all' ||
+    waitingOnly ||
     deadlineFilter !== 'all';
 
   const handleResetFilters = () => {
@@ -311,6 +337,7 @@ export const TasksView: React.FC = () => {
     setAssigneeFilter('all');
     setPriorityFilter('all');
     setStatusFilter('all');
+    setWaitingOnly(false);
     setDeadlineFilter('all');
     setSortBy('priority');
     setSortOrder('desc');
@@ -431,7 +458,7 @@ export const TasksView: React.FC = () => {
 
       {/* Recharts Analytics Dashboard */}
       <TasksAnalyticsDashboard
-        tasks={tasks}
+        tasks={nonArchivedTasks}
         activeStatusFilter={statusFilter}
         activeDeadlineFilter={deadlineFilter}
         onToggleStatusFilter={(status) =>
@@ -545,10 +572,7 @@ export const TasksView: React.FC = () => {
               <PearlButton
                 variant="primary"
                 size="sm"
-                onClick={() => {
-                  setSelectedTaskId(null);
-                  setIsNewTaskOpen(true);
-                }}
+                onClick={() => openNewTaskDialog()}
                 icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />}
               >
                 Создать задачу
@@ -630,14 +654,16 @@ export const TasksView: React.FC = () => {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full h-8 bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 rounded-md px-2 text-xs text-[#15324B] dark:text-slate-200 focus:outline-none focus:border-[#0358A1]"
             >
-              <option value="all">Все статусы</option>
-              <option value="active">Активные (в работе)</option>
+              <option value="all">Все активные и закрытые</option>
+              <option value="active">Только в работе</option>
               <option value="new">Новая</option>
               <option value="in_progress">В работе</option>
-              <option value="waiting">Ожидание</option>
+              <option value="waiting">Ожидание (проект)</option>
+              <option value="paused">Отложена</option>
               <option value="review">На проверке</option>
               <option value="done">Завершена</option>
               <option value="cancelled">Отменена</option>
+              <option value="archived">Архив ({archivedCount})</option>
             </select>
           </div>
 
@@ -720,6 +746,46 @@ export const TasksView: React.FC = () => {
               }`}
             >
               <span className="relative z-10 whitespace-nowrap">Только активные</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWaitingOnly((prev) => !prev)}
+              className={`pearl-btn h-7 px-2.5 rounded-lg text-[11px] gap-1 ${
+                waitingOnly ? 'pearl-btn-primary' : 'pearl-btn-secondary'
+              }`}
+            >
+              <Hourglass className="w-3 h-3 relative z-10 shrink-0" />
+              <span className="relative z-10 whitespace-nowrap">На ожидании</span>
+              {waitingFlagCount > 0 && (
+                <span
+                  className={`relative z-10 text-[10px] tabular-nums font-semibold ${
+                    waitingOnly ? 'text-white/85' : 'text-violet-600 dark:text-violet-400'
+                  }`}
+                >
+                  {waitingFlagCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter((prev) => (prev === 'archived' ? 'all' : 'archived'))}
+              className={`pearl-btn h-7 px-2.5 rounded-lg text-[11px] gap-1 ${
+                statusFilter === 'archived' ? 'pearl-btn-primary' : 'pearl-btn-secondary'
+              }`}
+            >
+              <Archive className="w-3 h-3 relative z-10 shrink-0" />
+              <span className="relative z-10 whitespace-nowrap">Архив</span>
+              {archivedCount > 0 && (
+                <span
+                  className={`relative z-10 text-[10px] tabular-nums font-semibold ${
+                    statusFilter === 'archived' ? 'text-white/85' : 'text-[#345064] dark:text-slate-400'
+                  }`}
+                >
+                  {archivedCount}
+                </span>
+              )}
             </button>
 
             <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />

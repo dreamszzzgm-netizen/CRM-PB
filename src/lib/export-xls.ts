@@ -47,6 +47,7 @@ export function exportTasksXLS(tasks: Task[], organizations: Organization[], use
       new: 'Новая',
       in_progress: 'В работе',
       waiting: 'Ожидание',
+      paused: 'Отложена',
       review: 'На проверке',
       done: 'Завершена',
       cancelled: 'Отменена',

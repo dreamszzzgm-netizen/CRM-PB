@@ -21,6 +21,7 @@ import {
   CalendarEventItem,
   TaskTypeCalendarColors,
   TaskChecklistItem,
+  TaskType,
   EmailTemplate,
   DocumentLibraryCategory,
   DocumentLibraryItem,
@@ -65,8 +66,18 @@ import {
   setOrganizationArchived as archiveStorageOrganization,
   saveTask,
   deleteTask as deleteStorageTask,
+  cloneTask as cloneStorageTask,
+  setTaskArchived as setStorageTaskArchived,
+  setTaskWaiting as setStorageTaskWaiting,
+  registerTaskReceivedDocument as registerStorageTaskReceivedDocument,
+  linkExistingDocumentToTask as linkStorageExistingDocumentToTask,
+  unlinkDocumentFromTask as unlinkStorageDocumentFromTask,
+  type RegisterTaskReceivedDocumentInput,
   toggleTaskChecklistItem as toggleStorageChecklistItem,
   setAllTaskChecklistItems as setAllStorageChecklistItems,
+  addTaskChecklistGroup as addStorageChecklistGroup,
+  renameTaskChecklistGroup as renameStorageChecklistGroup,
+  deleteTaskChecklistGroup as deleteStorageChecklistGroup,
   addTaskChecklistItem as addStorageChecklistItem,
   updateTaskChecklistItem as updateStorageChecklistItem,
   deleteTaskChecklistItem as deleteStorageChecklistItem,
@@ -155,6 +166,14 @@ export interface ToastMessage {
   message?: string;
 }
 
+export interface TaskDraftPreset {
+  organizationId?: string;
+  opoId?: string;
+  projectId?: string;
+  taskType?: TaskType;
+  title?: string;
+}
+
 interface AppContextType {
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
@@ -202,6 +221,8 @@ interface AppContextType {
   setIsNewOrgOpen: (open: boolean) => void;
   isNewTaskOpen: boolean;
   setIsNewTaskOpen: (open: boolean) => void;
+  taskDraftPreset: TaskDraftPreset | null;
+  openNewTaskDialog: (preset?: TaskDraftPreset) => void;
   isProjectTemplateOpen: boolean;
   setIsProjectTemplateOpen: (open: boolean) => void;
   isProjectCreateOpen: boolean;
@@ -227,18 +248,30 @@ interface AppContextType {
   setOrgArchived: (id: string, archived: boolean) => void;
   createOrUpdateTask: (task: Partial<Task> & { title: string; organizationId: string }) => Task | null;
   deleteTask: (id: string) => void;
+  cloneTask: (id: string) => Task | undefined;
+  setTaskArchived: (id: string, archived: boolean) => Task | undefined;
+  setTaskWaiting: (id: string, isWaiting: boolean, waitingReason?: string) => Task | undefined;
+  registerTaskReceivedDocument: (
+    taskId: string,
+    input: RegisterTaskReceivedDocumentInput
+  ) => { document: DocumentItem; task: Task };
+  linkExistingDocumentToTask: (taskId: string, documentId: string) => Task | undefined;
+  unlinkDocumentFromTask: (taskId: string, documentId: string) => Task | undefined;
   toggleChecklist: (taskId: string, itemId: string) => void;
-  setAllTaskSubtasks: (taskId: string, isChecked: boolean) => void;
-  addTaskSubtask: (taskId: string, input: { text: string; assigneeId?: string; dueDate?: string }) => void;
+  setAllTaskSubtasks: (taskId: string, isChecked: boolean, checklistId?: string) => void;
+  addTaskChecklistGroup: (taskId: string, input: { title: string; presetItems?: string[] }) => void;
+  renameTaskChecklistGroup: (taskId: string, groupId: string, title: string) => void;
+  deleteTaskChecklistGroup: (taskId: string, groupId: string) => void;
+  addTaskSubtask: (taskId: string, input: { text: string; assigneeId?: string; dueDate?: string; checklistId?: string }) => void;
   updateTaskSubtask: (
     taskId: string,
     itemId: string,
-    patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+    patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate' | 'checklistId'>>
   ) => void;
   deleteTaskSubtask: (taskId: string, itemId: string) => void;
   reorderTaskSubtask: (taskId: string, itemId: string, direction: 'up' | 'down') => void;
-  appendTaskTemplateSubtasks: (taskId: string) => void;
-  clearCompletedTaskSubtasks: (taskId: string) => void;
+  appendTaskTemplateSubtasks: (taskId: string, checklistId?: string) => void;
+  clearCompletedTaskSubtasks: (taskId: string, checklistId?: string) => void;
   createOrUpdateOpo: (opo: Partial<HazardObject> & { organizationId: string; name: string }) => HazardObject;
   deleteOpo: (id: string) => void;
   createOrUpdateDoc: (doc: Partial<DocumentItem> & { organizationId: string; docType: string; fileName: string }) => DocumentItem;
@@ -388,7 +421,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedOrgIdState(orgId);
   }, []);
   const [isNewOrgOpen, setIsNewOrgOpen] = useState<boolean>(false);
-  const [isNewTaskOpen, setIsNewTaskOpen] = useState<boolean>(false);
+  const [isNewTaskOpen, setIsNewTaskOpenState] = useState<boolean>(false);
+  const [taskDraftPreset, setTaskDraftPreset] = useState<TaskDraftPreset | null>(null);
+  const setIsNewTaskOpen = useCallback((open: boolean) => {
+    setIsNewTaskOpenState(open);
+    if (!open) {
+      setTaskDraftPreset(null);
+    }
+  }, []);
+  const openNewTaskDialog = useCallback((preset?: TaskDraftPreset) => {
+    setSelectedTaskId(null);
+    setTaskDraftPreset(preset || null);
+    setIsNewTaskOpenState(true);
+  }, []);
   const [isProjectTemplateOpen, setIsProjectTemplateOpen] = useState<boolean>(false);
   const [isProjectCreateOpen, setIsProjectCreateOpen] = useState<boolean>(false);
   const [globalSearch, setGlobalSearch] = useState<string>('');
@@ -573,17 +618,96 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const cloneTask = (id: string) => {
+    const cloned = cloneStorageTask(id);
+    if (cloned) {
+      addToast({
+        type: 'success',
+        title: 'Создана копия задачи',
+        message: cloned.title,
+      });
+    }
+    return cloned;
+  };
+
+  const setTaskArchived = (id: string, archived: boolean) => {
+    const updated = setStorageTaskArchived(id, archived);
+    if (updated) {
+      addToast({
+        type: archived ? 'info' : 'success',
+        title: archived ? 'Задача перемещена в архив' : 'Задача восстановлена из архива',
+        message: updated.title,
+      });
+    }
+    return updated;
+  };
+
+  const setTaskWaiting = (id: string, isWaiting: boolean, waitingReason?: string) => {
+    const updated = setStorageTaskWaiting(id, isWaiting, waitingReason);
+    if (updated) {
+      addToast({
+        type: isWaiting ? 'warning' : 'success',
+        title: isWaiting ? 'Установлено ожидание' : 'Ожидание снято',
+        message: isWaiting ? updated.waitingReason : updated.title,
+      });
+    }
+    return updated;
+  };
+
+  const registerTaskReceivedDocument = (
+    taskId: string,
+    input: RegisterTaskReceivedDocumentInput
+  ) => {
+    const res = registerStorageTaskReceivedDocument(taskId, input);
+    addToast({
+      type: 'success',
+      title: 'Документ зарегистрирован в реестре',
+      message: `${res.document.docType} (${res.document.fileName})`,
+    });
+    return res;
+  };
+
+  const linkExistingDocumentToTask = (taskId: string, documentId: string) => {
+    const updated = linkStorageExistingDocumentToTask(taskId, documentId);
+    if (updated) {
+      addToast({
+        type: 'success',
+        title: 'Документ связан с задачей',
+      });
+    }
+    return updated;
+  };
+
+  const unlinkDocumentFromTask = (taskId: string, documentId: string) => {
+    return unlinkStorageDocumentFromTask(taskId, documentId);
+  };
+
   const toggleChecklist = (taskId: string, itemId: string) => {
     toggleStorageChecklistItem(taskId, itemId);
   };
 
-  const setAllTaskSubtasks = (taskId: string, isChecked: boolean) => {
-    setAllStorageChecklistItems(taskId, isChecked);
+  const setAllTaskSubtasks = (taskId: string, isChecked: boolean, checklistId?: string) => {
+    setAllStorageChecklistItems(taskId, isChecked, checklistId);
+  };
+
+  const addTaskChecklistGroup = (
+    taskId: string,
+    input: { title: string; presetItems?: string[] }
+  ) => {
+    addStorageChecklistGroup(taskId, input);
+  };
+
+  const renameTaskChecklistGroup = (taskId: string, groupId: string, title: string) => {
+    renameStorageChecklistGroup(taskId, groupId, title);
+  };
+
+  const deleteTaskChecklistGroup = (taskId: string, groupId: string) => {
+    deleteStorageChecklistGroup(taskId, groupId);
   };
 
   const addTaskSubtask = (
     taskId: string,
-    input: { text: string; assigneeId?: string; dueDate?: string }
+    input: { text: string; assigneeId?: string; dueDate?: string; checklistId?: string }
   ) => {
     addStorageChecklistItem(taskId, input);
   };
@@ -591,7 +715,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateTaskSubtask = (
     taskId: string,
     itemId: string,
-    patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+    patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate' | 'checklistId'>>
   ) => {
     updateStorageChecklistItem(taskId, itemId, patch);
   };
@@ -604,12 +728,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     reorderStorageChecklistItem(taskId, itemId, direction);
   };
 
-  const appendTaskTemplateSubtasks = (taskId: string) => {
-    appendStorageTemplateChecklistItems(taskId);
+  const appendTaskTemplateSubtasks = (taskId: string, checklistId?: string) => {
+    appendStorageTemplateChecklistItems(taskId, checklistId);
   };
 
-  const clearCompletedTaskSubtasks = (taskId: string) => {
-    clearStorageCompletedChecklistItems(taskId);
+  const clearCompletedTaskSubtasks = (taskId: string, checklistId?: string) => {
+    clearStorageCompletedChecklistItems(taskId, checklistId);
   };
 
   const createOrUpdateOpo = (opo: Partial<HazardObject> & { organizationId: string; name: string }) => {
@@ -1101,6 +1225,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsNewOrgOpen,
         isNewTaskOpen,
         setIsNewTaskOpen,
+        taskDraftPreset,
+        openNewTaskDialog,
         isProjectTemplateOpen,
         setIsProjectTemplateOpen,
         isProjectCreateOpen,
@@ -1120,8 +1246,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setOrgArchived,
         createOrUpdateTask,
         deleteTask,
+        cloneTask,
+        setTaskArchived,
+        setTaskWaiting,
+        registerTaskReceivedDocument,
+        linkExistingDocumentToTask,
+        unlinkDocumentFromTask,
         toggleChecklist,
         setAllTaskSubtasks,
+        addTaskChecklistGroup,
+        renameTaskChecklistGroup,
+        deleteTaskChecklistGroup,
         addTaskSubtask,
         updateTaskSubtask,
         deleteTaskSubtask,

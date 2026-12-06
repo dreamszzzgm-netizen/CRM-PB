@@ -346,6 +346,7 @@ export function exportTaskAnalyticsReportPDF(input: TaskAnalyticsReportInput) {
     { label: 'Новые', count: tasks.filter((t) => t.status === 'new').length, color: '#3b82f6' },
     { label: 'В работе', count: tasks.filter((t) => t.status === 'in_progress').length, color: '#f59e0b' },
     { label: 'Ожидание', count: tasks.filter((t) => t.status === 'waiting').length, color: '#8b5cf6' },
+    { label: 'Отложена', count: tasks.filter((t) => t.status === 'paused').length, color: '#64748b' },
     { label: 'На проверке', count: tasks.filter((t) => t.status === 'review').length, color: '#06b6d4' },
     { label: 'Выполнено', count: doneTasks, color: '#10b981' },
     { label: 'Отменено', count: cancelledTasks, color: '#94a3b8' },

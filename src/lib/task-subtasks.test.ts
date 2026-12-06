@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addTaskChecklistGroup,
   addTaskChecklistItem,
   appendTemplateChecklistItems,
   clearCompletedChecklistItems,
+  deleteTaskChecklistGroup,
   deleteTaskChecklistItem,
   getTaskById,
+  renameTaskChecklistGroup,
   reorderTaskChecklistItem,
   saveTask,
   setAllTaskChecklistItems,
@@ -13,6 +16,10 @@ import {
   toggleTaskChecklistItem,
   updateTaskChecklistItem,
 } from './storage';
+import {
+  DEFAULT_CHECKLIST_GROUP_ID,
+  normalizeTaskChecklists,
+} from './task-checklists';
 import { INITIAL_USERS } from './mock-data';
 import { DEFAULT_CHECKLIST_TEMPLATES } from './checklist-templates';
 
@@ -188,5 +195,92 @@ describe('task sub-tasks and checklist management', () => {
     expect(() => setAllTaskChecklistItems(task.id, true)).toThrow();
     expect(() => appendTemplateChecklistItems(task.id)).toThrow();
     expect(() => clearCompletedChecklistItems(task.id)).toThrow();
+    expect(() => addTaskChecklistGroup(task.id, { title: 'Новый чек-лист' })).toThrow();
+    expect(() => renameTaskChecklistGroup(task.id, DEFAULT_CHECKLIST_GROUP_ID, 'Новое имя')).toThrow();
+    expect(() => deleteTaskChecklistGroup(task.id, DEFAULT_CHECKLIST_GROUP_ID)).toThrow();
+  });
+
+  it('creates, renames, populates, scopes actions, moves items, and deletes multiple checklists', () => {
+    const task = saveTask({
+      title: 'Многоэтапная ЭПБ котельной',
+      organizationId: 'org-1',
+      taskType: 'expertiza_pb',
+      checklist: [
+        { id: 'base-1', taskId: '', text: 'Подписать договор', isChecked: false, sortOrder: 1 },
+      ],
+    });
+
+    // Legacy normalization creates default group automatically
+    expect(task.checklists).toHaveLength(1);
+    expect(task.checklists?.[0].id).toBe(DEFAULT_CHECKLIST_GROUP_ID);
+    expect(task.checklist?.[0].checklistId).toBe(DEFAULT_CHECKLIST_GROUP_ID);
+
+    // Add a second checklist with preset items
+    const afterGroupAdd = addTaskChecklistGroup(task.id, {
+      title: 'Выезд на ОПО',
+      presetItems: ['Провести ВИК', 'Оформить акт обследования'],
+    });
+    expect(afterGroupAdd?.checklists).toHaveLength(2);
+    const secondGroup = afterGroupAdd!.checklists![1];
+    expect(secondGroup.title).toBe('Выезд на ОПО');
+    expect(afterGroupAdd?.checklist?.filter((i) => i.checklistId === secondGroup.id)).toHaveLength(2);
+
+    // Rename second checklist and reject empty title
+    const renamed = renameTaskChecklistGroup(task.id, secondGroup.id, 'Выезд и НК на объекте');
+    expect(renamed?.checklists?.find((g) => g.id === secondGroup.id)?.title).toBe(
+      'Выезд и НК на объекте'
+    );
+    expect(() => renameTaskChecklistGroup(task.id, secondGroup.id, '   ')).toThrow();
+    expect(() => addTaskChecklistGroup(task.id, { title: '  ' })).toThrow();
+
+    // Add item specifically to the second checklist
+    const withNewItem = addTaskChecklistItem(task.id, {
+      text: 'Толщинометрия стенок',
+      checklistId: secondGroup.id,
+      dueDate: '2026-12-25',
+    });
+    const addedItem = withNewItem?.checklist?.find((i) => i.text === 'Толщинометрия стенок');
+    expect(addedItem?.checklistId).toBe(secondGroup.id);
+
+    // Scoped setAll only toggles items in the target checklist
+    const scopedChecked = setAllTaskChecklistItems(task.id, true, secondGroup.id);
+    expect(scopedChecked?.checklist?.find((i) => i.id === 'base-1')?.isChecked).toBe(false);
+    expect(
+      scopedChecked?.checklist
+        ?.filter((i) => i.checklistId === secondGroup.id)
+        .every((i) => i.isChecked)
+    ).toBe(true);
+
+    // Move item between checklists
+    const moved = updateTaskChecklistItem(task.id, addedItem!.id, {
+      checklistId: DEFAULT_CHECKLIST_GROUP_ID,
+    });
+    expect(moved?.checklist?.find((i) => i.id === addedItem!.id)?.checklistId).toBe(
+      DEFAULT_CHECKLIST_GROUP_ID
+    );
+
+    // Scoped clearCompleted only clears target checklist
+    const scopedCleared = clearCompletedChecklistItems(task.id, secondGroup.id);
+    expect(scopedCleared?.checklist?.some((i) => i.id === addedItem!.id)).toBe(true);
+    expect(
+      scopedCleared?.checklist?.filter((i) => i.checklistId === secondGroup.id)
+    ).toHaveLength(0);
+
+    // Deleting second checklist preserves default checklist and its items
+    const afterDeleteGroup = deleteTaskChecklistGroup(task.id, secondGroup.id);
+    expect(afterDeleteGroup?.checklists).toHaveLength(1);
+    expect(afterDeleteGroup?.checklist?.some((i) => i.id === 'base-1')).toBe(true);
+    expect(afterDeleteGroup?.checklist?.some((i) => i.id === addedItem!.id)).toBe(true);
+  });
+
+  it('normalizes legacy checklist items without checklists array cleanly', () => {
+    const normalized = normalizeTaskChecklists(undefined, [
+      { id: 'l1', taskId: 't1', text: 'Первый шаг', isChecked: false, sortOrder: 2 },
+      { id: 'l2', taskId: 't1', text: 'Второй шаг', isChecked: true, sortOrder: 1 },
+    ]);
+    expect(normalized.groups).toHaveLength(1);
+    expect(normalized.groups[0].id).toBe(DEFAULT_CHECKLIST_GROUP_ID);
+    expect(normalized.items.map((i) => i.id)).toEqual(['l2', 'l1']);
+    expect(normalized.items.every((i) => i.checklistId === DEFAULT_CHECKLIST_GROUP_ID)).toBe(true);
   });
 });

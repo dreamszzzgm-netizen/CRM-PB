@@ -29,6 +29,9 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
+  Hourglass,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 
 export type TaskSortField = 'default' | 'priority' | 'deadline' | 'status' | 'title' | 'createdAt';
@@ -78,7 +81,7 @@ export const TaskList: React.FC<TaskListProps> = ({
   onDeleteTask,
   onOpenColumnsConfig,
 }) => {
-  const { organizations, users, projects, createOrUpdateTask, currentUser, uiConfig } = useApp();
+  const { organizations, users, projects, createOrUpdateTask, setTaskArchived, currentUser, uiConfig } = useApp();
 
   const isReadOnly = currentUser.role === 'viewer';
 
@@ -212,6 +215,25 @@ export const TaskList: React.FC<TaskListProps> = ({
                         <div className="font-semibold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 transition-colors text-xs leading-snug">
                           {task.title}
                         </div>
+                        {(task.isWaiting || task.archived) && (
+                          <div className="flex items-center gap-1 mt-1 flex-wrap">
+                            {task.isWaiting && (
+                              <span
+                                title={task.waitingReason || 'Ожидаем документы или решение заказчика'}
+                                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-800/60 dark:bg-violet-950/60 dark:text-violet-300 font-medium max-w-full"
+                              >
+                                <Hourglass className="w-2.5 h-2.5 shrink-0" />
+                                <span className="truncate">{task.waitingReason || 'Ожидание от заказчика'}</span>
+                              </span>
+                            )}
+                            {task.archived && (
+                              <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 font-medium">
+                                <Archive className="w-2.5 h-2.5 shrink-0" />
+                                <span>Архив</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {task.expertiseNumber && (
                           <div className="font-mono text-[10px] text-blue-600 dark:text-blue-400 font-bold mt-0.5">
                             № {task.expertiseNumber}
@@ -478,14 +500,29 @@ export const TaskList: React.FC<TaskListProps> = ({
                             <ChevronRight className="w-3.5 h-3.5 relative z-10" />
                           </button>
                           {!isReadOnly && (
-                            <button
-                              type="button"
-                              onClick={() => onDeleteTask(task)}
-                              className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-rose-600"
-                              title="Удалить"
-                            >
-                              <Trash2 className="w-3.5 h-3.5 relative z-10" />
-                            </button>
+                            task.status === 'done' ? (
+                              <button
+                                type="button"
+                                onClick={() => setTaskArchived(task.id, !task.archived)}
+                                className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-blue-600"
+                                title={task.archived ? 'Восстановить из архива' : 'Архивировать завершённую задачу'}
+                              >
+                                {task.archived ? (
+                                  <ArchiveRestore className="w-3.5 h-3.5 relative z-10" />
+                                ) : (
+                                  <Archive className="w-3.5 h-3.5 relative z-10" />
+                                )}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteTask(task)}
+                                className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-rose-600"
+                                title="Удалить"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 relative z-10" />
+                              </button>
+                            )
                           )}
                         </div>
                       </td>

@@ -176,6 +176,7 @@ export interface DocumentItem {
   term: number; // 1-5 лет
   endDate: string;
   version: number;
+  sourceTaskId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -329,7 +330,7 @@ export interface Organization {
 }
 
 export type TaskPriority = 'high' | 'medium' | 'low';
-export type TaskStatus = 'new' | 'in_progress' | 'waiting' | 'review' | 'done' | 'cancelled';
+export type TaskStatus = 'new' | 'in_progress' | 'waiting' | 'paused' | 'review' | 'done' | 'cancelled';
 
 export type TaskType =
   | 'expertiza_pb'
@@ -349,12 +350,22 @@ export type ExpertiseLifecycleStatus =
   | 'completed'  // Экспертиза оформлена
   | 'registered';// Внесена в реестр экспертиз
 
+export interface TaskChecklistGroup {
+  id: string;
+  title: string;
+  sortOrder: number;
+  createdAt?: string;
+}
+
 export interface TaskChecklistItem {
   id: string;
   taskId: string;
+  checklistId?: string;
   text: string;
   isChecked: boolean;
   checkedAt?: string;
+  checkedBy?: string;
+  checkedByName?: string;
   sortOrder: number;
   assigneeId?: string;
   dueDate?: string;
@@ -376,6 +387,8 @@ export interface TaskComment {
   authorName: string;
   text: string;
   createdAt: string;
+  updatedAt?: string;
+  mentions?: string[];
 }
 
 export interface TaskHistoryItem {
@@ -427,6 +440,7 @@ export interface Task {
   fileUrl?: string;
   fileName?: string;
   attachments?: TaskAttachment[];
+  linkedDocumentIds?: string[];
   /** Устаревшая одиночная зависимость; сохраняется для обратной совместимости. */
   predecessorId?: string;
   /** Фактические зависимости задачи внутри проекта (может быть несколько). */
@@ -437,6 +451,16 @@ export interface Task {
   nomenclatureId?: string;
   nomenclatureIndex?: string;
   updatedAt: string;
+  completedAt?: string;
+  completedBy?: string;
+  completedByName?: string;
+  isWaiting?: boolean;
+  waitingReason?: string;
+  waitingUpdatedAt?: string;
+  archived?: boolean;
+  archivedAt?: string;
+  archivedBy?: string;
+  checklists?: TaskChecklistGroup[];
   checklist?: TaskChecklistItem[];
   opoLinks?: TaskOpoLink[];
 }

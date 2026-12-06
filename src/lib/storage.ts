@@ -49,7 +49,11 @@ import {
   INITIAL_NOTIFICATION_SETTINGS,
 } from './mock-data';
 import { PREDEFINED_PROJECT_TEMPLATES } from './project-templates';
-import { DEFAULT_CHECKLIST_TEMPLATES } from './checklist-templates';
+import {
+  DEFAULT_CHECKLIST_TEMPLATES,
+  TASK_STATUS_META,
+  shouldAutoCreateChecklist,
+} from './checklist-templates';
 import {
   addDaysToDateKey,
   buildProjectDependencies,
@@ -78,6 +82,17 @@ import {
   getEmailTemplateVersions,
   hasEmailTemplateChanged,
 } from './email-templates';
+import {
+  DEFAULT_CHECKLIST_GROUP_ID,
+  DEFAULT_CHECKLIST_GROUP_TITLE,
+  normalizeTaskChecklists,
+  createChecklistGroupInState,
+  renameChecklistGroupInState,
+  deleteChecklistGroupInState,
+  addChecklistItemInState,
+  reorderChecklistItemInGroup,
+  appendTemplateStepsToChecklist,
+} from './task-checklists';
 
 export const STORAGE_KEYS = {
   USERS: 'pb_users_v1',
@@ -695,6 +710,7 @@ export const saveDocument = (doc: Partial<DocumentItem> & { organizationId: stri
     term: doc.term || 5,
     endDate: doc.endDate || new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     version: doc.version || 1,
+    sourceTaskId: doc.sourceTaskId,
     createdAt: doc.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -943,55 +959,132 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
   const isNew = !taskData.id;
   const existingTask = !isNew ? list.find((t) => t.id === taskData.id) : undefined;
 
-  let checklist = taskData.checklist;
-  // If new task and checklist not provided, auto-load template
-  if (isNew && (!checklist || checklist.length === 0)) {
-    const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[taskData.taskType || 'other'] || [];
+  let checklist = taskData.checklist !== undefined ? taskData.checklist : existingTask?.checklist;
+  let checklists = taskData.checklists !== undefined ? taskData.checklists : existingTask?.checklists;
+  const resolvedTaskType = taskData.taskType || existingTask?.taskType || 'expertiza_pb';
+  // If new task and neither checklist nor checklists provided, auto-load template only for complex/expertise task types
+  if (
+    isNew &&
+    (!checklist || checklist.length === 0) &&
+    (!checklists || checklists.length === 0) &&
+    shouldAutoCreateChecklist(resolvedTaskType)
+  ) {
+    const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[resolvedTaskType] || [];
     checklist = templateSteps.map((stepText, idx) => ({
       id: `cl-${Date.now()}-${idx}`,
       taskId: '',
+      checklistId: DEFAULT_CHECKLIST_GROUP_ID,
       text: stepText,
       isChecked: false,
       sortOrder: idx + 1,
     }));
+    if (templateSteps.length > 0) {
+      checklists = [
+        {
+          id: DEFAULT_CHECKLIST_GROUP_ID,
+          title: DEFAULT_CHECKLIST_GROUP_TITLE,
+          sortOrder: 1,
+        },
+      ];
+    }
   }
 
   const taskId = taskData.id || `task-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
 
-  // Bind checklist items to taskId
-  if (checklist) {
-    checklist = checklist.map((item) => ({ ...item, taskId }));
+  // Bind checklist items to taskId and normalize groups
+  if (checklist || checklists) {
+    const normalized = normalizeTaskChecklists(checklists, checklist);
+    checklists = normalized.groups.length > 0 ? normalized.groups : undefined;
+    checklist = normalized.items.map((item) => ({ ...item, taskId }));
   }
+
+  const nowIso = new Date().toISOString();
+  const nextStatus = taskData.status || existingTask?.status || 'new';
+  const wasDone = existingTask?.status === 'done';
+  const isNowDone = nextStatus === 'done';
+
+  let completedAt = existingTask?.completedAt;
+  let completedBy = existingTask?.completedBy;
+  let completedByName = existingTask?.completedByName;
+  if (isNowDone && !wasDone) {
+    completedAt = taskData.completedAt || nowIso;
+    completedBy = taskData.completedBy || currentUser.id;
+    completedByName = taskData.completedByName || currentUser.fullName;
+  } else if (!isNowDone && wasDone) {
+    completedAt = undefined;
+    completedBy = undefined;
+    completedByName = undefined;
+  } else if (taskData.completedAt !== undefined) {
+    completedAt = taskData.completedAt;
+    completedBy = taskData.completedBy ?? completedBy;
+    completedByName = taskData.completedByName ?? completedByName;
+  }
+
+  const nextIsWaiting =
+    taskData.isWaiting !== undefined ? taskData.isWaiting : existingTask?.isWaiting;
+  const nextWaitingReason = nextIsWaiting
+    ? (taskData.waitingReason !== undefined ? taskData.waitingReason : existingTask?.waitingReason)
+    : undefined;
+  const waitingChanged =
+    Boolean(nextIsWaiting) !== Boolean(existingTask?.isWaiting) ||
+    (Boolean(nextIsWaiting) && nextWaitingReason !== existingTask?.waitingReason);
+  const nextWaitingUpdatedAt = waitingChanged
+    ? nowIso
+    : taskData.waitingUpdatedAt !== undefined
+      ? taskData.waitingUpdatedAt
+      : existingTask?.waitingUpdatedAt;
+
+  const nextArchived =
+    taskData.archived !== undefined ? taskData.archived : (existingTask?.archived || false);
+  const nextArchivedAt = nextArchived
+    ? (taskData.archivedAt || existingTask?.archivedAt || nowIso)
+    : undefined;
+  const nextArchivedBy = nextArchived
+    ? (taskData.archivedBy || existingTask?.archivedBy || currentUser.id)
+    : undefined;
 
   const item: Task = {
     id: taskId,
     title: taskData.title,
     description: taskData.description || '',
     organizationId: taskData.organizationId,
-    assigneeId: taskData.assigneeId || currentUser.id,
-    assigneeIds: taskData.assigneeIds && taskData.assigneeIds.length > 0 ? taskData.assigneeIds : [taskData.assigneeId || currentUser.id],
-    headExecutorId: taskData.headExecutorId || taskData.assigneeId || currentUser.id,
-    authorId: taskData.authorId || currentUser.id,
-    createdAt: taskData.createdAt || existingTask?.createdAt || new Date().toISOString(),
-    deadline: taskData.deadline || new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
-    reminder: taskData.reminder,
-    priority: taskData.priority || 'medium',
-    status: taskData.status || 'new',
-    taskType: taskData.taskType || 'expertiza_pb',
+    assigneeId: taskData.assigneeId || existingTask?.assigneeId || currentUser.id,
+    assigneeIds:
+      taskData.assigneeIds && taskData.assigneeIds.length > 0
+        ? taskData.assigneeIds
+        : existingTask?.assigneeIds && existingTask.assigneeIds.length > 0
+          ? existingTask.assigneeIds
+          : [taskData.assigneeId || existingTask?.assigneeId || currentUser.id],
+    headExecutorId:
+      taskData.headExecutorId || taskData.assigneeId || existingTask?.headExecutorId || existingTask?.assigneeId || currentUser.id,
+    authorId: taskData.authorId || existingTask?.authorId || currentUser.id,
+    createdAt: taskData.createdAt || existingTask?.createdAt || nowIso,
+    deadline:
+      taskData.deadline ||
+      existingTask?.deadline ||
+      new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
+    reminder: taskData.reminder !== undefined ? taskData.reminder : existingTask?.reminder,
+    priority: taskData.priority || existingTask?.priority || 'medium',
+    status: nextStatus,
+    taskType: resolvedTaskType,
     expertiseId: taskData.expertiseId !== undefined ? taskData.expertiseId : existingTask?.expertiseId,
-    tags: taskData.tags || [],
-    templateTasks: taskData.templateTasks,
-    isTemplateBased: taskData.isTemplateBased ?? false,
-    expertiseStatus: taskData.expertiseStatus || 'planned',
-    expertiseNumber: taskData.expertiseNumber,
-    expertiseDate: taskData.expertiseDate,
-    plannedVisitDate: taskData.plannedVisitDate,
-    registryNumber: taskData.registryNumber,
-    registryDate: taskData.registryDate,
-    fileUrl: taskData.fileUrl,
-    fileName: taskData.fileName,
-    attachments: taskData.attachments || [],
-    predecessorId: taskData.predecessorId,
+    tags: taskData.tags !== undefined ? taskData.tags : (existingTask?.tags || []),
+    templateTasks: taskData.templateTasks !== undefined ? taskData.templateTasks : existingTask?.templateTasks,
+    isTemplateBased: taskData.isTemplateBased ?? existingTask?.isTemplateBased ?? false,
+    expertiseStatus: taskData.expertiseStatus || existingTask?.expertiseStatus || 'planned',
+    expertiseNumber: taskData.expertiseNumber !== undefined ? taskData.expertiseNumber : existingTask?.expertiseNumber,
+    expertiseDate: taskData.expertiseDate !== undefined ? taskData.expertiseDate : existingTask?.expertiseDate,
+    plannedVisitDate: taskData.plannedVisitDate !== undefined ? taskData.plannedVisitDate : existingTask?.plannedVisitDate,
+    registryNumber: taskData.registryNumber !== undefined ? taskData.registryNumber : existingTask?.registryNumber,
+    registryDate: taskData.registryDate !== undefined ? taskData.registryDate : existingTask?.registryDate,
+    fileUrl: taskData.fileUrl !== undefined ? taskData.fileUrl : existingTask?.fileUrl,
+    fileName: taskData.fileName !== undefined ? taskData.fileName : existingTask?.fileName,
+    attachments: taskData.attachments !== undefined ? taskData.attachments : (existingTask?.attachments || []),
+    linkedDocumentIds:
+      taskData.linkedDocumentIds !== undefined
+        ? Array.from(new Set(taskData.linkedDocumentIds))
+        : (existingTask?.linkedDocumentIds || []),
+    predecessorId: taskData.predecessorId !== undefined ? taskData.predecessorId : existingTask?.predecessorId,
     dependsOnTaskIds:
       taskData.dependsOnTaskIds !== undefined
         ? taskData.dependsOnTaskIds
@@ -1002,12 +1095,25 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
       taskData.projectStageId !== undefined
         ? taskData.projectStageId
         : existingTask?.projectStageId,
-    projectTemplateId: taskData.projectTemplateId,
-    nomenclatureId: taskData.nomenclatureId,
-    nomenclatureIndex: taskData.nomenclatureIndex,
-    updatedAt: new Date().toISOString(),
+    projectTemplateId:
+      taskData.projectTemplateId !== undefined ? taskData.projectTemplateId : existingTask?.projectTemplateId,
+    nomenclatureId:
+      taskData.nomenclatureId !== undefined ? taskData.nomenclatureId : existingTask?.nomenclatureId,
+    nomenclatureIndex:
+      taskData.nomenclatureIndex !== undefined ? taskData.nomenclatureIndex : existingTask?.nomenclatureIndex,
+    updatedAt: nowIso,
+    completedAt,
+    completedBy,
+    completedByName,
+    isWaiting: nextIsWaiting,
+    waitingReason: nextWaitingReason,
+    waitingUpdatedAt: nextWaitingUpdatedAt,
+    archived: nextArchived,
+    archivedAt: nextArchivedAt,
+    archivedBy: nextArchivedBy,
+    checklists,
     checklist,
-    opoLinks: taskData.opoLinks || [],
+    opoLinks: taskData.opoLinks !== undefined ? taskData.opoLinks : (existingTask?.opoLinks || []),
   };
 
   const updatedList = isNew
@@ -1031,13 +1137,52 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     setStored(STORAGE_KEYS.TASKS, fallbackList);
   }
 
+  let auditDetails = `${isNew ? 'Создана' : 'Обновлена'} задача «${item.title}»`;
+  if (existingTask) {
+    const changeNotes: string[] = [];
+    if (existingTask.status !== item.status) {
+      const prevLabel = TASK_STATUS_META[existingTask.status]?.label || existingTask.status;
+      const nextLabel = TASK_STATUS_META[item.status]?.label || item.status;
+      changeNotes.push(
+        existingTask.status === 'done'
+          ? `повторно открыта (${prevLabel} → ${nextLabel})`
+          : `статус: ${prevLabel} → ${nextLabel}`
+      );
+    }
+    if (existingTask.assigneeId !== item.assigneeId) {
+      const nextUser = getUsers().find((u) => u.id === item.assigneeId);
+      changeNotes.push(`ответственный: ${nextUser?.fullName || item.assigneeId}`);
+    }
+    if (
+      (existingTask.deadline || '').split('T')[0] !== (item.deadline || '').split('T')[0] &&
+      item.deadline
+    ) {
+      changeNotes.push(`срок: ${new Date(item.deadline).toLocaleDateString('ru-RU')}`);
+    }
+    if (Boolean(existingTask.isWaiting) !== Boolean(item.isWaiting)) {
+      changeNotes.push(
+        item.isWaiting
+          ? `ожидание включено${item.waitingReason ? ` (${item.waitingReason})` : ''}`
+          : 'ожидание снято'
+      );
+    } else if (item.isWaiting && existingTask.waitingReason !== item.waitingReason) {
+      changeNotes.push(`причина ожидания: ${item.waitingReason || 'не указана'}`);
+    }
+    if (Boolean(existingTask.archived) !== Boolean(item.archived)) {
+      changeNotes.push(item.archived ? 'помещена в архив' : 'восстановлена из архива');
+    }
+    if (changeNotes.length > 0) {
+      auditDetails = `${auditDetails} (${changeNotes.join('; ')})`;
+    }
+  }
+
   logAudit({
     userId: currentUser.id,
     username: currentUser.username,
     action: isNew ? 'created' : 'updated',
     entityType: 'task',
     entityId: item.id,
-    details: `${isNew ? 'Создана' : 'Обновлена'} задача «${item.title}»`,
+    details: auditDetails,
   });
 
   if (item.projectId) {
@@ -1090,6 +1235,8 @@ export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | 
         ...item,
         isChecked,
         checkedAt: isChecked ? new Date().toISOString() : undefined,
+        checkedBy: isChecked ? currentUser.id : undefined,
+        checkedByName: isChecked ? currentUser.fullName : undefined,
       };
     }
     return item;
@@ -1106,7 +1253,11 @@ export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | 
   return updatedTask;
 };
 
-export const setAllTaskChecklistItems = (taskId: string, isChecked: boolean): Task | undefined => {
+export const setAllTaskChecklistItems = (
+  taskId: string,
+  isChecked: boolean,
+  checklistId?: string
+): Task | undefined => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') {
     throw new Error('Пользователь в режиме просмотра не может изменять подзадачи');
@@ -1116,11 +1267,18 @@ export const setAllTaskChecklistItems = (taskId: string, isChecked: boolean): Ta
   if (!task || !task.checklist) return undefined;
 
   const nowIso = new Date().toISOString();
-  const updatedChecklist = task.checklist.map((item) => ({
-    ...item,
-    isChecked,
-    checkedAt: isChecked ? item.checkedAt || nowIso : undefined,
-  }));
+  const updatedChecklist = task.checklist.map((item) => {
+    if (checklistId && (item.checklistId || DEFAULT_CHECKLIST_GROUP_ID) !== checklistId) {
+      return item;
+    }
+    return {
+      ...item,
+      isChecked,
+      checkedAt: isChecked ? item.checkedAt || nowIso : undefined,
+      checkedBy: isChecked ? item.checkedBy || currentUser.id : undefined,
+      checkedByName: isChecked ? item.checkedByName || currentUser.fullName : undefined,
+    };
+  });
 
   const updatedTask: Task = {
     ...task,
@@ -1133,42 +1291,30 @@ export const setAllTaskChecklistItems = (taskId: string, isChecked: boolean): Ta
   return updatedTask;
 };
 
-export const addTaskChecklistItem = (
+export const addTaskChecklistGroup = (
   taskId: string,
-  input: { text: string; assigneeId?: string; dueDate?: string }
+  input: { title: string; presetItems?: string[] }
 ): Task | undefined => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') {
-    throw new Error('Пользователь в режиме просмотра не может добавлять подзадачи');
-  }
-
-  const trimmed = input.text.trim();
-  if (!trimmed) {
-    throw new Error('Текст подзадачи не может быть пустым');
+    throw new Error('Пользователь в режиме просмотра не может добавлять чек-листы');
   }
 
   const list = getTasks();
   const task = list.find((t) => t.id === taskId);
   if (!task) return undefined;
 
-  const existingChecklist = task.checklist || [];
-  const maxOrder = existingChecklist.reduce((max, item) => Math.max(max, item.sortOrder || 0), 0);
-  const nowIso = new Date().toISOString();
-
-  const newItem: TaskChecklistItem = {
-    id: `cl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  const next = createChecklistGroupInState(task.checklists, task.checklist, {
+    title: input.title,
     taskId,
-    text: trimmed,
-    isChecked: false,
-    sortOrder: maxOrder + 1,
-    assigneeId: input.assigneeId || undefined,
-    dueDate: input.dueDate ? input.dueDate.split('T')[0] : undefined,
-  };
+    presetItems: input.presetItems,
+  });
 
   const updatedTask: Task = {
     ...task,
-    checklist: [...existingChecklist, newItem],
-    updatedAt: nowIso,
+    checklists: next.groups,
+    checklist: next.items,
+    updatedAt: new Date().toISOString(),
   };
 
   setStored(
@@ -1182,7 +1328,118 @@ export const addTaskChecklistItem = (
     action: 'updated',
     entityType: 'task',
     entityId: taskId,
-    details: `Добавлена подзадача «${trimmed}» в задачу «${task.title}»`,
+    details: `Добавлен чек-лист «${next.createdGroup.title}» в задачу «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
+export const renameTaskChecklistGroup = (
+  taskId: string,
+  groupId: string,
+  title: string
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может переименовывать чек-листы');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const next = renameChecklistGroupInState(task.checklists, task.checklist, groupId, title);
+  const updatedTask: Task = {
+    ...task,
+    checklists: next.groups,
+    checklist: next.items,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  return updatedTask;
+};
+
+export const deleteTaskChecklistGroup = (
+  taskId: string,
+  groupId: string
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять чек-листы');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const removedGroup = (task.checklists || []).find((g) => g.id === groupId);
+  const next = deleteChecklistGroupInState(task.checklists, task.checklist, groupId);
+  const updatedTask: Task = {
+    ...task,
+    checklists: next.groups,
+    checklist: next.items,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Удалён чек-лист «${removedGroup?.title || DEFAULT_CHECKLIST_GROUP_TITLE}» из задачи «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
+export const addTaskChecklistItem = (
+  taskId: string,
+  input: { text: string; assigneeId?: string; dueDate?: string; checklistId?: string }
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может добавлять подзадачи');
+  }
+
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const next = addChecklistItemInState(task.checklists, task.checklist, {
+    ...input,
+    taskId,
+  });
+
+  const updatedTask: Task = {
+    ...task,
+    checklists: next.groups,
+    checklist: next.items,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Добавлена подзадача «${next.createdItem.text}» в задачу «${task.title}»`,
   });
 
   return updatedTask;
@@ -1191,7 +1448,7 @@ export const addTaskChecklistItem = (
 export const updateTaskChecklistItem = (
   taskId: string,
   itemId: string,
-  patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate'>>
+  patch: Partial<Pick<TaskChecklistItem, 'text' | 'isChecked' | 'assigneeId' | 'dueDate' | 'checklistId'>>
 ): Task | undefined => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') {
@@ -1220,12 +1477,27 @@ export const updateTaskChecklistItem = (
           ? item.checkedAt || nowIso
           : undefined
         : item.checkedAt;
+    const nextCheckedBy =
+      patch.isChecked !== undefined
+        ? nextChecked
+          ? item.checkedBy || currentUser.id
+          : undefined
+        : item.checkedBy;
+    const nextCheckedByName =
+      patch.isChecked !== undefined
+        ? nextChecked
+          ? item.checkedByName || currentUser.fullName
+          : undefined
+        : item.checkedByName;
 
     return {
       ...item,
       text: nextText,
       isChecked: nextChecked,
       checkedAt: nextCheckedAt,
+      checkedBy: nextCheckedBy,
+      checkedByName: nextCheckedByName,
+      checklistId: patch.checklistId !== undefined ? patch.checklistId : item.checklistId,
       assigneeId: patch.assigneeId !== undefined ? patch.assigneeId || undefined : item.assigneeId,
       dueDate:
         patch.dueDate !== undefined
@@ -1306,20 +1578,10 @@ export const reorderTaskChecklistItem = (
   const task = list.find((t) => t.id === taskId);
   if (!task || !task.checklist || task.checklist.length < 2) return undefined;
 
-  const items = [...task.checklist].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
-  const index = items.findIndex((item) => item.id === itemId);
-  if (index === -1) return undefined;
+  const itemExists = task.checklist.some((i) => i.id === itemId);
+  if (!itemExists) return undefined;
 
-  const targetIndex = direction === 'up' ? index - 1 : index + 1;
-  if (targetIndex < 0 || targetIndex >= items.length) return task;
-
-  const [moved] = items.splice(index, 1);
-  items.splice(targetIndex, 0, moved);
-
-  const reindexed = items.map((item, idx) => ({
-    ...item,
-    sortOrder: idx + 1,
-  }));
+  const reindexed = reorderChecklistItemInGroup(task.checklist, itemId, direction);
 
   const updatedTask: Task = {
     ...task,
@@ -1335,7 +1597,10 @@ export const reorderTaskChecklistItem = (
   return updatedTask;
 };
 
-export const appendTemplateChecklistItems = (taskId: string): Task | undefined => {
+export const appendTemplateChecklistItems = (
+  taskId: string,
+  checklistId?: string
+): Task | undefined => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') {
     throw new Error('Пользователь в режиме просмотра не может добавлять шаблонные подзадачи');
@@ -1345,29 +1610,19 @@ export const appendTemplateChecklistItems = (taskId: string): Task | undefined =
   const task = list.find((t) => t.id === taskId);
   if (!task) return undefined;
 
-  const templateSteps = DEFAULT_CHECKLIST_TEMPLATES[task.taskType] || [];
-  if (templateSteps.length === 0) return task;
-
-  const existing = task.checklist || [];
-  const existingTexts = new Set(existing.map((i) => i.text.trim().toLowerCase()));
-  const missingSteps = templateSteps.filter(
-    (step) => !existingTexts.has(step.trim().toLowerCase())
-  );
-  if (missingSteps.length === 0) return task;
-
-  const maxOrder = existing.reduce((max, i) => Math.max(max, i.sortOrder || 0), 0);
-  const now = Date.now();
-  const additions: TaskChecklistItem[] = missingSteps.map((text, idx) => ({
-    id: `cl-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+  const next = appendTemplateStepsToChecklist(
+    task.checklists,
+    task.checklist,
+    task.taskType,
     taskId,
-    text,
-    isChecked: false,
-    sortOrder: maxOrder + idx + 1,
-  }));
+    checklistId
+  );
+  if (next.addedCount === 0) return task;
 
   const updatedTask: Task = {
     ...task,
-    checklist: [...existing, ...additions],
+    checklists: next.groups,
+    checklist: next.items,
     updatedAt: new Date().toISOString(),
   };
 
@@ -1382,13 +1637,16 @@ export const appendTemplateChecklistItems = (taskId: string): Task | undefined =
     action: 'updated',
     entityType: 'task',
     entityId: taskId,
-    details: `Добавлены типовые подзадачи (${additions.length} шт.) в задачу «${task.title}»`,
+    details: `Добавлены типовые подзадачи (${next.addedCount} шт.) в задачу «${task.title}»`,
   });
 
   return updatedTask;
 };
 
-export const clearCompletedChecklistItems = (taskId: string): Task | undefined => {
+export const clearCompletedChecklistItems = (
+  taskId: string,
+  checklistId?: string
+): Task | undefined => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') {
     throw new Error('Пользователь в режиме просмотра не может удалять подзадачи');
@@ -1399,7 +1657,12 @@ export const clearCompletedChecklistItems = (taskId: string): Task | undefined =
   if (!task || !task.checklist) return undefined;
 
   const remaining = task.checklist
-    .filter((item) => !item.isChecked)
+    .filter((item) => {
+      if (checklistId && (item.checklistId || DEFAULT_CHECKLIST_GROUP_ID) !== checklistId) {
+        return true;
+      }
+      return !item.isChecked;
+    })
     .map((item, idx) => ({ ...item, sortOrder: idx + 1 }));
 
   const removedCount = task.checklist.length - remaining.length;
@@ -1429,27 +1692,390 @@ export const clearCompletedChecklistItems = (taskId: string): Task | undefined =
 };
 
 
+export const cloneTask = (taskId: string): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может копировать задачи');
+  }
+  const source = getTaskById(taskId);
+  if (!source) return undefined;
+
+  const now = Date.now();
+  const sourceDeadlineTime = source.deadline ? new Date(source.deadline).getTime() : 0;
+  const nextDeadline =
+    sourceDeadlineTime > now
+      ? source.deadline
+      : new Date(now + 14 * 24 * 60 * 60 * 1000).toISOString();
+
+  const clonedChecklists = source.checklists?.map((group) => ({ ...group }));
+  const clonedChecklist = source.checklist?.map((item, idx) => ({
+    ...item,
+    id: `cl-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    taskId: '',
+    isChecked: false,
+    checkedAt: undefined,
+    checkedBy: undefined,
+    checkedByName: undefined,
+  }));
+
+  const clonedOpoLinks = source.opoLinks?.map((link, idx) => ({
+    ...link,
+    id: `lnk-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    taskId: '',
+  }));
+
+  const cloned = saveTask({
+    title: `${source.title} (копия)`,
+    description: source.description,
+    organizationId: source.organizationId,
+    assigneeId: source.assigneeId,
+    assigneeIds: [...(source.assigneeIds || [source.assigneeId])],
+    headExecutorId: source.headExecutorId || source.assigneeId,
+    authorId: currentUser.id,
+    deadline: nextDeadline,
+    priority: source.priority,
+    status: 'new',
+    taskType: source.taskType,
+    tags: [...(source.tags || [])],
+    nomenclatureId: source.nomenclatureId,
+    nomenclatureIndex: source.nomenclatureIndex,
+    projectId: source.projectId,
+    checklists: clonedChecklists,
+    checklist: clonedChecklist,
+    opoLinks: clonedOpoLinks,
+    archived: false,
+    isWaiting: false,
+  });
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'cloned',
+    entityType: 'task',
+    entityId: cloned.id,
+    details: `Создана копия задачи «${source.title}» → «${cloned.title}»`,
+  });
+
+  return cloned;
+};
+
+export const setTaskArchived = (taskId: string, archived: boolean): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может архивировать задачи');
+  }
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const nowIso = new Date().toISOString();
+  const updatedTask: Task = {
+    ...task,
+    archived,
+    archivedAt: archived ? nowIso : undefined,
+    archivedBy: archived ? currentUser.id : undefined,
+    updatedAt: nowIso,
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: archived ? 'archived' : 'restored',
+    entityType: 'task',
+    entityId: taskId,
+    details: archived
+      ? `Задача «${task.title}» помещена в архив`
+      : `Задача «${task.title}» восстановлена из архива`,
+  });
+
+  return updatedTask;
+};
+
+export const setTaskWaiting = (
+  taskId: string,
+  isWaiting: boolean,
+  waitingReason?: string
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять статус ожидания');
+  }
+  const list = getTasks();
+  const task = list.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const nowIso = new Date().toISOString();
+  const normalizedReason = isWaiting
+    ? waitingReason?.trim() || 'Ожидаем документы от заказчика'
+    : undefined;
+
+  const updatedTask: Task = {
+    ...task,
+    isWaiting,
+    waitingReason: normalizedReason,
+    waitingUpdatedAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    list.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: isWaiting
+      ? `Включено ожидание по задаче «${task.title}»: ${normalizedReason}`
+      : `Снято ожидание по задаче «${task.title}»`,
+  });
+
+  return updatedTask;
+};
+
+export interface RegisterTaskReceivedDocumentInput {
+  docType: string;
+  fileName: string;
+  fileSize?: number;
+  fileType?: string;
+  fileDataUrl?: string;
+  date?: string;
+  term?: number;
+  hazardObjectId?: string;
+}
+
+export const registerTaskReceivedDocument = (
+  taskId: string,
+  input: RegisterTaskReceivedDocumentInput
+): { document: DocumentItem; task: Task } => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может регистрировать документы');
+  }
+
+  const tasks = getTasks();
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task) {
+    throw new Error('Задача не найдена');
+  }
+
+  const trimmedType = input.docType.trim();
+  const trimmedFileName = input.fileName.trim();
+  if (!trimmedType || !trimmedFileName) {
+    throw new Error('Укажите тип документа и выберите файл');
+  }
+
+  const autoOpoId = task.opoLinks?.find((link) => Boolean(link.opoId))?.opoId;
+  const resolvedOpoId =
+    input.hazardObjectId !== undefined ? input.hazardObjectId || undefined : autoOpoId;
+
+  const docDate = input.date || new Date().toISOString().split('T')[0];
+  const term = Math.max(1, Math.min(20, Number(input.term) || 5));
+  const baseDate = new Date(docDate);
+  const endDate = Number.isNaN(baseDate.getTime())
+    ? new Date(Date.now() + term * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+    : new Date(baseDate.getTime() + term * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+  const document = saveDocument({
+    organizationId: task.organizationId,
+    hazardObjectId: resolvedOpoId,
+    docType: trimmedType,
+    fileName: trimmedFileName,
+    fileSize: input.fileSize,
+    fileType: input.fileType,
+    fileDataUrl: input.fileDataUrl,
+    date: docDate,
+    term,
+    endDate,
+    version: 1,
+    sourceTaskId: task.id,
+  });
+
+  const nextLinkedIds = Array.from(new Set([...(task.linkedDocumentIds || []), document.id]));
+  const updatedTask: Task = {
+    ...task,
+    linkedDocumentIds: nextLinkedIds,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    tasks.map((t) => (t.id === task.id ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: task.id,
+    details: `Получен и зарегистрирован документ «${document.docType}» (${document.fileName})`,
+  });
+
+  return { document, task: updatedTask };
+};
+
+export const linkExistingDocumentToTask = (
+  taskId: string,
+  documentId: string
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может привязывать документы');
+  }
+  const tasks = getTasks();
+  const task = tasks.find((t) => t.id === taskId);
+  const doc = getDocuments().find((d) => d.id === documentId);
+  if (!task || !doc) return undefined;
+
+  const nextLinkedIds = Array.from(new Set([...(task.linkedDocumentIds || []), doc.id]));
+  const updatedTask: Task = {
+    ...task,
+    linkedDocumentIds: nextLinkedIds,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    tasks.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'task',
+    entityId: taskId,
+    details: `Привязан документ из реестра «${doc.docType}» (${doc.fileName})`,
+  });
+
+  return updatedTask;
+};
+
+export const unlinkDocumentFromTask = (
+  taskId: string,
+  documentId: string
+): Task | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может отвязывать документы');
+  }
+  const tasks = getTasks();
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task) return undefined;
+
+  const nextLinkedIds = (task.linkedDocumentIds || []).filter((id) => id !== documentId);
+  const updatedTask: Task = {
+    ...task,
+    linkedDocumentIds: nextLinkedIds,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.TASKS,
+    tasks.map((t) => (t.id === taskId ? updatedTask : t))
+  );
+
+  return updatedTask;
+};
+
 // ==================== COMMENTS & HISTORY ====================
 export const getTaskComments = (taskId: string): TaskComment[] => {
   const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
-  return comments.filter((c) => c.taskId === taskId).sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  return comments
+    .filter((c) => c.taskId === taskId)
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 };
 
-export const addTaskComment = (taskId: string, text: string): TaskComment => {
-  const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
+export const addTaskComment = (
+  taskId: string,
+  text: string,
+  mentions?: string[]
+): TaskComment => {
   const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может оставлять комментарии');
+  }
+  const trimmed = text.trim();
+  if (!trimmed) {
+    throw new Error('Текст комментария не может быть пустым');
+  }
+  const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
 
   const comment: TaskComment = {
     id: `comm-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
     taskId,
     authorId: currentUser.id,
     authorName: currentUser.fullName,
-    text,
+    text: trimmed,
     createdAt: new Date().toISOString(),
+    mentions: mentions && mentions.length > 0 ? Array.from(new Set(mentions)) : undefined,
   };
 
   setStored(STORAGE_KEYS.COMMENTS, [...comments, comment]);
   return comment;
+};
+
+export const updateTaskComment = (
+  commentId: string,
+  text: string,
+  mentions?: string[]
+): TaskComment | undefined => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может редактировать комментарии');
+  }
+  const trimmed = text.trim();
+  if (!trimmed) {
+    throw new Error('Текст комментария не может быть пустым');
+  }
+
+  const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
+  const target = comments.find((c) => c.id === commentId);
+  if (!target) return undefined;
+  if (target.authorId !== currentUser.id) {
+    throw new Error('Редактировать можно только собственные комментарии');
+  }
+
+  const updated: TaskComment = {
+    ...target,
+    text: trimmed,
+    mentions: mentions !== undefined ? (mentions.length > 0 ? Array.from(new Set(mentions)) : undefined) : target.mentions,
+    updatedAt: new Date().toISOString(),
+  };
+
+  setStored(
+    STORAGE_KEYS.COMMENTS,
+    comments.map((c) => (c.id === commentId ? updated : c))
+  );
+  return updated;
+};
+
+export const deleteTaskComment = (commentId: string): boolean => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять комментарии');
+  }
+  const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
+  const target = comments.find((c) => c.id === commentId);
+  if (!target) return false;
+  if (target.authorId !== currentUser.id && currentUser.role !== 'admin') {
+    throw new Error('Удалить комментарий может только автор или администратор');
+  }
+
+  setStored(
+    STORAGE_KEYS.COMMENTS,
+    comments.filter((c) => c.id !== commentId)
+  );
+  return true;
 };
 
 // ==================== PROJECT TEMPLATES ====================

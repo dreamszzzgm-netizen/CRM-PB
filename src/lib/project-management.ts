@@ -490,6 +490,7 @@ export const getProjectTaskStatusCounts = (project: Project, tasks: Task[]) => {
     new: 0,
     in_progress: 0,
     waiting: 0,
+    paused: 0,
     review: 0,
     done: 0,
     cancelled: 0,

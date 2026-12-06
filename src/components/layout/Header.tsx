@@ -43,7 +43,7 @@ export const Header: React.FC = () => {
     uiConfig,
     selectedOrgId,
     openOrganizationDetail,
-    setIsNewTaskOpen,
+    openNewTaskDialog,
     setIsNewOrgOpen,
     setIsProjectTemplateOpen,
     resetData,
@@ -133,7 +133,7 @@ export const Header: React.FC = () => {
 
     if (action === 'task') {
       setActiveTab('tasks');
-      setIsNewTaskOpen(true);
+      openNewTaskDialog();
       return;
     }
 
