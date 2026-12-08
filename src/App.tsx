@@ -161,17 +161,30 @@ const MainContent: React.FC = () => {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F5F7FA] dark:bg-slate-950 text-[#15324B] dark:text-slate-100 flex flex-col md:flex-row font-sans transition-colors duration-150">
+      <a href="#main-content" className="skip-link">
+        Перейти к содержимому
+      </a>
+
       {/* Left Sidebar Navigation & Profile */}
       <Header />
 
       {/* Right Content Column: Top Header + Workspace + Footer */}
       <div className="flex-1 min-w-0 w-full flex flex-col min-h-screen">
         <TopHeader />
-        <main className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          aria-label="Рабочая область"
+          className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5 focus:outline-none scroll-mt-16"
+        >
           <SectionErrorBoundary resetKey={activeTab}>
             <React.Suspense
               fallback={
-                <div className="py-10 text-center text-[13px] text-[#345064] dark:text-slate-400">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="py-10 text-center text-[13px] text-[#345064] dark:text-slate-400"
+                >
                   Загрузка раздела…
                 </div>
               }

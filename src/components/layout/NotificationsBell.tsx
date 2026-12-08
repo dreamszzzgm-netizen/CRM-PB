@@ -19,6 +19,32 @@ export const NotificationsBell: React.FC<NotificationsBellProps> = ({ surface = 
 
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = window.requestAnimationFrame(() => {
+      const firstFocusable = panelRef.current?.querySelector<HTMLElement>(
+        'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+      );
+      (firstFocusable ?? panelRef.current)?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open]);
+
+  // После закрытия панели фокус возвращается на колокольчик, а не теряется в body.
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      return;
+    }
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -46,10 +72,12 @@ export const NotificationsBell: React.FC<NotificationsBellProps> = ({ surface = 
   return (
     <div ref={containerRef} className="relative shrink-0">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls="notifications-panel"
         aria-label={
           unreadNotificationsCount > 0
             ? `Уведомления: непрочитанных ${unreadNotificationsCount}`
@@ -68,9 +96,12 @@ export const NotificationsBell: React.FC<NotificationsBellProps> = ({ surface = 
 
       {open && (
         <div
+          ref={panelRef}
+          id="notifications-panel"
           role="dialog"
           aria-label="Уведомления пользователя"
-          className="absolute right-0 top-full z-50 mt-2 w-80 sm:w-96 overflow-hidden rounded-xl border border-[#DFE6ED] bg-white shadow-xl shadow-[#15324B]/15 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/60 whitespace-normal"
+          tabIndex={-1}
+          className="absolute right-0 top-full z-50 mt-2 w-80 sm:w-96 overflow-hidden rounded-xl border border-[#DFE6ED] bg-white shadow-xl shadow-[#15324B]/15 dark:border-slate-700 dark:bg-slate-900 dark:shadow-black/60 whitespace-normal focus:outline-none"
         >
           <div className="flex items-center justify-between gap-2 border-b border-[#DFE6ED] px-3.5 py-2.5 dark:border-slate-800">
             <div className="flex items-center gap-2">

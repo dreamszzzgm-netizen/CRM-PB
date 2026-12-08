@@ -77,9 +77,25 @@ const DropdownMenu = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const hasFocusedFirstItemRef = useRef(false);
   const prefersReducedMotion = useReducedMotion();
 
   const shouldShowChevron = showChevron ?? size !== "icon";
+
+  const getMenuItemElements = useCallback((): HTMLButtonElement[] => {
+    const menu = menuRef.current;
+    if (!menu) return [];
+    return Array.from(
+      menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])')
+    );
+  }, []);
+
+  const closeMenu = useCallback((restoreFocus = true) => {
+    setIsOpen(false);
+    if (restoreFocus) {
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
 
   const updatePosition = useCallback(() => {
     const triggerEl = triggerRef.current;
@@ -112,7 +128,10 @@ const DropdownMenu = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      hasFocusedFirstItemRef.current = false;
+      return;
+    }
 
     const handleOutsideClick = (event: MouseEvent) => {
       const target = event.target as Node;
@@ -122,12 +141,12 @@ const DropdownMenu = ({
       ) {
         return;
       }
-      setIsOpen(false);
+      closeMenu(false);
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setIsOpen(false);
+        closeMenu(true);
       }
     };
 
@@ -145,7 +164,54 @@ const DropdownMenu = ({
       window.removeEventListener("resize", handleReposition);
       window.removeEventListener("scroll", handleReposition, true);
     };
-  }, [isOpen, updatePosition]);
+  }, [isOpen, updatePosition, closeMenu]);
+
+  // Первый пункт получает фокус при открытии — меню сразу доступно с клавиатуры.
+  useEffect(() => {
+    if (!isOpen || !menuPos || hasFocusedFirstItemRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      const items = getMenuItemElements();
+      if (items.length === 0) return;
+      hasFocusedFirstItemRef.current = true;
+      items[0].focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [isOpen, menuPos, getMenuItemElements]);
+
+  // Стрелки / Home / End / Tab внутри меню.
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = getMenuItemElements();
+    if (items.length === 0) return;
+
+    const activeIndex = items.findIndex((item) => item === document.activeElement);
+
+    const focusAt = (index: number) => {
+      event.preventDefault();
+      const nextIndex = (index + items.length) % items.length;
+      items[nextIndex].focus({ preventScroll: true });
+    };
+
+    switch (event.key) {
+      case "ArrowDown":
+        focusAt(activeIndex < 0 ? 0 : activeIndex + 1);
+        break;
+      case "ArrowUp":
+        focusAt(activeIndex < 0 ? items.length - 1 : activeIndex - 1);
+        break;
+      case "Home":
+        focusAt(0);
+        break;
+      case "End":
+        focusAt(items.length - 1);
+        break;
+      case "Tab":
+        // Не запираем фокус в меню, но закрываем его и возвращаем фокус триггеру.
+        closeMenu(true);
+        break;
+      default:
+        break;
+    }
+  };
 
   const menuContent = (
     <AnimatePresence>
@@ -153,6 +219,7 @@ const DropdownMenu = ({
         <motion.div
           ref={menuRef}
           role="menu"
+          onKeyDown={handleMenuKeyDown}
           onClick={(e) => e.stopPropagation()}
           style={{
             position: "fixed",
@@ -218,7 +285,7 @@ const DropdownMenu = ({
                   e.stopPropagation();
                   if (option.disabled) return;
                   option.onClick();
-                  setIsOpen(false);
+                  closeMenu(false);
                 }}
                 className={cn(
                   "w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none",

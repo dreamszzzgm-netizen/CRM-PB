@@ -97,9 +97,75 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
+  /* Видимый фокус для клавиатурной навигации.
+     :where() держит специфичность на нуле, поэтому локальные focus-visible:ring-*
+     в компонентах продолжают работать и переопределять это правило. */
+  :where(
+      a[href],
+      button,
+      input,
+      select,
+      textarea,
+      summary,
+      [role="button"],
+      [role="menuitem"],
+      [role="option"],
+      [role="tab"],
+      [role="switch"],
+      [role="checkbox"],
+      [role="radio"],
+      [tabindex]:not([tabindex="-1"])
+    ):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: inherit;
+  }
+
+  /* Мягкий вариант для элементов на тёмных поверхностях (сайдбар, тосты). */
+  .dark :where(button, [role="button"], [role="menuitem"], a[href]):focus-visible {
+    outline-color: #7dd3fc;
+  }
+
+  /* Уважаем системную настройку «уменьшить движение». */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 @layer components {
+  /* Skip-link: невидим, пока на него не попали с клавиатуры. */
+  .skip-link {
+    position: fixed;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 100;
+    padding: 0.5rem 0.875rem;
+    border-radius: 0.5rem;
+    background: #0358a1;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: 0 8px 24px -8px rgba(21, 50, 75, 0.45);
+    transform: translateY(-200%);
+    transition: transform 140ms ease;
+  }
+
+  .skip-link:focus,
+  .skip-link:focus-visible {
+    transform: translateY(0);
+    outline: 2px solid #7dd3fc;
+    outline-offset: 2px;
+  }
+
   .pearl-btn {
     position: relative;
     display: inline-flex;

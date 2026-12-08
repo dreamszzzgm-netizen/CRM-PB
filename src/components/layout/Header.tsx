@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp, ActiveTab } from '../../context/AppContext';
 import { SectionId, UserRole } from '../../types';
 import { getVisibleConfigItems } from '../../lib/ui-config';
@@ -7,6 +7,7 @@ import { PearlButton } from '@/components/ui/pearl-button';
 import { GlobalSearch } from './GlobalSearch';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { NotificationsBell } from './NotificationsBell';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import {
   Building2,
   CheckSquare,
@@ -57,12 +58,31 @@ export const Header: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
 
+  // Мобильное меню ведёт себя как модальное окно: фокус внутрь, Escape — закрыть,
+  // фокус возвращается на кнопку-гамбургер.
+  const { containerRef: mobileMenuRef } = useDialogA11y<HTMLElement>({
+    isOpen: isMobileMenuOpen,
+    onClose: () => setIsMobileMenuOpen(false),
+  });
+
   const overdueTasksCount = useMemo(() => {
     const now = new Date();
     return tasks.filter(
       (t) => getTaskDeadlineUrgency(t.deadline, t.status, now).state === 'overdue'
     ).length;
   }, [tasks]);
+
+  // Escape закрывает выпадающие меню сайдбара (быстрое создание и профиль).
+  useEffect(() => {
+    if (!isQuickAddOpen && !isUserMenuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setIsQuickAddOpen(false);
+      setIsUserMenuOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isQuickAddOpen, isUserMenuOpen]);
 
   const navItemsById: Record<
     SectionId,
@@ -206,12 +226,15 @@ export const Header: React.FC = () => {
     <>
       <div className="fixed inset-0 z-20" onClick={() => setIsQuickAddOpen(false)} />
       <div
+        role="menu"
+        aria-label="Быстрое создание записи"
         className={`${positionClass} mt-1.5 bg-slate-900 border border-slate-700 rounded-lg shadow-xl py-1.5 z-30`}
       >
         {quickAddItems.map((item) => (
           <button
             key={item.action}
             type="button"
+            role="menuitem"
             onClick={() => handleQuickCreateAction(item.action)}
             className="w-full px-3 py-2 text-left text-xs hover:bg-slate-800 flex items-center gap-2.5 text-slate-200 hover:text-white transition-colors cursor-pointer"
           >
@@ -262,7 +285,9 @@ export const Header: React.FC = () => {
               fullWidth
               onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
               id={isMobile ? undefined : 'btn-quick-add'}
-              icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />}
+              aria-haspopup="menu"
+              aria-expanded={isQuickAddOpen}
+              icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />}
               trailingIcon={
                 <ChevronDown
                   className={`w-3.5 h-3.5 opacity-80 transition-transform ${
@@ -429,8 +454,10 @@ export const Header: React.FC = () => {
               onClick={() => setIsMobileMenuOpen(true)}
               className="p-1.5 -ml-1.5 text-slate-300 hover:text-white rounded-md hover:bg-slate-800"
               aria-label="Открыть меню"
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="mobile-navigation-drawer"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-5 h-5" aria-hidden="true" />
             </button>
             <div className="w-7 h-7 bg-[#0358A1] rounded-md flex items-center justify-center shrink-0">
               <span className="text-white font-bold text-[11px]">ПБ</span>
@@ -492,7 +519,15 @@ export const Header: React.FC = () => {
               className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
               onClick={() => setIsMobileMenuOpen(false)}
             />
-            <aside className="relative w-72 max-w-[85vw] h-full bg-[#0F1E2E] border-r border-slate-800 text-slate-100 flex flex-col z-10 shadow-2xl">
+            <aside
+              ref={mobileMenuRef}
+              id="mobile-navigation-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Навигация по разделам"
+              tabIndex={-1}
+              className="relative w-72 max-w-[85vw] h-full bg-[#0F1E2E] border-r border-slate-800 text-slate-100 flex flex-col z-10 shadow-2xl focus:outline-none"
+            >
               {renderSidebarBody(true)}
             </aside>
           </div>
