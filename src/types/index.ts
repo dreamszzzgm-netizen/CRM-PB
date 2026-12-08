@@ -389,6 +389,8 @@ export interface TaskComment {
   createdAt: string;
   updatedAt?: string;
   mentions?: string[];
+  attachments?: TaskAttachment[];
+  notifyUsers?: boolean;
 }
 
 export interface TaskHistoryItem {
@@ -626,6 +628,23 @@ export interface NotificationSettings {
   smtpUser: string;
   smtpPassword?: string;
   smtpFrom: string;
+}
+
+export type UserNotificationType = 'task_mention' | 'task_comment';
+
+export interface UserNotification {
+  id: string;
+  recipientId: string;
+  senderId: string;
+  senderName: string;
+  type: UserNotificationType;
+  title: string;
+  message: string;
+  taskId: string;
+  commentId: string;
+  createdAt: string;
+  isRead: boolean;
+  readAt?: string;
 }
 
 export type SectionId =

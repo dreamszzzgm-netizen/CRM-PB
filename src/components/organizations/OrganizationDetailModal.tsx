@@ -11,7 +11,7 @@ import { OrgExpertisesTab } from './OrgExpertisesTab';
 import { OpoAssetsModal, OpoAssetSection } from './OpoAssetsModal';
 import { OpoCharacterizingModal } from './OpoCharacterizingModal';
 import { OpoRegistryLookupModal } from './OpoRegistryLookupModal';
-import { lookupOpoInRegistry } from '../../lib/opo-registry-lookup';
+import { fetchOpoFromRegistryApi } from '../../lib/opo-registry-lookup';
 import { getOpoRtnStatus } from '../../lib/opo-assets';
 import { PearlButton } from '../ui/pearl-button';
 import {
@@ -48,6 +48,7 @@ import {
   Check,
   Cpu,
   Database,
+  Loader2,
 } from 'lucide-react';
 
 // Локализация статусов задач для вкладки «Задачи» (те же метки, что в канбане/поиске)
@@ -197,6 +198,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
   const [opoRegNumber, setOpoRegNumber] = useState('');
   const [opoHazardClass, setOpoHazardClass] = useState<HazardClass>('II');
   const [isOpoRegistryLookupOpen, setIsOpoRegistryLookupOpen] = useState(false);
+  const [isLoadingOpoRegistry, setIsLoadingOpoRegistry] = useState(false);
   const [opoAssetsState, setOpoAssetsState] = useState<{
     opoId: string;
     section: OpoAssetSection;
@@ -1745,36 +1747,55 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                         <PearlButton
                           variant="secondary"
                           size="xs"
-                          onClick={() => {
+                          disabled={isLoadingOpoRegistry}
+                          onClick={async () => {
                             const query = opoRegNumber.trim();
-                            if (query) {
-                              const res = lookupOpoInRegistry({
+                            if (!query) {
+                              setIsOpoRegistryLookupOpen(true);
+                              return;
+                            }
+                            setIsLoadingOpoRegistry(true);
+                            try {
+                              const res = await fetchOpoFromRegistryApi({
                                 regNumber: query,
                                 organization: org,
                                 hazardObjects,
                                 zepbRegistry,
                                 expertises,
                               });
-                              if (res.exactMatches.length === 1) {
-                                const match = res.exactMatches[0];
-                                setOpoRegNumber(match.regNumber);
-                                if (match.name) setOpoName(match.name);
-                                if (match.address) setOpoAddress(match.address);
-                                setOpoHazardClass(match.hazardClass);
+                              if (res.record) {
+                                setOpoRegNumber(res.record.regNumber);
+                                if (res.record.name) setOpoName(res.record.name);
+                                if (res.record.address) setOpoAddress(res.record.address);
+                                setOpoHazardClass(res.record.hazardClass);
                                 addToast({
                                   type: 'success',
-                                  title: `Данные ОПО заполнены (${match.sourceLabel})`,
+                                  title: res.message,
                                 });
-                                return;
+                              } else {
+                                addToast({
+                                  type: 'info',
+                                  title: res.message,
+                                });
+                                setIsOpoRegistryLookupOpen(true);
                               }
+                            } catch {
+                              setIsOpoRegistryLookupOpen(true);
+                            } finally {
+                              setIsLoadingOpoRegistry(false);
                             }
-                            setIsOpoRegistryLookupOpen(true);
                           }}
-                          icon={<Database className="w-3.5 h-3.5 text-[#0358A1]" />}
+                          icon={
+                            isLoadingOpoRegistry ? (
+                              <Loader2 className="w-3.5 h-3.5 text-[#0358A1] animate-spin" />
+                            ) : (
+                              <Database className="w-3.5 h-3.5 text-[#0358A1]" />
+                            )
+                          }
                           className="shrink-0"
-                          title="Найти и заполнить данные ОПО по номеру в реестре Ростехнадзора"
+                          title="Запросить и заполнить данные ОПО по номеру из реестра Ростехнадзора"
                         >
-                          Загрузить из реестра
+                          {isLoadingOpoRegistry ? 'Загрузка...' : 'Загрузить из реестра'}
                         </PearlButton>
                       </div>
                     </div>

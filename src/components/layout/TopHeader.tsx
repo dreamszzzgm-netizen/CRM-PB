@@ -2,9 +2,11 @@ import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { SectionId, UserRole } from '../../types';
 import { GlobalSearch } from './GlobalSearch';
-import { Plus } from 'lucide-react';
+import { Building2, FolderKanban, Plus, Sparkles } from 'lucide-react';
 import { PearlButton } from '@/components/ui/pearl-button';
+import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
+import { NotificationsBell } from './NotificationsBell';
 
 const SECTION_TITLES: Record<SectionId, string> = {
   organizations: 'Организации',
@@ -24,7 +26,15 @@ const ROLE_SHORT_LABELS: Record<UserRole, string> = {
 };
 
 export const TopHeader: React.FC = () => {
-  const { activeTab, currentUser, setActiveTab, openNewTaskDialog } = useApp();
+  const {
+    activeTab,
+    currentUser,
+    setActiveTab,
+    openNewTaskDialog,
+    setIsNewOrgOpen,
+    setIsProjectCreateOpen,
+    setIsProjectTemplateOpen,
+  } = useApp();
 
   return (
     <header className="hidden md:flex sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-[#DFE6ED] dark:border-slate-800 px-6 lg:px-8 items-center justify-between gap-8 shrink-0">
@@ -48,6 +58,7 @@ export const TopHeader: React.FC = () => {
 
       {/* Zone 3: Theme, user context & Primary Quick Action */}
       <div className="flex items-center gap-4 shrink-0 whitespace-nowrap">
+        <NotificationsBell />
         <ThemeToggle />
         <div className="hidden xl:flex items-center gap-1.5 text-[12px] text-[#345064] dark:text-slate-400">
           <span className="font-medium text-[#15324B] dark:text-slate-200">
@@ -58,17 +69,54 @@ export const TopHeader: React.FC = () => {
         </div>
 
         {currentUser.role !== 'viewer' && (
-          <PearlButton
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              setActiveTab('tasks');
-              openNewTaskDialog();
-            }}
-            icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />}
-          >
-            Новая задача
-          </PearlButton>
+          <div className="flex items-center gap-2">
+            <PearlButton
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setActiveTab('tasks');
+                openNewTaskDialog();
+              }}
+              icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" />}
+            >
+              Новая задача
+            </PearlButton>
+
+            <DropdownMenu
+              align="right"
+              size="sm"
+              variant="corporate"
+              ariaLabel="Быстрое создание записей"
+              options={[
+                {
+                  label: 'Новый проект',
+                  Icon: <FolderKanban className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400" />,
+                  onClick: () => {
+                    setActiveTab('projects');
+                    setIsProjectCreateOpen(true);
+                  },
+                },
+                {
+                  label: 'Проект из шаблона',
+                  Icon: <Sparkles className="w-3.5 h-3.5 text-[#965510] dark:text-amber-400" />,
+                  onClick: () => {
+                    setActiveTab('tasks');
+                    setIsProjectTemplateOpen(true);
+                  },
+                },
+                {
+                  label: 'Новая организация',
+                  Icon: <Building2 className="w-3.5 h-3.5 text-[#0E7354] dark:text-emerald-400" />,
+                  onClick: () => {
+                    setActiveTab('organizations');
+                    setIsNewOrgOpen(true);
+                  },
+                },
+              ]}
+            >
+              Создать ещё
+            </DropdownMenu>
+          </div>
         )}
       </div>
     </header>

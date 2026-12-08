@@ -29,6 +29,8 @@ export interface TaskChecklistsManagerProps {
   users: User[];
   isReadOnly?: boolean;
   compact?: boolean;
+  flat?: boolean;
+  hideSummaryHeader?: boolean;
   onAddChecklist: (input: { title: string; presetItems?: string[] }) => void;
   onRenameChecklist: (groupId: string, title: string) => void;
   onDeleteChecklist: (groupId: string) => void;
@@ -59,6 +61,8 @@ export const TaskChecklistsManager: React.FC<TaskChecklistsManagerProps> = ({
   users,
   isReadOnly = false,
   compact = false,
+  flat = false,
+  hideSummaryHeader = false,
   onAddChecklist,
   onRenameChecklist,
   onDeleteChecklist,
@@ -191,67 +195,108 @@ export const TaskChecklistsManager: React.FC<TaskChecklistsManagerProps> = ({
   return (
     <div className="space-y-3">
       {/* Overall Checklists Summary Bar */}
-      <div className="rounded-2xl border border-[#DFE6ED] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] dark:border-slate-700 dark:bg-slate-800">
-              <ListChecks className="h-4.5 w-4.5 text-[#0358A1] dark:text-sky-400" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-[14.5px] font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
-                  Чек-листы задачи
-                </h3>
-                <span className="rounded-md border border-[#DFE6ED] bg-[#F5F7FA] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#345064] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                  {groups.length}
-                </span>
+      {(!hideSummaryHeader || (!isReadOnly && (groups.length > 0 || isCreating))) && (
+        <div
+          className={
+            flat
+              ? 'space-y-2'
+              : 'rounded-2xl border border-[#DFE6ED] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900'
+          }
+        >
+          {!hideSummaryHeader ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {!flat && (
+                    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#DFE6ED] bg-[#F5F7FA] dark:border-slate-700 dark:bg-slate-800">
+                      <ListChecks className="h-4.5 w-4.5 text-[#0358A1] dark:text-sky-400" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3
+                        className={
+                          flat
+                            ? 'text-[13px] font-semibold text-[#15324B] dark:text-slate-100'
+                            : 'text-[14.5px] font-semibold tracking-tight text-[#15324B] dark:text-slate-100'
+                        }
+                      >
+                        Чек-листы
+                      </h3>
+                      {overallProgress.total > 0 ? (
+                        <span className="text-xs font-medium tabular-nums text-[#345064] dark:text-slate-400">
+                          {overallProgress.completed}/{overallProgress.total} · {overallProgress.percent}%
+                        </span>
+                      ) : (
+                        <span className="text-xs tabular-nums text-[#345064]/75 dark:text-slate-400">
+                          {groups.length > 0 ? `${groups.length}` : '0'}
+                        </span>
+                      )}
+                    </div>
+                    {!flat && (
+                      <p className="text-[11.5px] text-[#345064] dark:text-slate-400 tabular-nums">
+                        {overallProgress.total > 0
+                          ? `Выполнено ${overallProgress.completed} из ${overallProgress.total} пунктов (${overallProgress.percent}%)`
+                          : groups.length > 0
+                          ? 'Добавьте пункты в чек-листы ниже'
+                          : 'Чек-листы пока не созданы'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {!isReadOnly && (
+                  <PearlButton
+                    type="button"
+                    variant={isCreating ? 'secondary' : flat ? 'secondary' : 'primary'}
+                    size="xs"
+                    onClick={() => (isCreating ? closeCreateForm() : openCreateForm())}
+                    icon={isCreating ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                  >
+                    {isCreating ? 'Скрыть форму' : flat ? 'Чек-лист' : 'Добавить чек-лист'}
+                  </PearlButton>
+                )}
               </div>
-              <p className="text-[11.5px] text-[#345064] dark:text-slate-400 tabular-nums">
-                {overallProgress.total > 0
-                  ? `Выполнено ${overallProgress.completed} из ${overallProgress.total} пунктов (${overallProgress.percent}%)`
-                  : groups.length > 0
-                  ? 'Добавьте пункты в чек-листы ниже'
-                  : 'Чек-листы пока не созданы'}
-              </p>
-            </div>
-          </div>
 
-          {!isReadOnly && (
-            <PearlButton
-              type="button"
-              variant={isCreating ? 'secondary' : 'primary'}
-              size="xs"
-              onClick={() => (isCreating ? closeCreateForm() : openCreateForm())}
-              icon={isCreating ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            >
-              {isCreating ? 'Скрыть форму' : 'Добавить чек-лист'}
-            </PearlButton>
+              {overallProgress.total > 0 && (
+                <div className={flat ? 'flex items-center gap-2' : 'mt-3 flex items-center gap-2.5'}>
+                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#E8EFF3] dark:bg-slate-800">
+                    <motion.div
+                      className={`h-full rounded-full ${
+                        overallProgress.allDone ? 'bg-[#0E7354]' : 'bg-[#0358A1]'
+                      }`}
+                      initial={false}
+                      animate={{ width: `${overallProgress.percent}%` }}
+                      transition={{ type: 'spring', stiffness: 120, damping: 20 }}
+                    />
+                  </div>
+                  {!flat && (
+                    <span
+                      className={`w-10 text-right text-xs font-semibold tabular-nums ${
+                        overallProgress.allDone
+                          ? 'text-[#0E7354] dark:text-emerald-400'
+                          : 'text-[#0358A1] dark:text-sky-400'
+                      }`}
+                    >
+                      {overallProgress.percent}%
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex items-center justify-end">
+              <PearlButton
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={() => (isCreating ? closeCreateForm() : openCreateForm())}
+                icon={isCreating ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              >
+                {isCreating ? 'Скрыть форму' : 'Добавить чек-лист'}
+              </PearlButton>
+            </div>
           )}
-        </div>
-
-        {overallProgress.total > 0 && (
-          <div className="mt-3 flex items-center gap-2.5">
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E8EFF3] dark:bg-slate-800">
-              <motion.div
-                className={`h-full rounded-full ${
-                  overallProgress.allDone ? 'bg-[#0E7354]' : 'bg-[#0358A1]'
-                }`}
-                initial={false}
-                animate={{ width: `${overallProgress.percent}%` }}
-                transition={{ type: 'spring', stiffness: 120, damping: 20 }}
-              />
-            </div>
-            <span
-              className={`w-10 text-right text-xs font-semibold tabular-nums ${
-                overallProgress.allDone
-                  ? 'text-[#0E7354] dark:text-emerald-400'
-                  : 'text-[#0358A1] dark:text-sky-400'
-              }`}
-            >
-              {overallProgress.percent}%
-            </span>
-          </div>
-        )}
 
         {/* Inline Checklist Group Creation Panel */}
         <AnimatePresence initial={false}>
@@ -355,6 +400,7 @@ export const TaskChecklistsManager: React.FC<TaskChecklistsManagerProps> = ({
           )}
         </AnimatePresence>
       </div>
+      )}
 
       {/* Empty state if 0 checklists */}
       {groups.length === 0 ? (
@@ -414,10 +460,20 @@ export const TaskChecklistsManager: React.FC<TaskChecklistsManagerProps> = ({
             return (
               <div
                 key={group.id}
-                className="overflow-hidden rounded-2xl border border-[#DFE6ED] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900"
+                className={
+                  flat
+                    ? 'border-t border-[#DFE6ED]/70 pt-3 first:border-t-0 first:pt-0 dark:border-slate-800'
+                    : 'overflow-hidden rounded-2xl border border-[#DFE6ED] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900'
+                }
               >
                 {/* Checklist Group Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE6ED] bg-[#F5F7FA]/75 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
+                <div
+                  className={
+                    flat
+                      ? 'flex flex-wrap items-center justify-between gap-2 pb-1.5'
+                      : 'flex flex-wrap items-center justify-between gap-2 border-b border-[#DFE6ED] bg-[#F5F7FA]/75 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50'
+                  }
+                >
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <button
                       type="button"
@@ -493,29 +549,41 @@ export const TaskChecklistsManager: React.FC<TaskChecklistsManagerProps> = ({
                   {/* Per-group progress & actions */}
                   {!isRenaming && (
                     <div className="flex shrink-0 items-center gap-2">
-                      <div className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE6ED] bg-white px-2 py-0.5 text-[11px] font-medium tabular-nums dark:border-slate-700 dark:bg-slate-900">
+                      {flat ? (
                         <span
-                          className={`grid h-3.5 w-3.5 place-items-center rounded-full ${
-                            groupProgress.allDone
-                              ? 'bg-[#0E7354] text-white'
-                              : 'bg-[#E8EFF3] text-[#345064] dark:bg-slate-800 dark:text-slate-400'
-                          }`}
-                        >
-                          <Check className="h-2.5 w-2.5" strokeWidth={3} />
-                        </span>
-                        <span className="text-[#345064] dark:text-slate-300">
-                          {groupProgress.completed}/{groupProgress.total}
-                        </span>
-                        <span
-                          className={`font-semibold ${
+                          className={`text-[11px] font-medium tabular-nums ${
                             groupProgress.allDone
                               ? 'text-[#0E7354] dark:text-emerald-400'
-                              : 'text-[#0358A1] dark:text-sky-400'
+                              : 'text-[#345064] dark:text-slate-400'
                           }`}
                         >
-                          {groupProgress.percent}%
+                          {groupProgress.completed}/{groupProgress.total} · {groupProgress.percent}%
                         </span>
-                      </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-1.5 rounded-full border border-[#DFE6ED] bg-white px-2 py-0.5 text-[11px] font-medium tabular-nums dark:border-slate-700 dark:bg-slate-900">
+                          <span
+                            className={`grid h-3.5 w-3.5 place-items-center rounded-full ${
+                              groupProgress.allDone
+                                ? 'bg-[#0E7354] text-white'
+                                : 'bg-[#E8EFF3] text-[#345064] dark:bg-slate-800 dark:text-slate-400'
+                            }`}
+                          >
+                            <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                          </span>
+                          <span className="text-[#345064] dark:text-slate-300">
+                            {groupProgress.completed}/{groupProgress.total}
+                          </span>
+                          <span
+                            className={`font-semibold ${
+                              groupProgress.allDone
+                                ? 'text-[#0E7354] dark:text-emerald-400'
+                                : 'text-[#0358A1] dark:text-sky-400'
+                            }`}
+                          >
+                            {groupProgress.percent}%
+                          </span>
+                        </div>
+                      )}
 
                       {!isReadOnly && (
                         isConfirmingDelete ? (
@@ -578,6 +646,7 @@ export const TaskChecklistsManager: React.FC<TaskChecklistsManagerProps> = ({
                 {!isCollapsed && (
                   <SubTaskChecklist
                     embedded
+                    flat={flat}
                     compact={compact}
                     items={groupItems}
                     taskType={taskType}

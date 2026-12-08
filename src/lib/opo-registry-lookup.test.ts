@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import {
+  fetchOpoFromRegistryApi,
   lookupOpoInRegistry,
   normalizeHazardClass,
   normalizeOpoRegNumber,
@@ -70,5 +71,47 @@ describe('opo-registry-lookup', () => {
     });
     expect(lookupFromCrm.exactMatches).toHaveLength(1);
     expect(lookupFromCrm.exactMatches[0].name).toContain('НПС-4');
+  });
+
+  it('fetches OPO data via async registry API (or simulated RTN API fallback)', async () => {
+    const simulatedKnown = await fetchOpoFromRegistryApi({
+      regNumber: 'A02-20415-0001',
+      organization: INITIAL_ORGANIZATIONS[0],
+      hazardObjects: [],
+      zepbRegistry: [],
+      expertises: [],
+      uploadedExtract: [],
+      simulatedDelayMs: 0,
+    });
+    expect(simulatedKnown.mode).toBe('simulated_api');
+    expect(simulatedKnown.record?.regNumber).toBe('А02-20415-0001');
+    expect(simulatedKnown.record?.name).toContain('котельной');
+    expect(simulatedKnown.record?.hazardClass).toBe('III');
+
+    const simulatedCustom = await fetchOpoFromRegistryApi({
+      regNumber: 'A03-77777-0002',
+      organization: INITIAL_ORGANIZATIONS[0],
+      hazardObjects: [],
+      zepbRegistry: [],
+      expertises: [],
+      uploadedExtract: [],
+      simulatedDelayMs: 0,
+    });
+    expect(simulatedCustom.mode).toBe('simulated_api');
+    expect(simulatedCustom.record?.regNumber).toBe('А03-77777-0002');
+    expect(simulatedCustom.record?.name).toContain('77777');
+    expect(simulatedCustom.record?.departmentName).toContain('Приокское');
+
+    const invalid = await fetchOpoFromRegistryApi({
+      regNumber: 'BAD-CODE',
+      organization: INITIAL_ORGANIZATIONS[0],
+      hazardObjects: [],
+      zepbRegistry: [],
+      expertises: [],
+      uploadedExtract: [],
+      simulatedDelayMs: 0,
+    });
+    expect(invalid.mode).toBe('not_found');
+    expect(invalid.record).toBeNull();
   });
 });

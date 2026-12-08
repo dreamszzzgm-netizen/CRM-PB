@@ -22,7 +22,12 @@ import {
   updateTaskComment,
 } from './storage';
 import { INITIAL_USERS } from './mock-data';
-import { shouldAutoCreateChecklist } from './checklist-templates';
+import {
+  TASK_TYPE_DEFAULT_PRESETS,
+  getDisplayTaskDescription,
+  shouldAutoCreateChecklist,
+  shouldShowTaskTypeKicker,
+} from './checklist-templates';
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -220,9 +225,11 @@ describe('task workflow, archive, waiting, checklist stamping, and comments', ()
     expect(getTaskById(task.id)?.checklist?.every((i) => !i.checkedBy)).toBe(true);
   });
 
-  it('supports comment mentions, editing by author, and deletion by author or admin', () => {
+  it('supports comment mentions, editing and deletion by author or admin only', () => {
     const admin = INITIAL_USERS.find((u) => u.role === 'admin')!;
-    const operator = INITIAL_USERS.find((u) => u.role === 'operator')!;
+    const operators = INITIAL_USERS.filter((u) => u.role === 'operator');
+    const operator = operators[0];
+    const otherOperator = operators[1];
     const viewer = INITIAL_USERS.find((u) => u.role === 'viewer')!;
 
     setCurrentUser(operator);
@@ -233,17 +240,24 @@ describe('task workflow, archive, waiting, checklist stamping, and comments', ()
     expect(edited?.text).toBe('Обновлённый комментарий');
     expect(edited?.updatedAt).toBeTruthy();
 
-    // Non-author cannot edit
-    setCurrentUser(admin);
-    expect(() => updateTaskComment(comm.id, 'Чужая правка')).toThrow();
+    // Another non-admin user cannot edit or delete
+    if (otherOperator) {
+      setCurrentUser(otherOperator);
+      expect(() => updateTaskComment(comm.id, 'Чужая правка')).toThrow();
+      expect(() => deleteTaskComment(comm.id)).toThrow();
+    }
 
     // Viewer cannot add, edit, or delete
     setCurrentUser(viewer);
     expect(() => addTaskComment('task-1', 'От наблюдателя')).toThrow();
+    expect(() => updateTaskComment(comm.id, 'Правка наблюдателя')).toThrow();
     expect(() => deleteTaskComment(comm.id)).toThrow();
 
-    // Admin can delete operator's comment
+    // Admin can edit and delete operator's comment
     setCurrentUser(admin);
+    const adminEdited = updateTaskComment(comm.id, 'Админская правка');
+    expect(adminEdited?.text).toBe('Админская правка');
+    expect(adminEdited?.authorId).toBe(operator.id);
     expect(deleteTaskComment(comm.id)).toBe(true);
     expect(getTaskComments('task-1')).toHaveLength(0);
   });
@@ -309,5 +323,53 @@ describe('task workflow, archive, waiting, checklist stamping, and comments', ()
     ).toThrow();
     expect(() => linkExistingDocumentToTask(task.id, res.document.id)).toThrow();
     expect(() => unlinkDocumentFromTask(task.id, existingDoc.id)).toThrow();
+  });
+
+  it('suppresses boilerplate descriptions and redundant type kickers while keeping custom notes', () => {
+    // New preset descriptions are empty by default
+    expect(TASK_TYPE_DEFAULT_PRESETS.passport_pb.description).toBe('');
+
+    // Legacy boilerplate description is hidden
+    expect(
+      getDisplayTaskDescription({
+        taskType: 'passport_pb',
+        title: 'Разработка Паспорта безопасности ОПО',
+        description: 'Подготовка и согласование Паспорта безопасности опасного производственного объекта',
+      })
+    ).toBe('');
+
+    // Exact match with title is hidden
+    expect(
+      getDisplayTaskDescription({
+        taskType: 'expertiza_pb',
+        title: 'Провести ЭПБ котла',
+        description: 'Провести ЭПБ котла!',
+      })
+    ).toBe('');
+
+    // Custom expert notes are preserved
+    expect(
+      getDisplayTaskDescription({
+        taskType: 'passport_pb',
+        title: 'Разработка Паспорта безопасности ОПО',
+        description: 'Учесть корпус № 3 и приложить актуализированную схему промплощадки.',
+      })
+    ).toBe('Учесть корпус № 3 и приложить актуализированную схему промплощадки.');
+
+    // Type kicker hidden when title already matches preset title or includes type label
+    expect(
+      shouldShowTaskTypeKicker({
+        taskType: 'passport_pb',
+        title: 'Разработка Паспорта безопасности ОПО',
+      })
+    ).toBe(false);
+
+    // Type kicker shown when title specifies concrete object
+    expect(
+      shouldShowTaskTypeKicker({
+        taskType: 'expertiza_pb',
+        title: 'Провести ЭПБ парового котла ДКВР-10/13 ст. №2',
+      })
+    ).toBe(true);
   });
 });

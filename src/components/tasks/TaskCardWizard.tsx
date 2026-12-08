@@ -7,14 +7,11 @@ import {
   FolderKanban,
   Hash,
   Paperclip,
-  Plus,
   Shield,
   Sparkles,
-  Tag,
   Trash2,
   User as UserIcon,
   Users,
-  X,
 } from 'lucide-react';
 import {
   ExpertiseLifecycleStatus,
@@ -78,7 +75,7 @@ const WIZARD_STEPS: MultistepFormStep[] = [
   {
     id: 'team',
     title: 'Команда и срок',
-    description: 'Назначьте ответственного, соисполнителей, дедлайн и теги',
+    description: 'Назначьте ответственного, соисполнителей и срок выполнения',
   },
   {
     id: 'checklist',
@@ -117,8 +114,6 @@ const PRIORITY_CARDS: {
     dotClass: 'bg-emerald-500',
   },
 ];
-
-const QUICK_TAGS = ['ЭПБ', 'ПМЛА', 'Аудит', 'Декларация ПБ', 'Резервуары', 'Котёл', 'РТН', 'Договор'];
 
 const MAX_ATTACHMENT_SIZE = 50 * 1024 * 1024;
 
@@ -172,8 +167,6 @@ export interface TaskCardWizardProps {
   users: User[];
   deadline: string;
   onDeadlineChange: (nextDate: string) => void;
-  tags: string[];
-  onTagsChange: (nextTags: string[]) => void;
   checklists: TaskChecklistGroup[];
   checklist: TaskChecklistItem[];
   onAddChecklistGroup: (input: { title: string; presetItems?: string[] }) => void;
@@ -248,8 +241,6 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
   users,
   deadline,
   onDeadlineChange,
-  tags,
-  onTagsChange,
   checklists,
   checklist,
   onAddChecklistGroup,
@@ -279,7 +270,6 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
   onSubmit,
 }) => {
   const [currentStep, setCurrentStep] = useState(0);
-  const [customTagInput, setCustomTagInput] = useState('');
 
   const activeNomenclature = useMemo(
     () => nomenclatureItems.filter((item) => item.status === 'active'),
@@ -338,24 +328,6 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
       ? assigneeIds.filter((id) => id !== userId)
       : [...assigneeIds, userId];
     onAssigneeIdsChange(Array.from(new Set([assigneeId, ...next].filter(Boolean))));
-  };
-
-  const toggleTag = (tag: string) => {
-    if (isReadOnly) return;
-    if (tags.includes(tag)) {
-      onTagsChange(tags.filter((t) => t !== tag));
-    } else {
-      onTagsChange([...tags, tag]);
-    }
-  };
-
-  const handleAddCustomTag = () => {
-    const trimmed = customTagInput.trim();
-    if (!trimmed || isReadOnly) return;
-    if (!tags.includes(trimmed)) {
-      onTagsChange([...tags, trimmed]);
-    }
-    setCustomTagInput('');
   };
 
   return (
@@ -828,81 +800,6 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
                 );
               })}
             </div>
-          </motion.div>
-
-          <motion.div variants={multistepFadeInUp} className="space-y-2">
-            <div className="flex items-center gap-1.5">
-              <Tag className="w-4 h-4 text-primary" />
-              <Label>Теги и метки</Label>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_TAGS.map((tag) => {
-                const active = tags.includes(tag);
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    disabled={isReadOnly}
-                    onClick={() => toggleTag(tag)}
-                    className={cn(
-                      'px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer',
-                      active
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-border bg-background hover:bg-accent text-foreground'
-                    )}
-                  >
-                    {tag}
-                  </button>
-                );
-              })}
-              {tags
-                .filter((t) => !QUICK_TAGS.includes(t))
-                .map((customTag) => (
-                  <span
-                    key={customTag}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-primary bg-primary/10 text-primary text-xs font-medium"
-                  >
-                    <span>{customTag}</span>
-                    {!isReadOnly && (
-                      <button
-                        type="button"
-                        onClick={() => toggleTag(customTag)}
-                        className="hover:text-rose-600 cursor-pointer"
-                        aria-label={`Удалить тег ${customTag}`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </span>
-                ))}
-            </div>
-            {!isReadOnly && (
-              <div className="flex gap-2 pt-1 max-w-xs">
-                <Input
-                  value={customTagInput}
-                  onChange={(e) => setCustomTagInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddCustomTag();
-                    }
-                  }}
-                  placeholder="Свой тег..."
-                  className="h-8 text-xs rounded-lg"
-                />
-                <PearlButton
-                  type="button"
-                  variant="secondary"
-                  size="xs"
-                  disabled={!customTagInput.trim()}
-                  onClick={handleAddCustomTag}
-                  icon={<Plus className="w-3 h-3" />}
-                  className="h-8"
-                >
-                  Добавить
-                </PearlButton>
-              </div>
-            )}
           </motion.div>
         </div>
       )}

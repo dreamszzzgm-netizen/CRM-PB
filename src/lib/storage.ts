@@ -16,6 +16,7 @@ import {
   NotificationSettings,
   ImportReport,
   TaskChecklistItem,
+  TaskAttachment,
   TaskComment,
   TaskHistoryItem,
   ZepbRegistryRecord,
@@ -36,6 +37,7 @@ import {
   DocumentLibraryItem,
   ExpertOrgProfile,
   ExpertOrgEmployee,
+  UserNotification,
 } from '../types';
 import {
   INITIAL_USERS,
@@ -93,6 +95,11 @@ import {
   reorderChecklistItemInGroup,
   appendTemplateStepsToChecklist,
 } from './task-checklists';
+import {
+  canDeleteTaskComment,
+  canEditTaskComment,
+  getTaskNotificationRecipients,
+} from './task-comments';
 
 export const STORAGE_KEYS = {
   USERS: 'pb_users_v1',
@@ -123,6 +130,7 @@ export const STORAGE_KEYS = {
   DOCUMENT_LIBRARY: 'pb_document_library_v1',
   EXPERT_ORG_PROFILE: 'pb_expert_org_profile_v1',
   EXPERT_ORG_EMPLOYEES: 'pb_expert_org_employees_v1',
+  NOTIFICATIONS: 'pb_notifications_v1',
 };
 
 // Event emitter for storage updates
@@ -272,6 +280,9 @@ export function initStorage() {
   }
   if (!localStorage.getItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES)) {
     localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, JSON.stringify([]));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) {
+    localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify([]));
   }
 
   const migrationKey = 'pb_migration_checklist_epb_v1';
@@ -1987,7 +1998,130 @@ export const unlinkDocumentFromTask = (
   return updatedTask;
 };
 
-// ==================== COMMENTS & HISTORY ====================
+// ==================== COMMENTS & NOTIFICATIONS ====================
+export const getUserNotifications = (userId?: string): UserNotification[] => {
+  const targetUserId = userId || getCurrentUser().id;
+  const all = getStored<UserNotification[]>(STORAGE_KEYS.NOTIFICATIONS, []);
+  return all
+    .filter((n) => n.recipientId === targetUserId)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+};
+
+export const markNotificationAsRead = (notificationId: string): UserNotification | undefined => {
+  const all = getStored<UserNotification[]>(STORAGE_KEYS.NOTIFICATIONS, []);
+  let updatedItem: UserNotification | undefined;
+  const next = all.map((n) => {
+    if (n.id === notificationId) {
+      updatedItem = n.isRead ? n : { ...n, isRead: true, readAt: new Date().toISOString() };
+      return updatedItem;
+    }
+    return n;
+  });
+  if (updatedItem) {
+    setStored(STORAGE_KEYS.NOTIFICATIONS, next);
+  }
+  return updatedItem;
+};
+
+export const markAllNotificationsAsRead = (userId?: string): void => {
+  const targetUserId = userId || getCurrentUser().id;
+  const all = getStored<UserNotification[]>(STORAGE_KEYS.NOTIFICATIONS, []);
+  const now = new Date().toISOString();
+  let changed = false;
+  const next = all.map((n) => {
+    if (n.recipientId === targetUserId && !n.isRead) {
+      changed = true;
+      return { ...n, isRead: true, readAt: now };
+    }
+    return n;
+  });
+  if (changed) {
+    setStored(STORAGE_KEYS.NOTIFICATIONS, next);
+  }
+};
+
+const dispatchTaskCommentNotifications = (params: {
+  comment: TaskComment;
+  notifyUsers: boolean;
+  previousMentionIds?: string[];
+}): UserNotification[] => {
+  const { comment, notifyUsers, previousMentionIds = [] } = params;
+  const tasks = getStored<Task[]>(STORAGE_KEYS.TASKS, []);
+  const task = tasks.find((t) => t.id === comment.taskId);
+  const prevSet = new Set(previousMentionIds);
+  const newMentions = (comment.mentions || []).filter((id) => !prevSet.has(id));
+
+  const { mentionIds, participantIds } = getTaskNotificationRecipients(
+    task,
+    comment.authorId,
+    newMentions,
+    notifyUsers
+  );
+
+  if (mentionIds.length === 0 && participantIds.length === 0) {
+    return [];
+  }
+
+  const taskLabel = task?.title ? `«${task.title}»` : `задаче`;
+  const snippetSource = comment.text.trim();
+  const snippet =
+    snippetSource.length > 90
+      ? `${snippetSource.slice(0, 87)}...`
+      : snippetSource ||
+        (comment.attachments && comment.attachments.length > 0
+          ? `прикреплён файл: ${comment.attachments.map((a) => a.name).join(', ')}`
+          : '');
+  const now = new Date().toISOString();
+
+  const created: UserNotification[] = [
+    ...mentionIds.map((recipientId) => ({
+      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      recipientId,
+      senderId: comment.authorId,
+      senderName: comment.authorName,
+      type: 'task_mention' as const,
+      title: 'Упоминание в комментарии',
+      message: `${comment.authorName} упомянул(а) вас в задаче ${taskLabel}${snippet ? `: «${snippet}»` : ''}`,
+      taskId: comment.taskId,
+      commentId: comment.id,
+      createdAt: now,
+      isRead: false,
+    })),
+    ...participantIds.map((recipientId) => ({
+      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      recipientId,
+      senderId: comment.authorId,
+      senderName: comment.authorName,
+      type: 'task_comment' as const,
+      title: 'Новый комментарий к задаче',
+      message: `${comment.authorName} добавил(а) комментарий в задаче ${taskLabel}${snippet ? `: «${snippet}»` : ''}`,
+      taskId: comment.taskId,
+      commentId: comment.id,
+      createdAt: now,
+      isRead: false,
+    })),
+  ];
+
+  const existing = getStored<UserNotification[]>(STORAGE_KEYS.NOTIFICATIONS, []);
+  setStored(STORAGE_KEYS.NOTIFICATIONS, [...created, ...existing].slice(0, 200));
+
+  const users = getUsers();
+  const recipientNames = created
+    .map((n) => users.find((u) => u.id === n.recipientId)?.fullName || n.recipientId)
+    .join(', ');
+
+  logAudit({
+    userId: comment.authorId,
+    username: comment.authorName,
+    action: 'comment_notify',
+    entityType: 'task',
+    entityId: comment.taskId,
+    details: `Направлено уведомлений (${created.length}) по комментарию: ${recipientNames}`,
+  });
+
+  return created;
+};
+
 export const getTaskComments = (taskId: string): TaskComment[] => {
   const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
   return comments
@@ -1998,17 +2132,20 @@ export const getTaskComments = (taskId: string): TaskComment[] => {
 export const addTaskComment = (
   taskId: string,
   text: string,
-  mentions?: string[]
+  mentions?: string[],
+  options?: { attachments?: TaskAttachment[]; notifyUsers?: boolean }
 ): TaskComment => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') {
     throw new Error('Пользователь в режиме просмотра не может оставлять комментарии');
   }
   const trimmed = text.trim();
-  if (!trimmed) {
+  const attachments = options?.attachments?.length ? options.attachments : undefined;
+  if (!trimmed && !attachments) {
     throw new Error('Текст комментария не может быть пустым');
   }
   const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
+  const notifyUsers = Boolean(options?.notifyUsers);
 
   const comment: TaskComment = {
     id: `comm-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
@@ -2018,37 +2155,64 @@ export const addTaskComment = (
     text: trimmed,
     createdAt: new Date().toISOString(),
     mentions: mentions && mentions.length > 0 ? Array.from(new Set(mentions)) : undefined,
+    attachments,
+    notifyUsers: notifyUsers || undefined,
   };
 
   setStored(STORAGE_KEYS.COMMENTS, [...comments, comment]);
+
+  if ((comment.mentions && comment.mentions.length > 0) || notifyUsers) {
+    dispatchTaskCommentNotifications({
+      comment,
+      notifyUsers,
+    });
+  }
+
   return comment;
 };
 
 export const updateTaskComment = (
   commentId: string,
   text: string,
-  mentions?: string[]
+  mentions?: string[],
+  options?: { attachments?: TaskAttachment[] }
 ): TaskComment | undefined => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') {
     throw new Error('Пользователь в режиме просмотра не может редактировать комментарии');
   }
-  const trimmed = text.trim();
-  if (!trimmed) {
-    throw new Error('Текст комментария не может быть пустым');
-  }
-
   const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
   const target = comments.find((c) => c.id === commentId);
   if (!target) return undefined;
-  if (target.authorId !== currentUser.id) {
-    throw new Error('Редактировать можно только собственные комментарии');
+  if (!canEditTaskComment(target, currentUser)) {
+    throw new Error('Редактировать комментарий может только его автор или администратор');
   }
+
+  const trimmed = text.trim();
+  const nextAttachments =
+    options?.attachments !== undefined
+      ? options.attachments.length > 0
+        ? options.attachments
+        : undefined
+      : target.attachments;
+
+  if (!trimmed && !nextAttachments) {
+    throw new Error('Текст комментария не может быть пустым');
+  }
+
+  const previousMentions = target.mentions || [];
+  const nextMentions =
+    mentions !== undefined
+      ? mentions.length > 0
+        ? Array.from(new Set(mentions))
+        : undefined
+      : target.mentions;
 
   const updated: TaskComment = {
     ...target,
     text: trimmed,
-    mentions: mentions !== undefined ? (mentions.length > 0 ? Array.from(new Set(mentions)) : undefined) : target.mentions,
+    mentions: nextMentions,
+    attachments: nextAttachments,
     updatedAt: new Date().toISOString(),
   };
 
@@ -2056,6 +2220,15 @@ export const updateTaskComment = (
     STORAGE_KEYS.COMMENTS,
     comments.map((c) => (c.id === commentId ? updated : c))
   );
+
+  if (updated.mentions && updated.mentions.length > 0) {
+    dispatchTaskCommentNotifications({
+      comment: updated,
+      notifyUsers: false,
+      previousMentionIds: previousMentions,
+    });
+  }
+
   return updated;
 };
 
@@ -2067,8 +2240,8 @@ export const deleteTaskComment = (commentId: string): boolean => {
   const comments = getStored<TaskComment[]>(STORAGE_KEYS.COMMENTS, []);
   const target = comments.find((c) => c.id === commentId);
   if (!target) return false;
-  if (target.authorId !== currentUser.id && currentUser.role !== 'admin') {
-    throw new Error('Удалить комментарий может только автор или администратор');
+  if (!canDeleteTaskComment(target, currentUser)) {
+    throw new Error('Удалить комментарий может только его автор или администратор');
   }
 
   setStored(

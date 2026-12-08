@@ -13,61 +13,80 @@ export const TASK_TYPE_LABELS: Record<TaskType, { label: string; isExpertise: bo
   other: { label: 'Прочая задача', isExpertise: false, color: 'gray' },
 };
 
+export const LEGACY_TASK_DEFAULT_DESCRIPTIONS: string[] = [
+  'Проведение экспертизы промышленной безопасности с оформлением заключения ЗЭПБ',
+  'Разработка ПМЛА в соответствии с требованиями 116-ФЗ и согласование с ПАСФ',
+  'Комплексная проверка соблюдения требований промышленной безопасности на ОПО',
+  'Разработка Декларации промышленной безопасности и подготовка комплекта материалов',
+  'Подготовка и согласование Паспорта безопасности опасного производственного объекта',
+  'Подготовка Положения о производственном контроле за соблюдением требований ПБ',
+  'Разработка плана предупреждения и ликвидации разливов нефти и нефтепродуктов',
+  'Составить проект договора оказания услуг, рассчитать смету и согласовать с заказчиком',
+  'Анализ запроса заказчика и подготовка рекомендаций по требованиям 116-ФЗ и ФНП',
+];
+
+const normalizeTaskCopy = (value: string): string =>
+  value
+    .toLowerCase()
+    .replace(/[«»"'.,:;!?()—–-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export const TASK_TYPE_DEFAULT_PRESETS: Record<
   TaskType,
   { title: string; description: string; showOpo: boolean; defaultTag: string }
 > = {
   expertiza_pb: {
     title: 'Провести экспертизу промышленной безопасности',
-    description: 'Проведение экспертизы промышленной безопасности с оформлением заключения ЗЭПБ',
+    description: '',
     showOpo: true,
     defaultTag: 'ЭПБ',
   },
   pmla: {
     title: 'Подготовка Плана мероприятий по локализации и ликвидации аварий (ПМЛА)',
-    description: 'Разработка ПМЛА в соответствии с требованиями 116-ФЗ и согласование с ПАСФ',
+    description: '',
     showOpo: true,
     defaultTag: 'ПМЛА',
   },
   audit_pb: {
     title: 'Аудит промышленной безопасности на предприятии',
-    description: 'Комплексная проверка соблюдения требований промышленной безопасности на ОПО',
+    description: '',
     showOpo: true,
     defaultTag: 'Аудит',
   },
   declaration_pb: {
     title: 'Разработка Декларации промышленной безопасности ОПО',
-    description: 'Разработка Декларации промышленной безопасности и подготовка комплекта материалов',
+    description: '',
     showOpo: true,
     defaultTag: 'Декларация ПБ',
   },
   passport_pb: {
     title: 'Разработка Паспорта безопасности ОПО',
-    description: 'Подготовка и согласование Паспорта безопасности опасного производственного объекта',
+    description: '',
     showOpo: true,
     defaultTag: 'Паспорт ОПО',
   },
   polozhenie_pk: {
     title: 'Разработка Положения о производственном контроле (ППК)',
-    description: 'Подготовка Положения о производственном контроле за соблюдением требований ПБ',
+    description: '',
     showOpo: true,
     defaultTag: 'ППК',
   },
   plarn: {
     title: 'Разработка Плана ЛАРН (ликвидация разливов нефти)',
-    description: 'Разработка плана предупреждения и ликвидации разливов нефти и нефтепродуктов',
+    description: '',
     showOpo: true,
     defaultTag: 'ЛАРН',
   },
   dogovor: {
     title: 'Подготовка договора оказания услуг',
-    description: 'Составить проект договора оказания услуг, рассчитать смету и согласовать с заказчиком',
+    description: '',
     showOpo: false,
     defaultTag: 'Договор',
   },
   consultation: {
     title: 'Консультация эксперта по требованиям промышленной безопасности',
-    description: 'Анализ запроса заказчика и подготовка рекомендаций по требованиям 116-ФЗ и ФНП',
+    description: '',
     showOpo: false,
     defaultTag: 'Консультация',
   },
@@ -77,6 +96,60 @@ export const TASK_TYPE_DEFAULT_PRESETS: Record<
     showOpo: false,
     defaultTag: 'ПБ',
   },
+};
+
+export const getDisplayTaskDescription = (task: {
+  title?: string;
+  description?: string;
+  taskType?: TaskType;
+}): string => {
+  const raw = task.description?.trim() || '';
+  if (!raw) return '';
+
+  const normDesc = normalizeTaskCopy(raw);
+  if (!normDesc) return '';
+
+  if (LEGACY_TASK_DEFAULT_DESCRIPTIONS.some((preset) => normalizeTaskCopy(preset) === normDesc)) {
+    return '';
+  }
+
+  if (task.title && normalizeTaskCopy(task.title) === normDesc) {
+    return '';
+  }
+
+  if (task.taskType && TASK_TYPE_LABELS[task.taskType]) {
+    if (normalizeTaskCopy(TASK_TYPE_LABELS[task.taskType].label) === normDesc) {
+      return '';
+    }
+    const presetTitle = TASK_TYPE_DEFAULT_PRESETS[task.taskType]?.title;
+    if (presetTitle && normalizeTaskCopy(presetTitle) === normDesc) {
+      return '';
+    }
+  }
+
+  return raw;
+};
+
+export const shouldShowTaskTypeKicker = (task: {
+  title?: string;
+  taskType?: TaskType;
+}): boolean => {
+  if (!task.taskType) return false;
+  const typeLabel = TASK_TYPE_LABELS[task.taskType]?.label;
+  if (!typeLabel) return false;
+
+  const normTitle = normalizeTaskCopy(task.title || '');
+  if (!normTitle) return true;
+
+  const normType = normalizeTaskCopy(typeLabel);
+  if (normTitle.includes(normType)) return false;
+
+  const presetTitle = TASK_TYPE_DEFAULT_PRESETS[task.taskType]?.title;
+  if (presetTitle && normalizeTaskCopy(presetTitle) === normTitle) {
+    return false;
+  }
+
+  return true;
 };
 
 export const TASK_WORKFLOW_STATUSES: TaskStatus[] = [

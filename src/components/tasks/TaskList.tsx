@@ -12,7 +12,9 @@ import { exportTaskPassportPDF } from '../../lib/export-pdf';
 import { getVisibleConfigItems } from '../../lib/ui-config';
 import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
 import { getChecklistProgress } from '../../lib/task-progress';
+import { TaskSortField } from '../../lib/task-filters';
 import { PearlButton } from '@/components/ui/pearl-button';
+import { DropdownMenu, DropdownMenuOption } from '@/components/ui/dropdown-menu';
 import {
   CheckSquare,
   AlertTriangle,
@@ -32,9 +34,11 @@ import {
   Hourglass,
   Archive,
   ArchiveRestore,
+  MoreHorizontal,
+  ExternalLink,
 } from 'lucide-react';
 
-export type TaskSortField = 'default' | 'priority' | 'deadline' | 'status' | 'title' | 'createdAt';
+export type { TaskSortField };
 
 const PRIORITY_META: Record<
   TaskPriority,
@@ -237,18 +241,6 @@ export const TaskList: React.FC<TaskListProps> = ({
                         {task.expertiseNumber && (
                           <div className="font-mono text-[10px] text-blue-600 dark:text-blue-400 font-bold mt-0.5">
                             № {task.expertiseNumber}
-                          </div>
-                        )}
-                        {task.tags && task.tags.length > 0 && (
-                          <div className="flex items-center gap-1 mt-1 flex-wrap">
-                            {task.tags.map((t) => (
-                              <span
-                                key={t}
-                                className="text-[9px] px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium"
-                              >
-                                #{t}
-                              </span>
-                            ))}
                           </div>
                         )}
                       </td>
@@ -456,77 +448,82 @@ export const TaskList: React.FC<TaskListProps> = ({
                         )}
                       </td>
                     );
-                  case 'actions':
+                  case 'actions': {
+                    const rowOptions: DropdownMenuOption[] = [
+                      {
+                        label: 'Открыть карточку',
+                        Icon: <ExternalLink className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400" />,
+                        onClick: () => onOpenTask(task.id),
+                      },
+                      {
+                        label: 'Печать паспорта (PDF)',
+                        Icon: <Printer className="w-3.5 h-3.5 text-[#345064] dark:text-slate-400" />,
+                        onClick: () => exportTaskPassportPDF(task, org),
+                      },
+                    ];
+
+                    if (!isReadOnly) {
+                      rowOptions.push({
+                        label: task.status === 'cancelled' ? 'Восстановить задачу' : 'Отменить задачу',
+                        Icon:
+                          task.status === 'cancelled' ? (
+                            <RotateCcw className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400" />
+                          ) : (
+                            <Ban className="w-3.5 h-3.5 text-[#965510] dark:text-amber-400" />
+                          ),
+                        onClick: () =>
+                          createOrUpdateTask({
+                            ...task,
+                            status: task.status === 'cancelled' ? 'new' : 'cancelled',
+                          }),
+                      });
+
+                      if (task.status === 'done') {
+                        rowOptions.push({
+                          label: task.archived ? 'Восстановить из архива' : 'Архивировать задачу',
+                          Icon: task.archived ? (
+                            <ArchiveRestore className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400" />
+                          ) : (
+                            <Archive className="w-3.5 h-3.5 text-[#345064] dark:text-slate-400" />
+                          ),
+                          onClick: () => setTaskArchived(task.id, !task.archived),
+                        });
+                      } else {
+                        rowOptions.push({
+                          label: 'Удалить задачу',
+                          Icon: <Trash2 className="w-3.5 h-3.5" />,
+                          destructive: true,
+                          onClick: () => onDeleteTask(task),
+                        });
+                      }
+                    }
+
                     return (
                       <td key={colId} className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => exportTaskPassportPDF(task, org)}
-                            className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md"
-                            title="Печать карточки задачи"
-                          >
-                            <Printer className="w-3.5 h-3.5 relative z-10" />
-                          </button>
-                          {!isReadOnly && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                createOrUpdateTask({
-                                  ...task,
-                                  status: task.status === 'cancelled' ? 'new' : 'cancelled',
-                                })
-                              }
-                              className={`pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md ${
-                                task.status === 'cancelled'
-                                  ? 'text-blue-600 dark:text-blue-400'
-                                  : 'hover:text-amber-600'
-                              }`}
-                              title={task.status === 'cancelled' ? 'Восстановить задачу' : 'Отменить задачу'}
-                            >
-                              {task.status === 'cancelled' ? (
-                                <RotateCcw className="w-3.5 h-3.5 relative z-10" />
-                              ) : (
-                                <Ban className="w-3.5 h-3.5 relative z-10" />
-                              )}
-                            </button>
-                          )}
+                        <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
                             onClick={() => onOpenTask(task.id)}
-                            className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-blue-600"
+                            className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-[#0358A1]"
                             title="Открыть задачу"
+                            aria-label="Открыть задачу"
                           >
                             <ChevronRight className="w-3.5 h-3.5 relative z-10" />
                           </button>
-                          {!isReadOnly && (
-                            task.status === 'done' ? (
-                              <button
-                                type="button"
-                                onClick={() => setTaskArchived(task.id, !task.archived)}
-                                className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-blue-600"
-                                title={task.archived ? 'Восстановить из архива' : 'Архивировать завершённую задачу'}
-                              >
-                                {task.archived ? (
-                                  <ArchiveRestore className="w-3.5 h-3.5 relative z-10" />
-                                ) : (
-                                  <Archive className="w-3.5 h-3.5 relative z-10" />
-                                )}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => onDeleteTask(task)}
-                                className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-rose-600"
-                                title="Удалить"
-                              >
-                                <Trash2 className="w-3.5 h-3.5 relative z-10" />
-                              </button>
-                            )
-                          )}
+                          <DropdownMenu
+                            options={rowOptions}
+                            align="right"
+                            size="icon"
+                            variant="ghost"
+                            ariaLabel={`Действия с задачей «${task.title}»`}
+                            title="Действия с задачей"
+                          >
+                            <MoreHorizontal className="w-4 h-4" />
+                          </DropdownMenu>
                         </div>
                       </td>
                     );
+                  }
                   default:
                     return null;
                 }

@@ -29,6 +29,7 @@ import {
   ProjectStatus,
   ExpertOrgProfile,
   ExpertOrgEmployee,
+  UserNotification,
 } from '../types';
 import {
   initStorage,
@@ -52,6 +53,9 @@ import {
   getExpertises,
   getAuditLogs,
   getNotificationSettings,
+  getUserNotifications,
+  markNotificationAsRead as markStorageNotificationAsRead,
+  markAllNotificationsAsRead as markAllStorageNotificationsAsRead,
   getZepbRegistry,
   getImportReports,
   getUiConfig,
@@ -190,6 +194,8 @@ interface AppContextType {
   importReports: ImportReport[];
   auditLogs: AuditLog[];
   notificationSettings: NotificationSettings;
+  userNotifications: UserNotification[];
+  unreadNotificationsCount: number;
   uiConfig: UiConfigState;
   npaDocuments: NpaDocument[];
   npaDictionaries: NpaDictionaries;
@@ -300,6 +306,8 @@ interface AppContextType {
     direction: 'up' | 'down'
   ) => Project | undefined;
   updateSettings: (settings: NotificationSettings) => void;
+  markNotificationRead: (notificationId: string) => void;
+  markAllNotificationsRead: () => void;
   updateUiConfig: (config: UiConfigState) => void;
   resetUiConfig: () => void;
   createOrUpdateNpa: (
@@ -388,6 +396,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [documentLibrary, setDocumentLibrary] = useState<DocumentLibraryItem[]>([]);
   const [expertOrgProfile, setExpertOrgProfile] = useState<ExpertOrgProfile>(() => getExpertOrgProfile());
   const [expertOrgEmployees, setExpertOrgEmployees] = useState<ExpertOrgEmployee[]>(() => getExpertOrgEmployees());
+  const [userNotifications, setUserNotifications] = useState<UserNotification[]>(() => getUserNotifications());
 
   const [selectedOrgId, setSelectedOrgIdState] = useState<string | null>(null);
   const [selectedOrgSubTab, setSelectedOrgSubTab] = useState<OrgDetailSubTab>('overview');
@@ -477,7 +486,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDocumentLibrary(getDocumentLibrary());
     setExpertOrgProfile(getExpertOrgProfile());
     setExpertOrgEmployees(getExpertOrgEmployees());
-    setCurUser(getCurrentUser());
+    const activeUser = getCurrentUser();
+    setCurUser(activeUser);
+    setUserNotifications(getUserNotifications(activeUser.id));
   }, []);
 
   useEffect(() => {
@@ -504,12 +515,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const handleSetCurrentUser = (user: User) => {
     setStorageCurrentUser(user);
     setCurUser(user);
+    setUserNotifications(getUserNotifications(user.id));
     addToast({
       type: 'info',
       title: 'Смена пользователя',
       message: `Вы вошли как: ${user.fullName} (${user.role.toUpperCase()})`,
     });
   };
+
+  const unreadNotificationsCount = userNotifications.filter((n) => !n.isRead).length;
+
+  const markNotificationRead = useCallback((notificationId: string) => {
+    markStorageNotificationAsRead(notificationId);
+  }, []);
+
+  const markAllNotificationsRead = useCallback(() => {
+    markAllStorageNotificationsAsRead(currentUser.id);
+  }, [currentUser.id]);
 
   const createOrUpdateOrg = (org: Partial<Organization> & { name: string; inn: string }) => {
     const isNew = !org.id;
@@ -1204,6 +1226,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         importReports,
         auditLogs,
         notificationSettings,
+        userNotifications,
+        unreadNotificationsCount,
         uiConfig,
         npaDocuments,
         npaDictionaries,
@@ -1281,6 +1305,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         skipProjectStage,
         reorderProjectStages,
         updateSettings,
+        markNotificationRead,
+        markAllNotificationsRead,
         updateUiConfig,
         resetUiConfig,
         createOrUpdateNpa,

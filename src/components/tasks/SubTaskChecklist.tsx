@@ -29,6 +29,7 @@ interface SubTaskChecklistProps {
   isReadOnly?: boolean;
   compact?: boolean;
   embedded?: boolean;
+  flat?: boolean;
   availableGroups?: TaskChecklistGroup[];
   currentGroupId?: string;
   onAdd: (input: { text: string; assigneeId?: string; dueDate?: string }) => void;
@@ -66,6 +67,7 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
   isReadOnly = false,
   compact = false,
   embedded = false,
+  flat = false,
   availableGroups,
   currentGroupId,
   onAdd,
@@ -160,14 +162,20 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
   return (
     <div
       className={
-        embedded
+        flat
+          ? 'bg-transparent'
+          : embedded
           ? 'bg-white dark:bg-slate-900'
           : 'overflow-hidden rounded-2xl border border-[#DFE6ED] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03),0_18px_44px_-30px_rgba(21,50,75,0.35)] dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/30'
       }
     >
       <div
-        className={`border-b border-[#DFE6ED] bg-white dark:border-slate-800 dark:bg-slate-900 ${
-          embedded ? 'px-3.5 py-2.5' : 'px-4 py-4'
+        className={`${
+          flat
+            ? 'border-b border-[#DFE6ED]/70 pb-2 dark:border-slate-800'
+            : `border-b border-[#DFE6ED] bg-white dark:border-slate-800 dark:bg-slate-900 ${
+                embedded ? 'px-3.5 py-2.5' : 'px-4 py-4'
+              }`
         }`}
       >
         {!embedded && (
@@ -325,9 +333,13 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
         )}
       </div>
 
-      <div className="bg-white px-4 py-4 dark:bg-slate-900">
+      <div className={flat ? 'py-2' : 'bg-white px-4 py-4 dark:bg-slate-900'}>
         {visibleItems.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#DFE6ED] bg-[#F5F7FA]/60 px-4 py-6 text-center text-xs text-[#345064]/75 dark:border-slate-700 dark:bg-slate-800/30 dark:text-slate-400">
+          <div
+            className={`rounded-lg border border-dashed border-[#DFE6ED] px-4 py-4 text-center text-xs text-[#345064]/75 dark:border-slate-700 dark:text-slate-400 ${
+              flat ? 'bg-transparent' : 'bg-[#F5F7FA]/60 dark:bg-slate-800/30 py-6'
+            }`}
+          >
             {totalCount === 0
               ? 'Подзадачи пока не добавлены. Создайте первый пункт чек-листа ниже.'
               : filter === 'active'
@@ -335,8 +347,10 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
               : 'Нет выполненных подзадач.'}
           </div>
         ) : (
-          <ul className="relative space-y-0.5 pl-5">
-            <span className="absolute bottom-4 left-[9px] top-0 w-px bg-[#DFE6ED] dark:bg-slate-700" />
+          <ul className={flat ? 'space-y-0.5' : 'relative space-y-0.5 pl-5'}>
+            {!flat && (
+              <span className="absolute bottom-4 left-[9px] top-0 w-px bg-[#DFE6ED] dark:bg-slate-700" />
+            )}
             {visibleItems.map((step) => {
               const globalIndex = sortedItems.findIndex((i) => i.id === step.id);
               const isFirst = globalIndex === 0;
@@ -351,7 +365,9 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
               if (isEditing) {
                 return (
                   <li key={step.id} className="relative py-1">
-                    <span className="absolute -left-[11px] top-6 h-px w-3 bg-[#DFE6ED] dark:bg-slate-700" />
+                    {!flat && (
+                      <span className="absolute -left-[11px] top-6 h-px w-3 bg-[#DFE6ED] dark:bg-slate-700" />
+                    )}
                     <div className="space-y-2 rounded-xl border border-[#0358A1]/30 bg-[#F5F7FA]/80 p-2.5 dark:border-sky-800/50 dark:bg-slate-800/60">
                       <input
                         type="text"
@@ -431,10 +447,12 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
 
               return (
                 <li key={step.id} className="relative">
-                  <span className="absolute -left-[11px] top-1/2 h-px w-3 bg-[#DFE6ED] dark:bg-slate-700" />
+                  {!flat && (
+                    <span className="absolute -left-[11px] top-1/2 h-px w-3 bg-[#DFE6ED] dark:bg-slate-700" />
+                  )}
                   <div
-                    className={`group flex items-start gap-2.5 rounded-lg px-2 transition-colors hover:bg-[#F5F7FA] dark:hover:bg-slate-800/60 ${
-                      compact ? 'py-1.5' : 'py-2'
+                    className={`group flex items-start gap-2.5 rounded-lg transition-colors hover:bg-[#F5F7FA] dark:hover:bg-slate-800/60 ${
+                      flat ? 'px-1.5 py-1.5' : `px-2 ${compact ? 'py-1.5' : 'py-2'}`
                     }`}
                   >
                     <button
@@ -481,28 +499,52 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
                       </button>
 
                       {(assignedUser || stepDueIso || (step.isChecked && (step.checkedByName || step.checkedAt))) && (
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <div
+                          className={`mt-0.5 flex flex-wrap items-center ${
+                            flat ? 'gap-x-2 gap-y-0.5 text-[11px] text-[#345064]/80 dark:text-slate-400' : 'mt-1 gap-2'
+                          }`}
+                        >
                           {assignedUser && (
-                            <span className="inline-flex items-center gap-1 rounded bg-[#E8EFF3] px-1.5 py-0.5 text-[10.5px] text-[#345064] dark:bg-slate-800 dark:text-slate-300">
-                              <UserIcon className="h-2.5 w-2.5" />
+                            <span
+                              className={
+                                flat
+                                  ? 'inline-flex items-center gap-1'
+                                  : 'inline-flex items-center gap-1 rounded bg-[#E8EFF3] px-1.5 py-0.5 text-[10.5px] text-[#345064] dark:bg-slate-800 dark:text-slate-300'
+                              }
+                            >
+                              {!flat && <UserIcon className="h-2.5 w-2.5" />}
                               <span>{formatShortName(assignedUser.fullName)}</span>
                             </span>
                           )}
                           {stepDueIso && (
                             <span
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] tabular-nums ${
-                                isStepOverdue
-                                  ? 'bg-rose-50 font-semibold text-[#BA2138] dark:bg-rose-950/50 dark:text-rose-300'
-                                  : 'bg-slate-100 text-[#345064] dark:bg-slate-800 dark:text-slate-300'
-                              }`}
+                              className={
+                                flat
+                                  ? `inline-flex items-center gap-1 tabular-nums ${
+                                      isStepOverdue
+                                        ? 'font-semibold text-[#BA2138] dark:text-rose-300'
+                                        : ''
+                                    }`
+                                  : `inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] tabular-nums ${
+                                      isStepOverdue
+                                        ? 'bg-rose-50 font-semibold text-[#BA2138] dark:bg-rose-950/50 dark:text-rose-300'
+                                        : 'bg-slate-100 text-[#345064] dark:bg-slate-800 dark:text-slate-300'
+                                    }`
+                              }
                             >
-                              <Calendar className="h-2.5 w-2.5" />
+                              {!flat && <Calendar className="h-2.5 w-2.5" />}
                               <span>{formatDateShort(stepDueIso)}</span>
                             </span>
                           )}
                           {step.isChecked && (step.checkedByName || step.checkedAt) && (
-                            <span className="inline-flex items-center gap-1 rounded bg-emerald-50/80 px-1.5 py-0.5 text-[10px] text-[#0E7354] dark:bg-emerald-950/40 dark:text-emerald-300">
-                              <Check className="h-2.5 w-2.5" />
+                            <span
+                              className={
+                                flat
+                                  ? 'inline-flex items-center gap-1 text-[#0E7354] dark:text-emerald-400'
+                                  : 'inline-flex items-center gap-1 rounded bg-emerald-50/80 px-1.5 py-0.5 text-[10px] text-[#0E7354] dark:bg-emerald-950/40 dark:text-emerald-300'
+                              }
+                            >
+                              {!flat && <Check className="h-2.5 w-2.5" />}
                               <span>
                                 {step.checkedByName ? formatShortName(step.checkedByName) : 'Выполнено'}
                                 {step.checkedAt ? ` · ${formatDateShort(step.checkedAt)}` : ''}
@@ -568,7 +610,13 @@ export const SubTaskChecklist: React.FC<SubTaskChecklistProps> = ({
       </div>
 
       {!isReadOnly && (
-        <div className="space-y-2 border-t border-[#DFE6ED] bg-[#F5F7FA] p-3 dark:border-slate-800 dark:bg-slate-900/80">
+        <div
+          className={
+            flat
+              ? 'space-y-2 border-t border-[#DFE6ED]/70 pt-2.5 dark:border-slate-800'
+              : 'space-y-2 border-t border-[#DFE6ED] bg-[#F5F7FA] p-3 dark:border-slate-800 dark:bg-slate-900/80'
+          }
+        >
           <div className="flex items-center gap-2">
             <input
               type="text"

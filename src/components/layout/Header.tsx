@@ -6,6 +6,7 @@ import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
 import { PearlButton } from '@/components/ui/pearl-button';
 import { GlobalSearch } from './GlobalSearch';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { NotificationsBell } from './NotificationsBell';
 import {
   Building2,
   CheckSquare,
@@ -434,6 +435,7 @@ export const Header: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <NotificationsBell surface="dark" />
             <ThemeToggle surface="dark" />
             <button
               type="button"

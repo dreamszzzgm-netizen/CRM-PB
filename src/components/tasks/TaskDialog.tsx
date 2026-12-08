@@ -44,6 +44,8 @@ import { RegistryApplicationModal } from './RegistryApplicationModal';
 import { TaskChecklistsManager } from './TaskChecklistsManager';
 import { TaskCardWizard } from './TaskCardWizard';
 import { AddReceivedDocumentModal } from './AddReceivedDocumentModal';
+import { TaskCommentsSection } from './TaskCommentsSection';
+import { getTaskNotificationRecipients } from '../../lib/task-comments';
 import { PearlButton } from '../ui/pearl-button';
 import { FileDropZone, type UploadDropzoneItem } from '../ui/file-drop-zone';
 import {
@@ -59,7 +61,6 @@ import {
   Upload,
   MessageSquare,
   History,
-  Send,
   Sparkles,
   ChevronDown,
   ChevronRight,
@@ -77,11 +78,9 @@ import {
   LayoutList,
   Archive,
   ArchiveRestore,
-  AtSign,
   Copy,
   FolderKanban,
   Hourglass,
-  Pencil,
   Database,
 } from 'lucide-react';
 
@@ -156,8 +155,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
   const [title, setTitle] = useState('');
   const [titleManuallyEdited, setTitleManuallyEdited] = useState(false);
   const [description, setDescription] = useState('');
-  const [descManuallyEdited, setDescManuallyEdited] = useState(false);
-  const [isDescExpanded, setIsDescExpanded] = useState(true);
+  const [isDescExpanded, setIsDescExpanded] = useState(false);
 
   const [formMode, setFormMode] = useState<'wizard' | 'full'>('wizard');
   const [organizationId, setOrganizationId] = useState('');
@@ -168,7 +166,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
   const [deadline, setDeadline] = useState(
     new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
   );
-  const [tags, setTags] = useState<string[]>([]);
 
   // OPO link (conditional on taskType)
   const [selectedOpoId, setSelectedOpoId] = useState<string>('');
@@ -201,12 +198,8 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
   const [isDocxModalOpen, setIsDocxModalOpen] = useState(false);
   const [isRegistryModalOpen, setIsRegistryModalOpen] = useState(false);
 
-  // Comments
+  // Chat messages
   const [comments, setComments] = useState<ReturnType<typeof getTaskComments>>([]);
-  const [commentText, setCommentText] = useState('');
-  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
-  const [editCommentText, setEditCommentText] = useState('');
-  const [showMentionPicker, setShowMentionPicker] = useState(false);
 
   const [error, setError] = useState('');
 
@@ -230,8 +223,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       setTitle(existingTask.title);
       setTitleManuallyEdited(true);
       setDescription(existingTask.description || '');
-      setDescManuallyEdited(true);
-      setIsDescExpanded(true);
+      setIsDescExpanded(Boolean(existingTask.description?.trim()));
       setOrganizationId(existingTask.organizationId);
       setPriority(existingTask.priority);
       setStatus(existingTask.status);
@@ -248,7 +240,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
           ? new Date(existingTask.deadline).toISOString().split('T')[0]
           : ''
       );
-      setTags(existingTask.tags || []);
       const normalizedChecklists = normalizeTaskChecklists(
         existingTask.checklists,
         existingTask.checklist
@@ -292,9 +283,8 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       setTaskType(initialType);
       setTitle(taskDraftPreset?.title || preset.title);
       setTitleManuallyEdited(Boolean(taskDraftPreset?.title));
-      setDescription(preset.description);
-      setDescManuallyEdited(false);
-      setIsDescExpanded(true);
+      setDescription('');
+      setIsDescExpanded(false);
 
       setOrganizationId(taskDraftPreset?.organizationId || organizations[0]?.id || '');
       setPriority('medium');
@@ -305,7 +295,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       setDeadline(
         new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
       );
-      setTags([preset.defaultTag]);
       setSelectedOpoId(taskDraftPreset?.opoId || '');
       setManualOpoText('');
       setAttachments([]);
@@ -345,10 +334,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       setComments([]);
     }
 
-    setCommentText('');
-    setEditingCommentId(null);
-    setEditCommentText('');
-    setShowMentionPicker(false);
     setAttachmentError('');
     setError('');
     setActiveTab('main');
@@ -370,11 +355,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
         setTitle(preset.title);
         setTitleManuallyEdited(false);
       }
-      if (!descManuallyEdited || !description.trim()) {
-        setDescription(preset.description);
-        setDescManuallyEdited(false);
-      }
-      setTags(preset.defaultTag ? [preset.defaultTag] : []);
 
       const templateSteps = shouldAutoCreateChecklist(newType)
         ? DEFAULT_CHECKLIST_TEMPLATES[newType] || []
@@ -682,46 +662,75 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
     setAttachments((prev) => prev.filter((a) => a.id !== id));
   };
 
-  const extractMentionIds = (text: string): string[] => {
-    const ids: string[] = [];
-    users.forEach((u) => {
-      if (text.includes(`@${u.fullName}`)) {
-        ids.push(u.id);
-      }
-    });
-    return ids;
-  };
-
-  const handleInsertMention = (fullName: string) => {
-    const token = `@${fullName} `;
-    if (editingCommentId) {
-      setEditCommentText((prev) => (prev.endsWith(' ') || !prev ? `${prev}${token}` : `${prev} ${token}`));
-    } else {
-      setCommentText((prev) => (prev.endsWith(' ') || !prev ? `${prev}${token}` : `${prev} ${token}`));
-    }
-    setShowMentionPicker(false);
-  };
-
-  const handleAddComment = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!commentText.trim() || !existingTask) return;
-    const mentions = extractMentionIds(commentText.trim());
-    const comm = addTaskComment(existingTask.id, commentText.trim(), mentions);
-    setComments((prev) => [...prev, comm]);
-    setCommentText('');
-    setShowMentionPicker(false);
-  };
-
-  const handleSaveEditComment = (commentId: string) => {
-    if (!editCommentText.trim()) return;
+  const handleAddComment = (
+    text: string,
+    mentions: string[],
+    options: { attachments: TaskAttachment[]; notifyUsers: boolean }
+  ) => {
+    if ((!text.trim() && options.attachments.length === 0) || !existingTask || isReadOnly) return;
     try {
-      const mentions = extractMentionIds(editCommentText.trim());
-      const updated = updateTaskComment(commentId, editCommentText.trim(), mentions);
+      const comm = addTaskComment(existingTask.id, text.trim(), mentions, options);
+      setComments((prev) => [...prev, comm]);
+
+      const { mentionIds, participantIds } = getTaskNotificationRecipients(
+        existingTask,
+        currentUser.id,
+        mentions,
+        options.notifyUsers
+      );
+      const notifiedIds = [...mentionIds, ...participantIds];
+      if (notifiedIds.length > 0) {
+        const names = notifiedIds
+          .map((id) => users.find((u) => u.id === id)?.fullName)
+          .filter(Boolean)
+          .join(', ');
+        addToast({
+          type: 'info',
+          title: 'Уведомления направлены',
+          message: names || `Отправлено сотрудникам: ${notifiedIds.length}`,
+        });
+      } else if (options.notifyUsers) {
+        addToast({
+          type: 'warning',
+          title: 'Уведомления не отправлены',
+          message: 'Нет других участников задачи — отметьте сотрудника через @.',
+        });
+      }
+    } catch (err: any) {
+      addToast({ type: 'error', title: 'Ошибка', message: err.message });
+    }
+  };
+
+  const handleEditComment = (
+    commentId: string,
+    text: string,
+    mentions: string[],
+    attachmentsList: TaskAttachment[]
+  ) => {
+    if ((!text.trim() && attachmentsList.length === 0) || isReadOnly) return;
+    try {
+      const prevComment = comments.find((c) => c.id === commentId);
+      const prevMentions = new Set(prevComment?.mentions || []);
+      const updated = updateTaskComment(commentId, text.trim(), mentions, {
+        attachments: attachmentsList,
+      });
       if (updated) {
         setComments((prev) => prev.map((c) => (c.id === commentId ? updated : c)));
+        const addedMentionIds = (updated.mentions || []).filter(
+          (id) => id !== currentUser.id && !prevMentions.has(id)
+        );
+        if (addedMentionIds.length > 0) {
+          const names = addedMentionIds
+            .map((id) => users.find((u) => u.id === id)?.fullName)
+            .filter(Boolean)
+            .join(', ');
+          addToast({
+            type: 'info',
+            title: 'Уведомление об упоминании направлено',
+            message: names || `Отправлено сотрудникам: ${addedMentionIds.length}`,
+          });
+        }
       }
-      setEditingCommentId(null);
-      setEditCommentText('');
     } catch (err: any) {
       addToast({ type: 'error', title: 'Ошибка', message: err.message });
     }
@@ -735,28 +744,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
     } catch (err: any) {
       addToast({ type: 'error', title: 'Ошибка', message: err.message });
     }
-  };
-
-  const renderCommentText = (text: string) => {
-    const sortedNames = [...users]
-      .map((u) => `@${u.fullName}`)
-      .sort((a, b) => b.length - a.length);
-    if (sortedNames.length === 0) return text;
-    const escaped = sortedNames.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const regex = new RegExp(`(${escaped.join('|')})`, 'g');
-    const parts = text.split(regex);
-    return parts.map((part, idx) =>
-      sortedNames.includes(part) ? (
-        <span
-          key={idx}
-          className="inline-block px-1 py-0.2 rounded bg-blue-100/80 dark:bg-blue-900/50 text-blue-700 dark:text-sky-300 font-medium"
-        >
-          {part}
-        </span>
-      ) : (
-        <React.Fragment key={idx}>{part}</React.Fragment>
-      )
-    );
   };
 
   const saveTaskPayload = (overrideStatus?: TaskStatus) => {
@@ -806,7 +793,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       deadline: deadline
         ? new Date(deadline).toISOString()
         : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString(),
-      tags,
+      tags: existingTask?.tags || [],
       expertiseStatus,
       expertiseNumber: expertiseNumber.trim() || undefined,
       plannedVisitDate: plannedVisitDate || undefined,
@@ -1139,8 +1126,6 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                   users={users}
                   deadline={deadline}
                   onDeadlineChange={setDeadline}
-                  tags={tags}
-                  onTagsChange={setTags}
                   checklists={checklists}
                   checklist={checklist}
                   onAddChecklistGroup={handleAddChecklistGroup}
@@ -1159,10 +1144,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                   plannedVisitDate={plannedVisitDate}
                   onPlannedVisitDateChange={setPlannedVisitDate}
                   description={description}
-                  onDescriptionChange={(nextDesc) => {
-                    setDescription(nextDesc);
-                    setDescManuallyEdited(nextDesc.trim().length > 0);
-                  }}
+                  onDescriptionChange={setDescription}
                   attachments={attachments}
                   attachmentError={attachmentError}
                   taskUploadItem={taskUploadItem}
@@ -1608,10 +1590,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                       maxLength={1000}
                       disabled={isReadOnly}
                       value={description}
-                      onChange={(e) => {
-                        setDescription(e.target.value);
-                        setDescManuallyEdited(e.target.value.trim().length > 0);
-                      }}
+                      onChange={(e) => setDescription(e.target.value)}
                       placeholder="Примечания, комментарии, ссылки на документы..."
                       className="w-full px-3.5 pt-2.5 pb-6 text-sm bg-transparent text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none resize-none"
                     />
@@ -1936,159 +1915,20 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
             </div>
           )}
 
-          {/* TAB 4: КОММЕНТАРИИ (только для существующей задачи) */}
+          {/* TAB 4: КОММЕНТАРИИ К ЗАДАЧЕ (только для существующей задачи) */}
           {activeTab === 'comments' && existingTask && (
-            <div className="space-y-4">
-              {!isReadOnly && (
-                <form onSubmit={handleAddComment} className="space-y-2">
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      placeholder="Оставить комментарий по задаче... (используйте @ для упоминания)"
-                      className="flex-1 h-10 px-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowMentionPicker((prev) => !prev)}
-                      title="Упомянуть коллегу (@)"
-                      className={`h-10 px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                        showMentionPicker
-                          ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-sky-300'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <AtSign className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Упомянуть</span>
-                    </button>
-                    <PearlButton
-                      type="submit"
-                      variant="primary"
-                      size="md"
-                      icon={<Send className="w-3.5 h-3.5" />}
-                      className="h-10"
-                    >
-                      Отправить
-                    </PearlButton>
-                  </div>
-
-                  {showMentionPicker && (
-                    <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 self-center mr-1">
-                        Коллеги:
-                      </span>
-                      {users.map((u) => (
-                        <button
-                          key={u.id}
-                          type="button"
-                          onClick={() => handleInsertMention(u.fullName)}
-                          className="px-2 py-1 rounded-md text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-blue-400 hover:text-blue-600 transition-colors cursor-pointer"
-                        >
-                          @{u.fullName}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </form>
-              )}
-
-              {comments.length === 0 ? (
-                <div className="p-8 text-center border border-slate-200 dark:border-slate-800 rounded-2xl text-slate-400 text-sm">
-                  Комментариев по задаче пока нет
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {comments.map((comm) => {
-                    const isAuthor = comm.authorId === currentUser.id;
-                    const canDelete = !isReadOnly && (isAuthor || currentUser.role === 'admin');
-                    const isEditing = editingCommentId === comm.id;
-
-                    return (
-                      <div
-                        key={comm.id}
-                        className="p-3.5 bg-slate-50/70 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 rounded-xl space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {comm.authorName}
-                            </span>
-                            {comm.updatedAt && (
-                              <span className="text-[11px] text-slate-400 italic">
-                                (изменён)
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-slate-400">
-                              {new Date(comm.createdAt).toLocaleString('ru-RU')}
-                            </span>
-                            {!isReadOnly && isAuthor && !isEditing && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingCommentId(comm.id);
-                                  setEditCommentText(comm.text);
-                                }}
-                                title="Редактировать комментарий"
-                                className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-slate-200/60 dark:hover:bg-slate-700 cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {canDelete && !isEditing && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteComment(comm.id)}
-                                title="Удалить комментарий"
-                                className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {isEditing ? (
-                          <div className="flex gap-2 pt-1">
-                            <input
-                              type="text"
-                              value={editCommentText}
-                              onChange={(e) => setEditCommentText(e.target.value)}
-                              className="flex-1 h-9 px-3 text-sm rounded-lg border border-blue-400 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none"
-                            />
-                            <PearlButton
-                              type="button"
-                              variant="primary"
-                              size="xs"
-                              onClick={() => handleSaveEditComment(comm.id)}
-                            >
-                              Сохранить
-                            </PearlButton>
-                            <PearlButton
-                              type="button"
-                              variant="secondary"
-                              size="xs"
-                              onClick={() => {
-                                setEditingCommentId(null);
-                                setEditCommentText('');
-                              }}
-                            >
-                              Отмена
-                            </PearlButton>
-                          </div>
-                        ) : (
-                          <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
-                            {renderCommentText(comm.text)}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <TaskCommentsSection
+              task={existingTask}
+              comments={comments}
+              users={users}
+              currentUser={currentUser}
+              isReadOnly={isReadOnly}
+              onAdd={handleAddComment}
+              onEdit={handleEditComment}
+              onDelete={handleDeleteComment}
+              maxHeightClass="max-h-[400px]"
+              autoFocusInput
+            />
           )}
 
           {/* TAB 5: ЭТАПЫ ЭПБ (только при редактировании профильных задач) */}
@@ -2344,7 +2184,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
               updatedAt: new Date().toISOString(),
               authorId: currentUser.id,
               assigneeIds: [assigneeId],
-              tags,
+              tags: [],
             }),
             title: title.trim() || TASK_TYPE_DEFAULT_PRESETS[taskType]?.title || '',
             description,

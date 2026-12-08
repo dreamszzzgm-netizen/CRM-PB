@@ -13,7 +13,7 @@ export interface OpoRegistryRecord {
   address: string;
   hazardClass: HazardClass;
   inn?: string;
-  source: 'extract' | 'crm_opo' | 'zepb' | 'expertise' | 'rtn_code';
+  source: 'extract' | 'crm_opo' | 'zepb' | 'expertise' | 'rtn_code' | 'api_sim';
   sourceLabel: string;
   departmentName?: string;
   /** Если найдено в загруженной выписке или другом ОПО, можно подтянуть дополнительные подсказки */
@@ -439,5 +439,203 @@ export function lookupOpoInRegistry(params: {
     meta,
     exactMatches,
     relatedSuggestions,
+  };
+}
+
+const SIMULATED_RTN_API_DIRECTORY: Record<
+  string,
+  { name: string; address: string; hazardClass: HazardClass; inn?: string }
+> = {
+  'А01-12490-0001': {
+    name: 'Участок магистрального нефтепродуктопровода с насосной станцией НПС-4',
+    address: 'Московская обл., Раменский р-н, терр. Промзона-2',
+    hazardClass: 'I',
+    inn: '7708123456',
+  },
+  'А02-20415-0001': {
+    name: 'Сеть газопотребления производственной котельной',
+    address: 'Московская обл., г. Подольск, ул. Промышленная, д. 12',
+    hazardClass: 'III',
+    inn: '5036001234',
+  },
+  'Б14-05120-0001': {
+    name: 'Площадка подъемных сооружений (мостовые и башенные краны)',
+    address: 'г. Санкт-Петербург, ул. Предпортовая, д. 8',
+    hazardClass: 'IV',
+  },
+  'В32-11840-0002': {
+    name: 'Цех компрессорного и сосудного оборудования под давлением',
+    address: 'Свердловская обл., г. Екатеринбург, ул. Машиностроителей, д. 19',
+    hazardClass: 'III',
+  },
+  'Г50-03410-0001': {
+    name: 'Склад хранения сжиженных углеводородных газов (СУГ)',
+    address: 'Новосибирская обл., г. Новосибирск, ул. Станционная, д. 60',
+    hazardClass: 'II',
+  },
+};
+
+export interface FetchOpoRegistryApiParams {
+  regNumber: string;
+  organization: Organization;
+  hazardObjects: HazardObject[];
+  zepbRegistry: ZepbRegistryRecord[];
+  expertises: Expertise[];
+  uploadedExtract?: OpoRegistryRecord[];
+  signal?: AbortSignal;
+  simulatedDelayMs?: number;
+}
+
+export interface FetchOpoRegistryApiResult {
+  record: OpoRegistryRecord | null;
+  mode: 'crm_extract' | 'remote_api' | 'simulated_api' | 'not_found';
+  meta: OpoRegNumberMeta;
+  message: string;
+}
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Запрос отменён', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Выполняет поиск ОПО по регистрационному номеру:
+ * 1) сначала проверяет загруженную выписку РТН, базу CRM и реестр ЗЭПБ;
+ * 2) затем запрашивает `/api/opo-registry` (если настроен внешний прокси/API);
+ * 3) при отсутствии внешнего бэкенда имитирует ответ API реестра Ростехнадзора
+ *    для корректного регистрационного номера (формат А01-12490-0001).
+ */
+export async function fetchOpoFromRegistryApi(
+  params: FetchOpoRegistryApiParams
+): Promise<FetchOpoRegistryApiResult> {
+  const local = lookupOpoInRegistry({
+    regNumber: params.regNumber,
+    organization: params.organization,
+    hazardObjects: params.hazardObjects,
+    zepbRegistry: params.zepbRegistry,
+    expertises: params.expertises,
+    uploadedExtract: params.uploadedExtract,
+  });
+
+  const { meta, exactMatches } = local;
+
+  if (exactMatches.length > 0) {
+    return {
+      record: exactMatches[0],
+      mode: 'crm_extract',
+      meta,
+      message: `Найдено в источнике: ${exactMatches[0].sourceLabel}`,
+    };
+  }
+
+  if (!meta.normalized || !meta.isValid) {
+    return {
+      record: null,
+      mode: 'not_found',
+      meta,
+      message:
+        'Укажите корректный регистрационный номер ОПО в формате «А01-12490-0001» (код ТУ, 5 цифр дела, 4 цифры объекта).',
+    };
+  }
+
+  // Попытка реального API-запроса, если настроен backend /api/opo-registry
+  if (typeof fetch === 'function' && typeof window !== 'undefined') {
+    try {
+      const response = await fetch(
+        `/api/opo-registry?regNumber=${encodeURIComponent(meta.normalized)}`,
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: params.signal,
+        }
+      );
+      const contentType = response.headers.get('content-type') || '';
+      if (response.ok && contentType.includes('application/json')) {
+        const data = (await response.json()) as Partial<OpoRegistryRecord> | null;
+        if (data && data.name) {
+          const rec: OpoRegistryRecord = {
+            regNumber: normalizeOpoRegNumber(data.regNumber || meta.normalized),
+            name: String(data.name).trim(),
+            address: String(data.address || '').trim(),
+            hazardClass: normalizeHazardClass(data.hazardClass),
+            inn: data.inn ? String(data.inn) : undefined,
+            source: 'rtn_code',
+            sourceLabel: data.sourceLabel || 'API Ростехнадзора',
+            departmentName: data.departmentName || meta.departmentName,
+            note: data.note,
+          };
+          return {
+            record: rec,
+            mode: 'remote_api',
+            meta,
+            message: 'Данные ОПО получены через API реестра',
+          };
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      // В клиентском SPA при отсутствии backend /api/opo-registry переходим к имитации API
+    }
+  }
+
+  await waitMs(params.simulatedDelayMs ?? 320, params.signal);
+
+  const catalogEntry = SIMULATED_RTN_API_DIRECTORY[meta.normalized];
+  const deptInfo = meta.departmentCode ? RTN_DEPARTMENT_CODES[meta.departmentCode] : undefined;
+  const fallbackAddress =
+    params.organization.actualAddress ||
+    params.organization.legalAddress ||
+    params.organization.address ||
+    deptInfo?.regionHint ||
+    '';
+
+  if (catalogEntry) {
+    return {
+      record: {
+        regNumber: meta.normalized,
+        name: catalogEntry.name,
+        address: catalogEntry.address,
+        hazardClass: catalogEntry.hazardClass,
+        inn: catalogEntry.inn,
+        source: 'api_sim',
+        sourceLabel: 'Реестр РТН (имитация API)',
+        departmentName: meta.departmentName,
+        note: 'Тестовый справочный ответ API-эмулятора; проверьте данные перед сохранением',
+      },
+      mode: 'simulated_api',
+      meta,
+      message: `Данные по номеру ${meta.normalized} получены (имитация API Ростехнадзора)`,
+    };
+  }
+
+  return {
+    record: {
+      regNumber: meta.normalized,
+      name: `ОПО (дело № ${meta.registryCaseNumber}, объект № ${meta.objectIndex})${
+        meta.departmentCode ? ` — ТУ ${meta.departmentCode}` : ''
+      }`,
+      address: fallbackAddress,
+      hazardClass: 'III',
+      inn: params.organization.inn || undefined,
+      source: 'api_sim',
+      sourceLabel: 'Реестр РТН (имитация API)',
+      departmentName: meta.departmentName,
+      note: 'Сформировано на основе кода ТУ РТН (имитация API); уточните наименование и класс опасности',
+    },
+    mode: 'simulated_api',
+    meta,
+    message: `Данные по номеру ${meta.normalized} сформированы по коду РТН (имитация API)`,
   };
 }
