@@ -41,11 +41,19 @@ export const DEFAULT_SECTIONS_CONFIG: AccessConfigItem<SectionId>[] = [
     hiddenForRoles: [],
   },
   {
+    id: 'intake',
+    label: 'Загрузка документов',
+    description: 'Автоматическое распознавание PDF/DOCX/XLSX/сканов, сверка дублей и загрузка в CRM',
+    enabled: true,
+    order: 5,
+    hiddenForRoles: [],
+  },
+  {
     id: 'npa',
     label: 'Справочник НПА',
     description: 'Нормативно-правовые акты, редакции, замены и файлы 116-ФЗ',
     enabled: true,
-    order: 5,
+    order: 6,
     hiddenForRoles: [],
   },
   {
@@ -53,7 +61,7 @@ export const DEFAULT_SECTIONS_CONFIG: AccessConfigItem<SectionId>[] = [
     label: 'Календарь',
     description: 'График выездов, сроков документов и дедлайнов',
     enabled: true,
-    order: 6,
+    order: 7,
     hiddenForRoles: [],
   },
   {
@@ -61,7 +69,7 @@ export const DEFAULT_SECTIONS_CONFIG: AccessConfigItem<SectionId>[] = [
     label: 'Отчёты',
     description: 'Аналитика просрочек, реестры и сводные показатели',
     enabled: true,
-    order: 7,
+    order: 8,
     hiddenForRoles: [],
   },
   {
@@ -69,7 +77,7 @@ export const DEFAULT_SECTIONS_CONFIG: AccessConfigItem<SectionId>[] = [
     label: 'Настройки',
     description: 'Номенклатура дел, шаблоны DOCX, роли, разделы и резервное копирование',
     enabled: true,
-    order: 8,
+    order: 9,
     hiddenForRoles: [],
   },
 ];

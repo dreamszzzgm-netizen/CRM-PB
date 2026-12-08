@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, FileText, Sparkles, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -8,7 +8,10 @@ import {
   EXPERTISE_TYPE_OPTIONS,
   validateExpertiseDraft,
 } from '../../lib/expertise-draft';
-import { pickNomenclatureForExpertise } from '../../lib/nomenclature-pick';
+import {
+  computeNextExpertiseConclusionNumber,
+  pickNomenclatureForExpertise,
+} from '../../lib/nomenclature-pick';
 import type { ExpertiseStatusVerdict, ExpertiseType } from '../../types';
 import { PearlButton } from '../ui/pearl-button';
 
@@ -28,6 +31,8 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
   const {
     organizations,
     hazardObjects,
+    expertises,
+    tasks,
     currentUser,
     createOrUpdateExp,
     nomenclatureItems,
@@ -37,7 +42,7 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
   const [organizationId, setOrganizationId] = useState('');
   const [hazardObjectId, setHazardObjectId] = useState('');
   const [name, setName] = useState('');
-  const [type, setType] = useState<ExpertiseType>('ТУ');
+  const [type, setType] = useState<ExpertiseType | ''>('');
   const [date, setDate] = useState(today);
   const [endDate, setEndDate] = useState(() =>
     defaultExpertiseEndDate(today())
@@ -48,25 +53,46 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
     useState<ExpertiseStatusVerdict>('in_progress');
   const [conclusionNumber, setConclusionNumber] = useState('');
   const [nomenclatureId, setNomenclatureId] = useState('');
+  const [isConclusionManual, setIsConclusionManual] = useState(false);
+  const [isNomenclatureManual, setIsNomenclatureManual] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
+    const initDate = today();
     setOrganizationId(defaultOrganizationId);
     setHazardObjectId('');
     setName('');
-    setType('ТУ');
-    setDate(today());
-    setEndDate(defaultExpertiseEndDate(today()));
+    setType('');
+    setDate(initDate);
+    setEndDate(defaultExpertiseEndDate(initDate));
     setEndDateTouched(false);
     setExpertName(currentUser.fullName || '');
     setStatus('in_progress');
     setConclusionNumber('');
     setNomenclatureId('');
+    setIsConclusionManual(false);
+    setIsNomenclatureManual(false);
     setError('');
     // Значения инициализируются при открытии диалога, а не при каждом изменении контекста
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, defaultOrganizationId]);
+
+  const activeNomenclature = useMemo(
+    () => nomenclatureItems.filter((item) => item.status === 'active'),
+    [nomenclatureItems]
+  );
+
+  const existingNumbers = useMemo(() => {
+    const nums: string[] = [];
+    expertises.forEach((e) => {
+      if (e.conclusionNumber) nums.push(e.conclusionNumber);
+    });
+    tasks.forEach((t) => {
+      if (t.expertiseNumber) nums.push(t.expertiseNumber);
+    });
+    return nums;
+  }, [expertises, tasks]);
 
   const canCreate = currentUser.role !== 'viewer';
   if (!isOpen || !canCreate) return null;
@@ -75,38 +101,69 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
     (opo) => opo.organizationId === organizationId
   );
   const orgOptions = organizations.filter((org) => !org.archived);
-  const activeNomenclature = nomenclatureItems.filter(
-    (item) => item.status === 'active'
-  );
   const maxEndDate = defaultExpertiseEndDate(date);
+
+  const applyAutoConclusionNumber = (
+    nextType: ExpertiseType | '',
+    nextDate: string,
+    nextNomId: string,
+    manualNom: boolean
+  ) => {
+    if (!nextType) {
+      setConclusionNumber('');
+      if (!manualNom) {
+        setNomenclatureId('');
+      }
+      return;
+    }
+
+    const computed = computeNextExpertiseConclusionNumber({
+      expertiseType: nextType,
+      date: nextDate,
+      nomenclatureItems: activeNomenclature,
+      selectedNomenclatureId: manualNom ? nextNomId : undefined,
+      existingNumbers,
+    });
+
+    setConclusionNumber(computed?.number || '');
+    if (!manualNom) {
+      setNomenclatureId(computed?.nomenclatureItem?.id || '');
+    }
+  };
+
+  const handleTypeChange = (nextType: ExpertiseType | '') => {
+    setType(nextType);
+    setError('');
+    if (!isConclusionManual) {
+      applyAutoConclusionNumber(nextType, date, nomenclatureId, isNomenclatureManual);
+    }
+  };
 
   const handleDateChange = (next: string) => {
     setDate(next);
     if (!endDateTouched) setEndDate(defaultExpertiseEndDate(next));
+    if (!isConclusionManual && type) {
+      applyAutoConclusionNumber(type, next, nomenclatureId, isNomenclatureManual);
+    }
+  };
+
+  const handleNomenclatureSelect = (nextNomId: string) => {
+    const manualNom = Boolean(nextNomId);
+    setNomenclatureId(nextNomId);
+    setIsNomenclatureManual(manualNom);
+    if (!isConclusionManual && type) {
+      applyAutoConclusionNumber(type, date, nextNomId, manualNom);
+    }
   };
 
   const handleIssueNumber = () => {
-    const selected = activeNomenclature.find(
-      (item) => item.id === nomenclatureId
-    );
-    const target =
-      selected || pickNomenclatureForExpertise(activeNomenclature, type);
-
-    if (!target) {
-      setError('Нет активной позиции номенклатуры для выдачи номера');
+    if (!type) {
+      setError('Сначала выберите тип экспертизы — номер присвоится автоматически');
       return;
     }
-
-    try {
-      const result = issueNomenclatureNumber(target.id);
-      setNomenclatureId(result.item.id);
-      setConclusionNumber(result.number);
-      setError('');
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Не удалось присвоить номер'
-      );
-    }
+    setIsConclusionManual(false);
+    applyAutoConclusionNumber(type, date, nomenclatureId, isNomenclatureManual);
+    setError('');
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -129,13 +186,50 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
       return;
     }
 
-    const payload = buildExpertisePayload(draft, currentUser.fullName);
+    let finalConclusionNumber = conclusionNumber.trim();
+    let finalNomenclatureId = nomenclatureId || undefined;
+    let finalNomenclatureIndex: string | undefined = activeNomenclature.find(
+      (n) => n.id === finalNomenclatureId
+    )?.index;
+
+    if (!isConclusionManual && type) {
+      const target =
+        (isNomenclatureManual
+          ? activeNomenclature.find((item) => item.id === nomenclatureId)
+          : undefined) || pickNomenclatureForExpertise(activeNomenclature, type);
+
+      if (target) {
+        try {
+          const issued = issueNomenclatureNumber(target.id, {
+            expertiseType: type,
+            date,
+          });
+          finalConclusionNumber = issued.number;
+          finalNomenclatureId = issued.item.id;
+          finalNomenclatureIndex = issued.item.index;
+        } catch (err) {
+          setError(
+            err instanceof Error ? err.message : 'Не удалось присвоить номер'
+          );
+          return;
+        }
+      }
+    }
+
+    const payload = buildExpertisePayload(
+      { ...draft, conclusionNumber: finalConclusionNumber },
+      currentUser.fullName
+    );
     if (!payload) {
       setError('Проверьте данные экспертизы');
       return;
     }
 
-    createOrUpdateExp(payload);
+    createOrUpdateExp({
+      ...payload,
+      nomenclatureId: finalNomenclatureId,
+      nomenclatureIndex: finalNomenclatureIndex,
+    });
     onClose();
   };
 
@@ -220,14 +314,18 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className={labelClass} htmlFor="expertise-type">
-                Тип объекта
+                Тип экспертизы *
               </label>
               <select
                 id="expertise-type"
+                required
                 value={type}
-                onChange={(e) => setType(e.target.value as ExpertiseType)}
+                onChange={(e) =>
+                  handleTypeChange(e.target.value as ExpertiseType | '')
+                }
                 className={inputClass}
               >
+                <option value="">— Выберите тип экспертизы —</option>
                 {EXPERTISE_TYPE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -328,33 +426,52 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
                 className={labelClass}
                 htmlFor="expertise-conclusion-number"
               >
-                Номер заключения (необязательно)
+                Номер заключения (номенклатура)
               </label>
               <div className="flex gap-1.5">
                 <input
                   id="expertise-conclusion-number"
                   type="text"
                   value={conclusionNumber}
-                  onChange={(e) => setConclusionNumber(e.target.value)}
-                  placeholder="Введите или присвойте номер"
-                  className={`${inputClass} flex-1 min-w-0`}
+                  onChange={(e) => {
+                    setConclusionNumber(e.target.value);
+                    setIsConclusionManual(true);
+                  }}
+                  placeholder={
+                    type
+                      ? '1/01-ЗС-2026'
+                      : 'Выберите тип экспертизы для автономера'
+                  }
+                  className={`${inputClass} font-mono flex-1 min-w-0`}
                 />
                 <PearlButton
+                  type="button"
                   variant="amber"
                   size="sm"
                   icon={<Sparkles className="w-3.5 h-3.5" />}
                   onClick={handleIssueNumber}
-                  title="Присвоить номер по номенклатуре дел"
-                  disabled={activeNomenclature.length === 0}
+                  title={
+                    type
+                      ? 'Присвоить автономер по номенклатуре дел'
+                      : 'Сначала выберите тип экспертизы'
+                  }
+                  disabled={!type}
                 >
                   Номер
                 </PearlButton>
               </div>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                {!type
+                  ? 'Номер не присваивается, пока не выбран тип экспертизы.'
+                  : !isConclusionManual
+                  ? `Автономер (${type}): №/ММ-${type}-ГГГГ — код подставлен автоматически.`
+                  : 'Введено вручную. Нажмите «Номер», чтобы вернуть автонумерацию.'}
+              </p>
               <select
                 id="expertise-nomenclature"
                 aria-label="Дело номенклатуры"
                 value={nomenclatureId}
-                onChange={(e) => setNomenclatureId(e.target.value)}
+                onChange={(e) => handleNomenclatureSelect(e.target.value)}
                 className="mt-1.5 w-full px-2 py-1 text-[11px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Дело номенклатуры: подобрать автоматически</option>
@@ -369,8 +486,8 @@ export const ExpertiseDialog: React.FC<ExpertiseDialogProps> = ({
 
           <p className="text-[11px] text-slate-400">
             Регистрационный номер РТН и дата регистрации не присваиваются
-            автоматически. Номер заключения можно взять из номенклатуры дел —
-            счётчик выбранной позиции увеличится.
+            автоматически. Номер заключения вида «1/01-ЗС-2026» формируется
+            автоматически после выбора типа экспертизы.
           </p>
 
           <div className="flex justify-end gap-2 pt-2">

@@ -8,6 +8,7 @@ import { SmartImportModal } from '../expertises/SmartImportModal';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
 import { OrgContactsTab, OrgCalendarTab, OrgContractsTab, OrgHistoryTab } from './OrgLinkedSectionsTabs';
 import { OrgExpertisesTab } from './OrgExpertisesTab';
+import { OrgEquipmentTab } from './OrgEquipmentTab';
 import { OpoAssetsModal, OpoAssetSection } from './OpoAssetsModal';
 import { OpoCharacterizingModal } from './OpoCharacterizingModal';
 import { OpoRegistryLookupModal } from './OpoRegistryLookupModal';
@@ -154,6 +155,9 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
     deleteDoc,
     createOrUpdateExp,
     deleteExp,
+    equipment,
+    createOrUpdateEquipment,
+    deleteEquipmentItem,
     nomenclatureItems,
     issueNomenclatureNumber,
     addToast,
@@ -243,6 +247,10 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
   const orgOpos = useMemo(
     () => (orgId ? hazardObjects.filter((o) => o.organizationId === orgId) : []),
     [hazardObjects, orgId]
+  );
+  const orgEquipment = useMemo(
+    () => (orgId ? equipment.filter((item) => item.organizationId === orgId) : []),
+    [equipment, orgId]
   );
   const orgDocs = useMemo(
     () => (orgId ? documents.filter((d) => d.organizationId === orgId) : []),
@@ -630,6 +638,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
             [
               { id: 'overview', label: 'Основная карточка' },
               { id: 'opos', label: 'Объекты ОПО', count: orgOpos.length },
+              { id: 'equipment', label: 'Оборудование', count: orgEquipment.length },
               { id: 'expertises', label: 'Экспертизы ПБ', count: orgExps.length },
               { id: 'tasks', label: 'Задачи', count: orgTasks.length },
               { id: 'documents', label: 'Документы', count: orgDocs.length },
@@ -2007,6 +2016,18 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
             </div>
           )}
 
+          {/* TAB 2B: EQUIPMENT */}
+          {activeSubTab === 'equipment' && (
+            <OrgEquipmentTab
+              org={org}
+              orgOpos={orgOpos}
+              orgEquipment={orgEquipment}
+              isReadOnly={isReadOnly}
+              onSaveEquipment={createOrUpdateEquipment}
+              onDeleteEquipment={deleteEquipmentItem}
+            />
+          )}
+
           {/* TAB 3: EXPERTISES (ЭПБ) */}
           {activeSubTab === 'expertises' && (
             <OrgExpertisesTab
@@ -2015,6 +2036,10 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
               orgExps={orgExps}
               orgZepbRecords={orgZepbRecords}
               nomenclatureItems={nomenclatureItems}
+              existingConclusionNumbers={[
+                ...expertises.map((e) => e.conclusionNumber || '').filter(Boolean),
+                ...tasks.map((t) => t.expertiseNumber || '').filter(Boolean),
+              ]}
               currentUser={currentUser}
               users={users}
               isReadOnly={isReadOnly}

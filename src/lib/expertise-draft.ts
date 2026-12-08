@@ -7,7 +7,7 @@ import type {
 export interface ExpertiseDraft {
   organizationId: string;
   name: string;
-  type: ExpertiseType;
+  type: ExpertiseType | '';
   date: string;
   /** Дата окончания срока действия, выбирается календарём. */
   endDate: string;
@@ -153,6 +153,7 @@ export const validateExpertiseDraft = (
 
   if (!draft.organizationId) errors.push('Выберите организацию');
   if (!draft.name.trim()) errors.push('Укажите наименование экспертизы');
+  if (!draft.type) errors.push('Выберите тип экспертизы');
 
   const startDate = parseIsoDate(draft.date);
   const endDate = parseIsoDate(draft.endDate);
@@ -204,7 +205,7 @@ export const buildExpertisePayload = (
     organizationId: draft.organizationId,
     hazardObjectId: draft.hazardObjectId || undefined,
     name: draft.name.trim(),
-    type: draft.type,
+    type: draft.type as ExpertiseType,
     date: draft.date,
     term,
     endDate: draft.endDate,

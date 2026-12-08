@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   FilePlus2,
   FolderKanban,
+  Sparkles,
 } from 'lucide-react';
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -87,6 +88,11 @@ export const Header: React.FC = () => {
       id: 'expertises',
       label: 'Экспертизы ПБ',
       icon: <FileCheck2 className="w-4 h-4 shrink-0" />,
+    },
+    intake: {
+      id: 'intake',
+      label: 'Загрузка документов',
+      icon: <Sparkles className="w-4 h-4 shrink-0" />,
     },
     npa: {
       id: 'npa',

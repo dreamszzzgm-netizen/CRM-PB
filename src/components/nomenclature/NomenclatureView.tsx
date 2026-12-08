@@ -29,6 +29,11 @@ import {
   extractPlaceholdersFromDocxArrayBuffer,
   extractPlaceholdersFromText,
 } from '../../lib/docx-engine';
+import {
+  computeNextExpertiseConclusionNumber,
+  extractExpertiseTypeFromDocType,
+  formatExpertiseConclusionNumber,
+} from '../../lib/nomenclature-pick';
 import { PearlButton } from '../ui/pearl-button';
 import { FileDropZone } from '../ui/file-drop-zone';
 
@@ -52,6 +57,8 @@ export const NomenclatureView: React.FC<NomenclatureViewProps> = ({
   const {
     nomenclatureItems,
     docxTemplates,
+    expertises,
+    tasks,
     currentUser,
     createOrUpdateNomenclature,
     toggleArchiveNomenclature,
@@ -307,7 +314,16 @@ export const NomenclatureView: React.FC<NomenclatureViewProps> = ({
     setTplBody((prev) => `${prev}${prev.endsWith('\n') || !prev ? '' : ' '}{{${key}}}`);
   };
 
-  const year = new Date().getFullYear();
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const existingConclusionNumbers = useMemo(
+    () => [
+      ...expertises.map((e) => e.conclusionNumber || '').filter(Boolean),
+      ...tasks.map((t) => t.expertiseNumber || '').filter(Boolean),
+    ],
+    [expertises, tasks]
+  );
 
   return (
     <div className="space-y-4">
@@ -444,7 +460,22 @@ export const NomenclatureView: React.FC<NomenclatureViewProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                 {filteredNom.map((item) => {
-                  const previewNum = `${item.prefix}-${item.index}-${String(item.nextSequence).padStart(3, '0')}/${year}`;
+                  const epbTypeCode =
+                    item.taskType === 'expertiza_pb'
+                      ? extractExpertiseTypeFromDocType(item.docType)
+                      : null;
+                  const computedEpb = epbTypeCode
+                    ? computeNextExpertiseConclusionNumber({
+                        expertiseType: epbTypeCode,
+                        nomenclatureItems,
+                        selectedNomenclatureId: item.id,
+                        existingNumbers: existingConclusionNumbers,
+                        now,
+                      })
+                    : null;
+                  const previewNum = computedEpb
+                    ? computedEpb.number
+                    : `${item.prefix}-${item.index}-${String(item.nextSequence).padStart(3, '0')}/${year}`;
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                       <td className="py-3 px-4 font-mono font-bold text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
@@ -751,10 +782,17 @@ export const NomenclatureView: React.FC<NomenclatureViewProps> = ({
                 </div>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs flex items-center justify-between">
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs flex items-center justify-between gap-2">
                 <span className="text-slate-500">Пример формируемого номера:</span>
                 <code className="font-bold text-indigo-700 dark:text-indigo-300">
-                  {`${nomPrefix || 'ПРЕФ'}-${nomIndex || '00-00'}-${String(nomNextSeq).padStart(3, '0')}/${year}`}
+                  {nomTaskType === 'expertiza_pb'
+                    ? formatExpertiseConclusionNumber(
+                        nomNextSeq,
+                        extractExpertiseTypeFromDocType(nomDocType) || 'ЗС',
+                        month,
+                        year
+                      )
+                    : `${nomPrefix || 'ПРЕФ'}-${nomIndex || '00-00'}-${String(nomNextSeq).padStart(3, '0')}/${year}`}
                 </code>
               </div>
 

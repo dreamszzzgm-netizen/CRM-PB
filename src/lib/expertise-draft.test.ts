@@ -118,6 +118,16 @@ describe('validateExpertiseDraft', () => {
     expect(result.errors).toHaveLength(5);
   });
 
+  it('требует выбрать тип экспертизы', () => {
+    const result = validateExpertiseDraft({
+      ...validDraft,
+      type: '',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.errors).toEqual(['Выберите тип экспертизы']);
+  });
+
   it('не принимает дату окончания раньше даты заключения', () => {
     const result = validateExpertiseDraft({
       ...validDraft,

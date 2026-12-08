@@ -167,16 +167,21 @@ export interface DocumentItem {
   organizationId: string;
   hazardObjectId?: string;
   docType: string;
+  title?: string;
+  docNumber?: string;
   fileName: string;
   filePath?: string;
   fileSize?: number;
   fileType?: string;
   fileDataUrl?: string;
+  fileSha256?: string;
   date: string;
   term: number; // 1-5 лет
   endDate: string;
   version: number;
   sourceTaskId?: string;
+  projectId?: string;
+  intakeRecordId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -652,6 +657,7 @@ export type SectionId =
   | 'tasks'
   | 'projects'
   | 'expertises'
+  | 'intake'
   | 'npa'
   | 'calendar'
   | 'reports'
@@ -999,3 +1005,64 @@ export interface EmailTemplate {
   updatedAt: string;
   authorName: string;
 }
+
+// ==================== ОБОРУДОВАНИЕ (ТЕХНИЧЕСКИЕ УСТРОЙСТВА С ПАСПОРТОМ И ИСТОРИЕЙ) ====================
+export interface EquipmentHistoryEntry {
+  id: string;
+  date: string;
+  eventType: 'commissioning' | 'epb' | 'repair' | 'inspection' | 'intake' | 'other';
+  description: string;
+  documentNumber?: string;
+  recordedBy?: string;
+}
+
+export interface EquipmentItem {
+  id: string;
+  organizationId: string;
+  hazardObjectId?: string;
+  name: string;
+  equipmentType?: string;
+  brandModel?: string;
+  factoryNumber: string;
+  regNumber?: string;
+  manufactureYear?: string;
+  commissioningDate?: string;
+  passportCharacteristics?: string;
+  history: EquipmentHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ==================== ПОТОК РАСПОЗНАВАНИЯ ДОКУМЕНТОВ И ИСТОРИЯ ПРАВОК ====================
+export type IntakeEntityType = 'organization' | 'hazard_object' | 'expertise' | 'document' | 'equipment';
+
+export interface IntakeCorrectionEntry {
+  entityType: IntakeEntityType;
+  entityId?: string;
+  fieldKey: string;
+  fieldLabel: string;
+  sourceExcerpt?: string;
+  recognizedValue: string;
+  previousCrmValue: string;
+  finalValue: string;
+  decision: 'accepted' | 'edited' | 'rejected';
+}
+
+export interface IntakeAuditRecord {
+  id: string;
+  fileName: string;
+  fileFormat: string;
+  fileSha256: string;
+  detectedDocKind: string;
+  targetOrganizationId?: string;
+  targetHazardObjectId?: string;
+  targetExpertiseId?: string;
+  targetDocumentId?: string;
+  targetTaskId?: string;
+  targetProjectId?: string;
+  confirmedByUserId: string;
+  confirmedByName: string;
+  confirmedAt: string;
+  corrections: IntakeCorrectionEntry[];
+}
+

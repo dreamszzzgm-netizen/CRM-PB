@@ -6,6 +6,7 @@ import { formatZepbDate, isZepbUnlimitedDate } from '../../lib/zepb-import';
 import {
   buildUnifiedRowForZepbRecord,
   isInteractiveTableTarget,
+  resolveExpertiseDeadlineIndicator,
   resolveExpertiseExperts,
 } from '../../lib/expertise-unified';
 import { getVisibleConfigItems } from '../../lib/ui-config';
@@ -34,6 +35,9 @@ import {
   Clock,
   Ban,
   SlidersHorizontal,
+  AlertTriangle,
+  ShieldCheck,
+  X,
 } from 'lucide-react';
 
 interface ZepbRegistrySectionProps {
@@ -192,15 +196,26 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
       {/* Filter bar */}
       {sourceRecords.length > 0 && (
         <div className="px-4 py-2.5 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="relative flex-1 max-w-xl">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Поиск по Рег. №, ВР №, ЕРУЛ, ИНН, заявителю, наименованию ЗЭПБ..."
-              className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              aria-label="Поиск записей ЗЭПБ по номеру ЗЭПБ или наименованию объекта экспертизы"
+              placeholder="Поиск по номеру ЗЭПБ (Рег. №, ВР №, ЕРУЛ), объекту экспертизы, заявителю, ИНН..."
+              className="w-full pl-8 pr-8 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Очистить поиск"
+                className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1 flex-wrap text-xs">
@@ -315,11 +330,28 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                   .filter(Boolean)
                   .join(' / ');
 
-                const renderCell = (colId: string) => {
+                const deadline = resolveExpertiseDeadlineIndicator(
+                  rec.termUntil,
+                  rec.exclusionDate ? 'excluded' : 'registry'
+                );
+                const isOverdue = !rec.exclusionDate && deadline.state === 'expired';
+                const isExpiringSoon = !rec.exclusionDate && deadline.state === 'expiring';
+
+                const renderCell = (colId: string, colIndex: number) => {
+                  const accentBorderClass =
+                    colIndex === 0
+                      ? `border-l-[3px] ${
+                          rec.exclusionDate || isOverdue
+                            ? 'border-l-rose-500'
+                            : isExpiringSoon
+                            ? 'border-l-amber-500'
+                            : 'border-l-emerald-500'
+                        }`
+                      : '';
                   switch (colId) {
                     case 'expand':
                       return (
-                        <td key={colId} className="py-3 px-2.5">
+                        <td key={colId} className={`py-3 px-2.5 ${accentBorderClass}`}>
                           <button
                             type="button"
                             onClick={() => toggleExpand(rec.id)}
@@ -336,84 +368,133 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'status':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold ${
-                              rec.exclusionDate
-                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                                : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            }`}
-                          >
-                            {statusLabel}
-                          </span>
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
+                          <div className="flex flex-col items-start gap-1">
+                            <span
+                              className={`inline-flex items-center gap-1.5 text-[10.5px] px-2.5 py-0.5 rounded-full border font-semibold ${
+                                rec.exclusionDate
+                                  ? 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/70'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70'
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  rec.exclusionDate ? 'bg-rose-600' : 'bg-emerald-500'
+                                }`}
+                              />
+                              {rec.exclusionDate ? (
+                                <Ban className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <ShieldCheck className="w-3 h-3 shrink-0" />
+                              )}
+                              <span>{statusLabel}</span>
+                            </span>
+                            {isOverdue && (
+                              <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.2 rounded-full border bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70 font-semibold">
+                                <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                                <span>Просрочена</span>
+                              </span>
+                            )}
+                            {isExpiringSoon && (
+                              <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.2 rounded-full border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70 font-semibold">
+                                <Clock className="w-2.5 h-2.5 shrink-0" />
+                                <span>{deadline.label}</span>
+                              </span>
+                            )}
+                          </div>
                         </td>
                       );
                     case 'regNumber':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap font-mono font-bold text-slate-900 dark:text-slate-100">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap font-mono font-bold text-slate-900 dark:text-slate-100 ${accentBorderClass}`}>
                           {rec.regNumber || '—'}
                         </td>
                       );
                     case 'regDate':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300 ${accentBorderClass}`}>
                           {formatZepbDate(rec.regDate)}
                         </td>
                       );
                     case 'tempNumber':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300 ${accentBorderClass}`}>
                           {rec.tempNumber || '—'}
                         </td>
                       );
                     case 'tempNumberDate':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300 ${accentBorderClass}`}>
                           {rec.tempNumberDate ? formatZepbDate(rec.tempNumberDate) : '—'}
                         </td>
                       );
                     case 'erulNumber':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300 ${accentBorderClass}`}>
                           {rec.erulNumber || '—'}
                         </td>
                       );
                     case 'conclusionNumber':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap font-mono text-blue-600 dark:text-blue-400">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap font-mono text-blue-600 dark:text-blue-400 ${accentBorderClass}`}>
                           {rec.conclusionNumber || '—'}
                         </td>
                       );
                     case 'signingDate':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300 ${accentBorderClass}`}>
                           {formatZepbDate(rec.signingDate)}
                         </td>
                       );
                     case 'termUntil':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
                           {unlimited ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
-                              Бессрочно (9999-01-01)
+                            <span className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-800/70 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 font-semibold">
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              <span>Бессрочно</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 dark:text-slate-200">
-                              <Clock className="w-3 h-3 text-slate-400" />
-                              {formatZepbDate(rec.termUntil)}
-                            </span>
+                            <div className="space-y-1">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+                                {formatZepbDate(rec.termUntil)}
+                              </span>
+                              {deadline.state === 'expired' && (
+                                <div>
+                                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded-md border bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70 font-semibold">
+                                    <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                                    <span>{deadline.label}</span>
+                                  </span>
+                                </div>
+                              )}
+                              {deadline.state === 'expiring' && (
+                                <div>
+                                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded-md border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70 font-semibold">
+                                    <Clock className="w-2.5 h-2.5 shrink-0" />
+                                    <span>{deadline.label}</span>
+                                  </span>
+                                </div>
+                              )}
+                              {deadline.state === 'ok' && (
+                                <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium inline-flex items-center gap-1">
+                                  <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{deadline.label}</span>
+                                </div>
+                              )}
+                            </div>
                           )}
                         </td>
                       );
                     case 'expertOrgInn':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap font-mono text-slate-700 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap font-mono text-slate-700 dark:text-slate-300 ${accentBorderClass}`}>
                           {rec.expertOrgInn || '—'}
                         </td>
                       );
                     case 'conclusionVerdict':
                       return (
-                        <td key={colId} className="py-3 px-3 min-w-[200px] max-w-[260px] text-slate-700 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 min-w-[200px] max-w-[260px] text-slate-700 dark:text-slate-300 ${accentBorderClass}`}>
                           <div className="line-clamp-2" title={rec.conclusionVerdict}>
                             {rec.conclusionVerdict || '—'}
                           </div>
@@ -421,7 +502,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'applicant':
                       return (
-                        <td key={colId} className="py-3 px-3 min-w-[200px] max-w-[260px] font-medium text-slate-900 dark:text-slate-100">
+                        <td key={colId} className={`py-3 px-3 min-w-[200px] max-w-[260px] font-medium text-slate-900 dark:text-slate-100 ${accentBorderClass}`}>
                           <div className="line-clamp-2" title={rec.applicant}>
                             {rec.applicant || '—'}
                           </div>
@@ -429,13 +510,13 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'applicantInn':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap font-mono text-slate-700 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap font-mono text-slate-700 dark:text-slate-300 ${accentBorderClass}`}>
                           {applicantInnDisplay || '—'}
                         </td>
                       );
                     case 'expertiseObject':
                       return (
-                        <td key={colId} className="py-3 px-3 min-w-[200px] max-w-[280px] text-slate-700 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 min-w-[200px] max-w-[280px] text-slate-700 dark:text-slate-300 ${accentBorderClass}`}>
                           <div className="line-clamp-2" title={rec.expertiseObject}>
                             {rec.expertiseObject || '—'}
                           </div>
@@ -443,7 +524,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'zepbName':
                       return (
-                        <td key={colId} className="py-3 px-3 min-w-[220px] max-w-[300px] text-slate-800 dark:text-slate-200 font-medium">
+                        <td key={colId} className={`py-3 px-3 min-w-[220px] max-w-[300px] text-slate-800 dark:text-slate-200 font-medium ${accentBorderClass}`}>
                           <div className="line-clamp-2" title={rec.zepbName}>
                             {rec.zepbName || '—'}
                           </div>
@@ -451,7 +532,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'expertOrgName':
                       return (
-                        <td key={colId} className="py-3 px-3 min-w-[200px] max-w-[260px] text-slate-700 dark:text-slate-300">
+                        <td key={colId} className={`py-3 px-3 min-w-[200px] max-w-[260px] text-slate-700 dark:text-slate-300 ${accentBorderClass}`}>
                           <div className="line-clamp-2" title={rec.expertOrgName}>
                             {rec.expertOrgName || '—'}
                           </div>
@@ -459,7 +540,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'exclusionDate':
                       return (
-                        <td key={colId} className="py-3 px-3 whitespace-nowrap">
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
                           {rec.exclusionDate ? (
                             <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 font-medium">
                               <Ban className="w-2.5 h-2.5" />
@@ -472,7 +553,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'binding':
                       return (
-                        <td key={colId} className="py-3 px-3 min-w-[190px]">
+                        <td key={colId} className={`py-3 px-3 min-w-[190px] ${accentBorderClass}`}>
                           {linkedExp ? (
                             <div className="space-y-1">
                               <div className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold">
@@ -504,7 +585,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'actions':
                       return (
-                        <td key={colId} className="py-3 px-3 text-right whitespace-nowrap">
+                        <td key={colId} className={`py-3 px-3 text-right whitespace-nowrap ${accentBorderClass}`}>
                           <div className="flex items-center justify-end gap-1.5">
                             {canEdit && (
                               <button
@@ -557,9 +638,13 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                           ? 'Дважды нажмите на строку, чтобы открыть карточку экспертизы'
                           : 'Дважды нажмите на строку, чтобы открыть карточку записи ЗЭПБ'
                       }
-                      className="hover:bg-blue-50/25 dark:hover:bg-slate-800/40 transition-colors align-top cursor-pointer"
+                      className={`transition-colors align-top cursor-pointer ${
+                        isOverdue
+                          ? 'bg-rose-50/35 dark:bg-rose-950/15 hover:bg-rose-50/60 dark:hover:bg-rose-950/25'
+                          : 'hover:bg-blue-50/25 dark:hover:bg-slate-800/40'
+                      }`}
                     >
-                      {visibleColumns.map((col) => renderCell(col.id))}
+                      {visibleColumns.map((col, colIndex) => renderCell(col.id, colIndex))}
                     </tr>
 
                     {/* Expanded full detail drawer */}

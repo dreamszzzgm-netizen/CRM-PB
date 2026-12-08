@@ -8,8 +8,10 @@ import { getVisibleConfigItems } from '../../lib/ui-config';
 import {
   buildExpertiseUnifiedRows,
   countExpertiseUnifiedRows,
+  countUnifiedStatusBreakdown,
   filterExpertiseUnifiedRows,
   isInteractiveTableTarget,
+  resolveExpertiseDeadlineIndicator,
   resolveExpertiseExperts,
   UNIFIED_STATUS_FILTER_OPTIONS,
   type ExpertiseUnifiedRow,
@@ -50,17 +52,135 @@ import {
   Trash2,
   AlertTriangle,
   X,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  Ban,
 } from 'lucide-react';
 
-const STATUS_TONE_CLASS: Record<ExpertiseUnifiedStatusTone, string> = {
-  in_progress: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
-  approved: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300',
-  registered: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
-  expired: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300',
-  rejected: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  excluded: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300',
-  registry: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
+interface StatusVisualMeta {
+  badgeClass: string;
+  dotClass: string;
+  rowBorderClass: string;
+  Icon: React.ComponentType<{ className?: string }>;
+  hint: string;
+}
+
+const STATUS_VISUAL_META: Record<ExpertiseUnifiedStatusTone, StatusVisualMeta> = {
+  in_progress: {
+    badgeClass:
+      'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70',
+    dotClass: 'bg-amber-500',
+    rowBorderClass: 'border-l-amber-500',
+    Icon: Clock,
+    hint: 'В работе / на оформлении',
+  },
+  approved: {
+    badgeClass:
+      'bg-blue-50 text-[#0358A1] border-blue-200 dark:bg-blue-950/50 dark:text-sky-300 dark:border-blue-800/70',
+    dotClass: 'bg-[#0358A1] dark:bg-sky-400',
+    rowBorderClass: 'border-l-[#0358A1] dark:border-l-sky-400',
+    Icon: CheckCircle2,
+    hint: 'Завершена / оформлена',
+  },
+  registered: {
+    badgeClass:
+      'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
+    dotClass: 'bg-emerald-500',
+    rowBorderClass: 'border-l-emerald-500',
+    Icon: ShieldCheck,
+    hint: 'Завершена и внесена в реестр РТН',
+  },
+  registry: {
+    badgeClass:
+      'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/70',
+    dotClass: 'bg-sky-500',
+    rowBorderClass: 'border-l-sky-500',
+    Icon: ShieldCheck,
+    hint: 'Действующая запись реестра ЗЭПБ',
+  },
+  expired: {
+    badgeClass:
+      'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
+    dotClass: 'bg-rose-500',
+    rowBorderClass: 'border-l-rose-500',
+    Icon: AlertTriangle,
+    hint: 'Просрочена / истёк срок действия',
+  },
+  excluded: {
+    badgeClass:
+      'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
+    dotClass: 'bg-rose-600',
+    rowBorderClass: 'border-l-rose-600',
+    Icon: Ban,
+    hint: 'Исключена из реестра',
+  },
+  rejected: {
+    badgeClass:
+      'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+    dotClass: 'bg-slate-400',
+    rowBorderClass: 'border-l-slate-400',
+    Icon: XCircle,
+    hint: 'Отклонена',
+  },
 };
+
+const STATUS_LEGEND_CHIPS: Array<{
+  id: ExpertiseUnifiedStatusFilter;
+  label: string;
+  dotClass: string;
+  activeClass: string;
+}> = [
+  {
+    id: 'all',
+    label: 'Все статусы',
+    dotClass: 'bg-slate-400',
+    activeClass:
+      'bg-[#15324B] text-white border-[#15324B] dark:bg-sky-600 dark:border-sky-600',
+  },
+  {
+    id: 'in_progress',
+    label: 'На оформлении',
+    dotClass: 'bg-amber-500',
+    activeClass:
+      'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700',
+  },
+  {
+    id: 'approved',
+    label: 'Оформлено',
+    dotClass: 'bg-[#0358A1] dark:bg-sky-400',
+    activeClass:
+      'bg-blue-100 text-[#0358A1] border-blue-300 dark:bg-blue-950/70 dark:text-sky-200 dark:border-blue-700',
+  },
+  {
+    id: 'registered',
+    label: 'В реестре',
+    dotClass: 'bg-emerald-500',
+    activeClass:
+      'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700',
+  },
+  {
+    id: 'expired',
+    label: 'Просрочена / истёк срок',
+    dotClass: 'bg-rose-500',
+    activeClass:
+      'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-700',
+  },
+  {
+    id: 'rejected',
+    label: 'Отклонено',
+    dotClass: 'bg-slate-400',
+    activeClass:
+      'bg-slate-200 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-600',
+  },
+  {
+    id: 'excluded',
+    label: 'Исключено',
+    dotClass: 'bg-rose-600',
+    activeClass:
+      'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-700',
+  },
+];
 
 const SOURCE_BADGE: Record<ExpertiseUnifiedSource, { label: string; cls: string }> = {
   own: {
@@ -166,21 +286,32 @@ export const ExpertisesView: React.FC = () => {
   );
 
   const counts = useMemo(() => countExpertiseUnifiedRows(rows), [rows]);
+  const statusCounts = useMemo(() => countUnifiedStatusBreakdown(rows), [rows]);
 
-  const filteredRows = useMemo(
-    () =>
-      filterExpertiseUnifiedRows(rows, {
-        source: sourceFilter,
-        status: expStatusFilter,
-        query: globalSearch || expSearch,
-      }),
-    [rows, sourceFilter, expStatusFilter, globalSearch, expSearch]
-  );
+  const filteredRows = useMemo(() => {
+    const byLocalAndControls = filterExpertiseUnifiedRows(rows, {
+      source: sourceFilter,
+      status: expStatusFilter,
+      query: expSearch,
+    });
+    if (!globalSearch.trim()) return byLocalAndControls;
+    return filterExpertiseUnifiedRows(byLocalAndControls, {
+      query: globalSearch,
+    });
+  }, [rows, sourceFilter, expStatusFilter, globalSearch, expSearch]);
 
-  const hasActiveFilters =
+  const hasLocalFilters =
     sourceFilter !== 'all' ||
     expStatusFilter !== 'all' ||
-    Boolean((globalSearch || expSearch).trim());
+    Boolean(expSearch.trim());
+
+  const hasActiveFilters = hasLocalFilters || Boolean(globalSearch.trim());
+
+  const resetTableFilters = () => {
+    setExpSearch('');
+    setSourceFilter('all');
+    setExpStatusFilter('all');
+  };
 
   const handleExportExcel = () => {
     const targetRows = hasActiveFilters ? filteredRows : rows;
@@ -234,14 +365,33 @@ export const ExpertisesView: React.FC = () => {
     { id: 'imported', label: `Импортированные (${counts.imported})` },
   ];
 
-  const renderCell = (row: ExpertiseUnifiedRow, colId: string) => {
+  const renderCell = (
+    row: ExpertiseUnifiedRow,
+    colId: string,
+    colIndex: number,
+    deadline: ReturnType<typeof resolveExpertiseDeadlineIndicator>,
+    isOverdue: boolean,
+    isExpiringSoon: boolean
+  ) => {
     const sourceBadge = SOURCE_BADGE[row.source];
+    const statusMeta = STATUS_VISUAL_META[row.status.tone];
+    const StatusIcon = statusMeta.Icon;
+    const accentBorderClass =
+      colIndex === 0
+        ? `border-l-[3px] ${
+            isOverdue
+              ? 'border-l-rose-500'
+              : isExpiringSoon
+              ? 'border-l-amber-500'
+              : statusMeta.rowBorderClass
+          }`
+        : '';
 
     switch (colId) {
       case 'expand': {
         const isOpen = Boolean(expandedKeys[row.key]);
         return (
-          <td key={colId} className="py-3 px-2 text-center">
+          <td key={colId} className={`py-3 px-2 text-center ${accentBorderClass}`}>
             <button
               type="button"
               onClick={() => toggleExpanded(row.key)}
@@ -260,18 +410,37 @@ export const ExpertisesView: React.FC = () => {
       }
       case 'status':
         return (
-          <td key={colId} className="py-3 px-3 whitespace-nowrap">
-            <span
-              className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold ${STATUS_TONE_CLASS[row.status.tone]}`}
-            >
-              <ShieldCheck className="w-3 h-3" />
-              {row.status.label}
-            </span>
+          <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
+            <div className="flex flex-col items-start gap-1">
+              <span
+                title={statusMeta.hint}
+                className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full border font-semibold ${statusMeta.badgeClass}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
+                />
+                <StatusIcon className="w-3 h-3 shrink-0" />
+                <span>{row.status.label}</span>
+              </span>
+              {isOverdue && row.status.tone !== 'expired' && (
+                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.2 rounded-full border bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70 font-semibold">
+                  <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                  <span>Просрочена</span>
+                </span>
+              )}
+              {isExpiringSoon && (
+                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.2 rounded-full border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70 font-semibold">
+                  <Clock className="w-2.5 h-2.5 shrink-0" />
+                  <span>{deadline.label}</span>
+                </span>
+              )}
+            </div>
           </td>
         );
       case 'source':
         return (
-          <td key={colId} className="py-3 px-3 whitespace-nowrap">
+          <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
             <span
               className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold ${sourceBadge.cls}`}
             >
@@ -282,7 +451,7 @@ export const ExpertisesView: React.FC = () => {
         );
       case 'registryStatus':
         return (
-          <td key={colId} className="py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+          <td key={colId} className={`py-3 px-3 whitespace-nowrap text-slate-600 dark:text-slate-300 ${accentBorderClass}`}>
             {row.fields.registryStatus || EMPTY_CELL}
           </td>
         );
@@ -290,14 +459,14 @@ export const ExpertisesView: React.FC = () => {
         return (
           <td
             key={colId}
-            className="py-3 px-3 font-mono text-slate-800 dark:text-slate-200 whitespace-nowrap"
+            className={`py-3 px-3 font-mono text-slate-800 dark:text-slate-200 whitespace-nowrap ${accentBorderClass}`}
           >
             {row.fields.regNumber || EMPTY_CELL}
           </td>
         );
       case 'regDate':
         return (
-          <td key={colId} className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+          <td key={colId} className={`py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap ${accentBorderClass}`}>
             {formatCellDate(row.fields.regDate)}
           </td>
         );
@@ -305,14 +474,14 @@ export const ExpertisesView: React.FC = () => {
         return (
           <td
             key={colId}
-            className="py-3 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap"
+            className={`py-3 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap ${accentBorderClass}`}
           >
             {row.fields.tempNumber || EMPTY_CELL}
           </td>
         );
       case 'tempNumberDate':
         return (
-          <td key={colId} className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+          <td key={colId} className={`py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap ${accentBorderClass}`}>
             {formatCellDate(row.fields.tempNumberDate)}
           </td>
         );
@@ -320,14 +489,14 @@ export const ExpertisesView: React.FC = () => {
         return (
           <td
             key={colId}
-            className="py-3 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap"
+            className={`py-3 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap ${accentBorderClass}`}
           >
             {row.fields.erulNumber || EMPTY_CELL}
           </td>
         );
       case 'conclusionNumber':
         return (
-          <td key={colId} className="py-3 px-3 whitespace-nowrap">
+          <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
             <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
               {row.fields.conclusionNumber || 'б/н'}
             </div>
@@ -340,30 +509,53 @@ export const ExpertisesView: React.FC = () => {
         );
       case 'signingDate':
         return (
-          <td key={colId} className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+          <td key={colId} className={`py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap ${accentBorderClass}`}>
             {formatCellDate(row.fields.signingDate)}
           </td>
         );
       case 'termUntil':
         return (
-          <td key={colId} className="py-3 px-3 text-slate-700 dark:text-slate-200 whitespace-nowrap">
-            {isZepbUnlimitedDate(row.fields.termUntil) ? (
-              <span className="inline-flex items-center text-[10px] px-2 py-0.5 rounded-full font-semibold bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
-                Бессрочно
+          <td key={colId} className={`py-3 px-3 text-slate-700 dark:text-slate-200 whitespace-nowrap ${accentBorderClass}`}>
+            {deadline.state === 'unlimited' ? (
+              <span className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-800/70 font-semibold bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                <span>Бессрочно</span>
               </span>
             ) : (
-              <div>{formatCellDate(row.fields.termUntil)}</div>
+              <div className="space-y-1">
+                <div className="tabular-nums font-medium">
+                  {formatCellDate(row.fields.termUntil)}
+                </div>
+                {deadline.state === 'expired' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded-md border bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70 font-semibold">
+                    <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                    <span>{deadline.label}</span>
+                  </span>
+                )}
+                {deadline.state === 'expiring' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded-md border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70 font-semibold">
+                    <Clock className="w-2.5 h-2.5 shrink-0" />
+                    <span>{deadline.label}</span>
+                  </span>
+                )}
+                {deadline.state === 'ok' && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">
+                    <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+                    <span>
+                      {deadline.label}
+                      {row.expertise?.term ? ` · ${row.expertise.term} л.` : ''}
+                    </span>
+                  </span>
+                )}
+              </div>
             )}
-            {row.expertise?.term ? (
-              <div className="text-[10px] text-slate-400">({row.expertise.term} л.)</div>
-            ) : null}
           </td>
         );
       case 'expertOrgInn':
         return (
           <td
             key={colId}
-            className="py-3 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap"
+            className={`py-3 px-3 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap ${accentBorderClass}`}
           >
             {row.fields.expertOrgInn || EMPTY_CELL}
           </td>
@@ -372,7 +564,7 @@ export const ExpertisesView: React.FC = () => {
         return (
           <td
             key={colId}
-            className="py-3 px-3 min-w-[200px] max-w-[260px] text-slate-600 dark:text-slate-300"
+            className={`py-3 px-3 min-w-[200px] max-w-[260px] text-slate-600 dark:text-slate-300 ${accentBorderClass}`}
           >
             <div className="line-clamp-2" title={row.fields.conclusionVerdict}>
               {row.fields.conclusionVerdict || EMPTY_CELL}
@@ -381,7 +573,7 @@ export const ExpertisesView: React.FC = () => {
         );
       case 'applicantName':
         return (
-          <td key={colId} className="py-3 px-3 min-w-[190px] max-w-[250px]">
+          <td key={colId} className={`py-3 px-3 min-w-[190px] max-w-[250px] ${accentBorderClass}`}>
             {row.organization ? (
               <button
                 type="button"
@@ -401,7 +593,7 @@ export const ExpertisesView: React.FC = () => {
         return (
           <td
             key={colId}
-            className="py-3 px-3 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap"
+            className={`py-3 px-3 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap ${accentBorderClass}`}
           >
             {row.fields.applicantInn || EMPTY_CELL}
           </td>
@@ -410,7 +602,7 @@ export const ExpertisesView: React.FC = () => {
         return (
           <td
             key={colId}
-            className="py-3 px-3 min-w-[200px] max-w-[260px] text-slate-700 dark:text-slate-300"
+            className={`py-3 px-3 min-w-[200px] max-w-[260px] text-slate-700 dark:text-slate-300 ${accentBorderClass}`}
           >
             <div className="line-clamp-2" title={row.fields.expertiseObject}>
               {row.fields.expertiseObject || EMPTY_CELL}
@@ -421,7 +613,7 @@ export const ExpertisesView: React.FC = () => {
         return (
           <td
             key={colId}
-            className="py-3 px-3 min-w-[220px] max-w-[300px] font-medium text-slate-900 dark:text-slate-100"
+            className={`py-3 px-3 min-w-[220px] max-w-[300px] font-medium text-slate-900 dark:text-slate-100 ${accentBorderClass}`}
           >
             <div className="line-clamp-2" title={row.fields.zepbName}>
               {row.fields.zepbName || EMPTY_CELL}
@@ -432,7 +624,7 @@ export const ExpertisesView: React.FC = () => {
         return (
           <td
             key={colId}
-            className="py-3 px-3 min-w-[190px] max-w-[250px] text-slate-600 dark:text-slate-300"
+            className={`py-3 px-3 min-w-[190px] max-w-[250px] text-slate-600 dark:text-slate-300 ${accentBorderClass}`}
           >
             <div className="line-clamp-2" title={row.fields.expertOrgName}>
               {row.fields.expertOrgName || EMPTY_CELL}
@@ -441,13 +633,13 @@ export const ExpertisesView: React.FC = () => {
         );
       case 'exclusionDate':
         return (
-          <td key={colId} className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+          <td key={colId} className={`py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap ${accentBorderClass}`}>
             {formatCellDate(row.fields.exclusionDate)}
           </td>
         );
       case 'linkedZepb':
         return (
-          <td key={colId} className="py-3 px-3 text-center whitespace-nowrap">
+          <td key={colId} className={`py-3 px-3 text-center whitespace-nowrap ${accentBorderClass}`}>
             {row.registryRecords.length > 0 ? (
               <span
                 className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold"
@@ -465,7 +657,7 @@ export const ExpertisesView: React.FC = () => {
         return (
           <td
             key={colId}
-            className="py-2.5 px-3 text-center whitespace-nowrap sticky right-0 z-20 bg-inherit border-l border-[#DFE6ED]/70 dark:border-slate-700/70 shadow-[-8px_0_12px_-10px_rgba(21,50,75,0.35)]"
+            className={`py-2.5 px-3 text-center whitespace-nowrap sticky right-0 z-20 bg-inherit border-l border-[#DFE6ED]/70 dark:border-slate-700/70 shadow-[-8px_0_12px_-10px_rgba(21,50,75,0.35)] ${accentBorderClass}`}
           >
             <div className="inline-flex items-center gap-1.5">
               {row.expertise && (
@@ -629,18 +821,8 @@ export const ExpertisesView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#345064]/70" />
-              <input
-                type="text"
-                value={expSearch}
-                onChange={(e) => setExpSearch(e.target.value)}
-                placeholder="Поиск по №, ЕРУЛ, заявителю, ИНН, эксперту..."
-                className="h-9 pl-8 pr-3 bg-[#F5F7FA] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 rounded-md text-[13px] text-[#15324B] dark:text-slate-100 focus:outline-none focus:border-[#0358A1]"
-              />
-            </div>
-
             <select
+              aria-label="Фильтр по статусу экспертизы"
               value={expStatusFilter}
               onChange={(e) =>
                 setExpStatusFilter(e.target.value as ExpertiseUnifiedStatusFilter)
@@ -666,21 +848,109 @@ export const ExpertisesView: React.FC = () => {
           </div>
         </div>
 
-        {/* Source chips */}
-        <div className="px-4 py-2.5 border-b border-[#DFE6ED] dark:border-slate-800 flex flex-wrap items-center gap-2">
-          {sourceChips.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              onClick={() => setSourceFilter(chip.id)}
-              title={chip.title}
-              className={`pearl-btn h-7 px-2.5 rounded-lg text-[11px] ${
-                sourceFilter === chip.id ? 'pearl-btn-primary' : 'pearl-btn-secondary'
-              }`}
-            >
-              <span className="relative z-10">{chip.label}</span>
-            </button>
-          ))}
+        {/* Dedicated Search Bar above Expertise Table */}
+        <div className="px-4 py-3 bg-[#F5F7FA]/60 dark:bg-slate-900/50 border-b border-[#DFE6ED] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <Search
+              aria-hidden="true"
+              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#345064]/70 dark:text-slate-400 pointer-events-none"
+            />
+            <input
+              type="text"
+              value={expSearch}
+              onChange={(e) => setExpSearch(e.target.value)}
+              aria-label="Поиск экспертиз по номеру ЗЭПБ или наименованию объекта экспертизы"
+              placeholder="Поиск по номеру ЗЭПБ (рег. №, ВР №, № заключения, ЕРУЛ) или наименованию объекта экспертизы..."
+              className="w-full h-9 pl-9 pr-9 bg-white dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 rounded-md text-[13px] text-[#15324B] dark:text-slate-100 placeholder:text-[#345064]/60 dark:placeholder:text-slate-400 focus:outline-none focus:border-[#0358A1] focus:ring-2 focus:ring-[#0358A1]/15"
+            />
+            {expSearch && (
+              <button
+                type="button"
+                onClick={() => setExpSearch('')}
+                aria-label="Очистить строку поиска"
+                title="Очистить поиск"
+                className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-6 h-6 rounded hover:bg-[#E8EFF3] dark:hover:bg-slate-700 text-[#345064] dark:text-slate-300 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {hasActiveFilters && (
+            <div className="flex items-center gap-2 shrink-0 text-[12px] text-[#345064] dark:text-slate-400">
+              <span className="tabular-nums">
+                Найдено: <strong className="text-[#15324B] dark:text-slate-100">{filteredRows.length}</strong> из {rows.length}
+              </span>
+              {hasLocalFilters && (
+                <button
+                  type="button"
+                  onClick={resetTableFilters}
+                  className="text-[12px] font-medium text-[#0358A1] dark:text-sky-400 hover:underline cursor-pointer"
+                >
+                  Сбросить
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Source chips & color-coded status indicators */}
+        <div className="px-4 py-2.5 border-b border-[#DFE6ED] dark:border-slate-800 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {sourceChips.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setSourceFilter(chip.id)}
+                title={chip.title}
+                className={`pearl-btn h-7 px-2.5 rounded-lg text-[11px] ${
+                  sourceFilter === chip.id ? 'pearl-btn-primary' : 'pearl-btn-secondary'
+                }`}
+              >
+                <span className="relative z-10">{chip.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#DFE6ED]/60 dark:border-slate-800/80"
+            role="group"
+            aria-label="Цветовые индикаторы и быстрый фильтр по статусу"
+          >
+            <span className="text-[11px] font-medium text-[#345064] dark:text-slate-400 mr-1">
+              Статусы:
+            </span>
+            {STATUS_LEGEND_CHIPS.map((chip) => {
+              const count = statusCounts[chip.id];
+              const isSelected = expStatusFilter === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() =>
+                    setExpStatusFilter((prev) =>
+                      prev === chip.id && chip.id !== 'all' ? 'all' : chip.id
+                    )
+                  }
+                  aria-pressed={isSelected}
+                  className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border text-[11px] font-medium transition-colors cursor-pointer ${
+                    isSelected
+                      ? chip.activeClass
+                      : 'bg-[#F5F7FA] dark:bg-slate-800/60 text-[#345064] dark:text-slate-300 border-[#DFE6ED] dark:border-slate-700 hover:bg-[#E8EFF3] dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      isSelected && chip.id === 'all' ? 'bg-white' : chip.dotClass
+                    }`}
+                  />
+                  <span>{chip.label}</span>
+                  <span className="tabular-nums opacity-75">({count})</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {counts.dangling > 0 && (
@@ -713,8 +983,15 @@ export const ExpertisesView: React.FC = () => {
             Записей нет. Создайте экспертизу или импортируйте выписку ЗЭПБ.
           </div>
         ) : filteredRows.length === 0 ? (
-          <div className="p-10 text-center text-[13px] text-[#345064] dark:text-slate-400">
-            По заданным фильтрам ничего не найдено
+          <div className="p-10 text-center space-y-2.5">
+            <div className="text-[13px] text-[#345064] dark:text-slate-400">
+              По заданным параметрам поиска и фильтрации ничего не найдено
+            </div>
+            {hasLocalFilters && (
+              <PearlButton variant="secondary" size="sm" onClick={resetTableFilters}>
+                Сбросить поиск и фильтры
+              </PearlButton>
+            )}
           </div>
         ) : (
           <TableScrollArea className="overflow-x-auto" title="Таблица прокручивается по горизонтали">
@@ -750,6 +1027,21 @@ export const ExpertisesView: React.FC = () => {
               <tbody className="divide-y divide-[#DFE6ED] dark:divide-slate-800/80">
                 {filteredRows.map((row) => {
                   const isExpanded = Boolean(expandedKeys[row.key]);
+                  const deadline = resolveExpertiseDeadlineIndicator(
+                    row.fields.termUntil,
+                    row.status.tone
+                  );
+                  const isOverdue =
+                    row.status.tone === 'expired' ||
+                    (row.status.tone !== 'rejected' &&
+                      row.status.tone !== 'excluded' &&
+                      deadline.state === 'expired');
+                  const isExpiringSoon =
+                    !isOverdue &&
+                    row.status.tone !== 'rejected' &&
+                    row.status.tone !== 'excluded' &&
+                    deadline.state === 'expiring';
+
                   return (
                     <React.Fragment key={row.key}>
                       <tr
@@ -762,9 +1054,22 @@ export const ExpertisesView: React.FC = () => {
                             ? 'Дважды нажмите на строку, чтобы открыть карточку экспертизы'
                             : 'Дважды нажмите на строку, чтобы открыть карточку записи ЗЭПБ'
                         }
-                        className="bg-white dark:bg-slate-900 hover:bg-blue-50/25 dark:hover:bg-slate-800/40 transition-colors align-top cursor-pointer"
+                        className={`transition-colors align-top cursor-pointer ${
+                          isOverdue
+                            ? 'bg-rose-50/35 dark:bg-rose-950/15 hover:bg-rose-50/60 dark:hover:bg-rose-950/25'
+                            : 'bg-white dark:bg-slate-900 hover:bg-blue-50/25 dark:hover:bg-slate-800/40'
+                        }`}
                       >
-                        {visibleColumns.map((col) => renderCell(row, col.id))}
+                        {visibleColumns.map((col, colIndex) =>
+                          renderCell(
+                            row,
+                            col.id,
+                            colIndex,
+                            deadline,
+                            isOverdue,
+                            isExpiringSoon
+                          )
+                        )}
                       </tr>
                       {isExpanded && (
                         <tr className="bg-slate-50/80 dark:bg-slate-900/60">

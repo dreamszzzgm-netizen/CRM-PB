@@ -38,7 +38,14 @@ import {
   ExpertOrgProfile,
   ExpertOrgEmployee,
   UserNotification,
+  EquipmentItem,
+  IntakeAuditRecord,
+  ExpertiseType,
 } from '../types';
+import {
+  computeNextExpertiseConclusionNumber,
+  extractMaxEpbSequenceForYear,
+} from './nomenclature-pick';
 import {
   INITIAL_USERS,
   INITIAL_ORGANIZATIONS,
@@ -131,6 +138,8 @@ export const STORAGE_KEYS = {
   EXPERT_ORG_PROFILE: 'pb_expert_org_profile_v1',
   EXPERT_ORG_EMPLOYEES: 'pb_expert_org_employees_v1',
   NOTIFICATIONS: 'pb_notifications_v1',
+  EQUIPMENT: 'pb_equipment_v1',
+  INTAKE_HISTORY: 'pb_intake_history_v1',
 };
 
 // Event emitter for storage updates
@@ -284,6 +293,12 @@ export function initStorage() {
   if (!localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) {
     localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify([]));
   }
+  if (!localStorage.getItem(STORAGE_KEYS.EQUIPMENT)) {
+    localStorage.setItem(STORAGE_KEYS.EQUIPMENT, JSON.stringify([]));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.INTAKE_HISTORY)) {
+    localStorage.setItem(STORAGE_KEYS.INTAKE_HISTORY, JSON.stringify([]));
+  }
 
   const migrationKey = 'pb_migration_checklist_epb_v1';
   if (!localStorage.getItem(migrationKey)) {
@@ -390,6 +405,92 @@ export function initStorage() {
       localStorage.setItem(otherMigrationKey, '1');
     } catch {
       // Ignore malformed stored tasks
+    }
+  }
+
+  const epbNomenclatureMigrationKey = 'pb_migration_nomenclature_epb_types_v1';
+  if (!localStorage.getItem(epbNomenclatureMigrationKey)) {
+    try {
+      const rawNom = localStorage.getItem(STORAGE_KEYS.NOMENCLATURE_ITEMS);
+      if (rawNom) {
+        const parsedNom = JSON.parse(rawNom) as NomenclatureItem[];
+        if (Array.isArray(parsedNom)) {
+          const existingIds = new Set(parsedNom.map((n) => n.id));
+          const existingIndexes = new Set(
+            parsedNom.map((n) => n.index.trim().toLowerCase())
+          );
+          const toAdd = INITIAL_NOMENCLATURE_ITEMS.filter(
+            (seed) =>
+              seed.taskType === 'expertiza_pb' &&
+              !existingIds.has(seed.id) &&
+              !existingIndexes.has(seed.index.trim().toLowerCase())
+          );
+          if (toAdd.length > 0) {
+            localStorage.setItem(
+              STORAGE_KEYS.NOMENCLATURE_ITEMS,
+              JSON.stringify([...parsedNom, ...toAdd])
+            );
+          }
+        }
+      }
+      localStorage.setItem(epbNomenclatureMigrationKey, '1');
+    } catch {
+      // Ignore malformed stored nomenclature
+    }
+  }
+
+  const epbThroughNumberingMigrationKey = 'pb_migration_epb_through_numbering_v1';
+  if (!localStorage.getItem(epbThroughNumberingMigrationKey)) {
+    try {
+      const rawNom = localStorage.getItem(STORAGE_KEYS.NOMENCLATURE_ITEMS);
+      if (rawNom) {
+        const parsedNom = JSON.parse(rawNom) as NomenclatureItem[];
+        if (Array.isArray(parsedNom)) {
+          const currentYear = new Date().getFullYear();
+          const existingNumbers: string[] = [];
+          try {
+            const rawExp = localStorage.getItem(STORAGE_KEYS.EXPERTISES);
+            if (rawExp) {
+              const exps = JSON.parse(rawExp) as Expertise[];
+              exps.forEach((e) => {
+                if (e.conclusionNumber) existingNumbers.push(e.conclusionNumber);
+              });
+            }
+          } catch {
+            // Ignore malformed expertises
+          }
+          try {
+            const rawTasks = localStorage.getItem(STORAGE_KEYS.TASKS);
+            if (rawTasks) {
+              const tks = JSON.parse(rawTasks) as Task[];
+              tks.forEach((t) => {
+                if (t.expertiseNumber) existingNumbers.push(t.expertiseNumber);
+              });
+            }
+          } catch {
+            // Ignore malformed tasks
+          }
+
+          const maxSeq = extractMaxEpbSequenceForYear(existingNumbers, currentYear);
+          const nextThroughSeq = Math.max(1, maxSeq + 1);
+          const migratedNom = parsedNom.map((item) => {
+            if (item.taskType !== 'expertiza_pb') return item;
+            const onlySeedHistory = !item.history || item.history.length <= 1;
+            return {
+              ...item,
+              nextSequence: nextThroughSeq,
+              usedCount: onlySeedHistory && maxSeq === 0 ? 0 : item.usedCount,
+            };
+          });
+          localStorage.setItem(
+            STORAGE_KEYS.NOMENCLATURE_ITEMS,
+            JSON.stringify(migratedNom)
+          );
+        }
+      }
+      localStorage.setItem(epbThroughNumberingMigrationKey, '1');
+    } catch {
+      // Ignore malformed stored nomenclature
     }
   }
 }
@@ -706,23 +807,29 @@ export const saveDocument = (doc: Partial<DocumentItem> & { organizationId: stri
   const list = getDocuments();
   const currentUser = getCurrentUser();
   const isNew = !doc.id;
+  const existing = !isNew ? list.find((d) => d.id === doc.id) : undefined;
 
   const item: DocumentItem = {
     id: doc.id || `doc-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
     organizationId: doc.organizationId,
-    hazardObjectId: doc.hazardObjectId,
+    hazardObjectId: doc.hazardObjectId !== undefined ? doc.hazardObjectId : existing?.hazardObjectId,
     docType: doc.docType,
+    title: doc.title !== undefined ? doc.title : existing?.title,
+    docNumber: doc.docNumber !== undefined ? doc.docNumber : existing?.docNumber,
     fileName: doc.fileName,
-    filePath: doc.filePath || `/uploads/${doc.fileName}`,
-    fileSize: doc.fileSize || 1024 * 1024 * 2,
-    fileType: doc.fileType || 'application/pdf',
-    fileDataUrl: doc.fileDataUrl,
-    date: doc.date || new Date().toISOString().split('T')[0],
-    term: doc.term || 5,
-    endDate: doc.endDate || new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    version: doc.version || 1,
-    sourceTaskId: doc.sourceTaskId,
-    createdAt: doc.createdAt || new Date().toISOString(),
+    filePath: doc.filePath || existing?.filePath || `/uploads/${doc.fileName}`,
+    fileSize: doc.fileSize ?? existing?.fileSize ?? 1024 * 1024 * 2,
+    fileType: doc.fileType || existing?.fileType || 'application/pdf',
+    fileDataUrl: doc.fileDataUrl !== undefined ? doc.fileDataUrl : existing?.fileDataUrl,
+    fileSha256: doc.fileSha256 !== undefined ? doc.fileSha256 : existing?.fileSha256,
+    date: doc.date || existing?.date || new Date().toISOString().split('T')[0],
+    term: doc.term ?? existing?.term ?? 5,
+    endDate: doc.endDate || existing?.endDate || new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    version: doc.version ?? existing?.version ?? 1,
+    sourceTaskId: doc.sourceTaskId !== undefined ? doc.sourceTaskId : existing?.sourceTaskId,
+    projectId: doc.projectId !== undefined ? doc.projectId : existing?.projectId,
+    intakeRecordId: doc.intakeRecordId !== undefined ? doc.intakeRecordId : existing?.intakeRecordId,
+    createdAt: doc.createdAt || existing?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 
@@ -859,10 +966,50 @@ export const deleteExpertise = (id: string) => {
   const list = getExpertises();
   const item = list.find((e) => e.id === id);
   const currentUser = getCurrentUser();
+  const remainingList = list.filter((e) => e.id !== id);
 
-  setStored(STORAGE_KEYS.EXPERTISES, list.filter((e) => e.id !== id));
+  setStored(STORAGE_KEYS.EXPERTISES, remainingList);
 
   if (item) {
+    const match = (item.conclusionNumber || '')
+      .trim()
+      .match(/^(\d+)\/\d{2}-[А-ЯA-Z0-9]+-(\d{4})$/i);
+    if (match) {
+      const deletedSeq = Number(match[1]);
+      const deletedYear = Number(match[2]);
+      if (deletedYear === new Date().getFullYear()) {
+        const nomList = getNomenclatureItems();
+        const activeEpb = nomList.filter(
+          (n) => n.taskType === 'expertiza_pb' && n.status === 'active'
+        );
+        if (activeEpb.length > 0) {
+          const currentSharedNext = Math.max(
+            1,
+            ...activeEpb.map((n) => n.nextSequence || 1)
+          );
+          if (deletedSeq + 1 === currentSharedNext) {
+            const remainingNumbers = [
+              ...remainingList.map((e) => e.conclusionNumber || ''),
+              ...getTasks().map((t) => t.expertiseNumber || ''),
+            ];
+            const maxRemainingSeq = extractMaxEpbSequenceForYear(
+              remainingNumbers,
+              deletedYear
+            );
+            const rolledBackNext = Math.max(1, maxRemainingSeq + 1);
+            setStored(
+              STORAGE_KEYS.NOMENCLATURE_ITEMS,
+              nomList.map((n) =>
+                n.taskType === 'expertiza_pb' && n.status === 'active'
+                  ? { ...n, nextSequence: rolledBackNext }
+                  : n
+              )
+            );
+          }
+        }
+      }
+    }
+
     logAudit({
       userId: currentUser.id,
       username: currentUser.username,
@@ -3284,6 +3431,8 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify([]));
   localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_PROFILE, JSON.stringify(DEFAULT_EXPERT_ORG_PROFILE));
   localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, JSON.stringify([]));
+  localStorage.setItem(STORAGE_KEYS.EQUIPMENT, JSON.stringify([]));
+  localStorage.setItem(STORAGE_KEYS.INTAKE_HISTORY, JSON.stringify([]));
   notifyListeners();
 };
 
@@ -3544,9 +3693,18 @@ export const saveNomenclatureItem = (
     history: [historyEntry, ...(existing?.history || input.history || [])],
   };
 
-  const updatedList = isNew
+  const rawUpdatedList = isNew
     ? [item, ...list]
     : list.map((n) => (n.id === item.id ? item : n));
+
+  const updatedList =
+    item.taskType === 'expertiza_pb' && item.status === 'active'
+      ? rawUpdatedList.map((n) =>
+          n.taskType === 'expertiza_pb' && n.status === 'active' && n.id !== item.id
+            ? { ...n, nextSequence: item.nextSequence }
+            : n
+        )
+      : rawUpdatedList;
 
   setStored(STORAGE_KEYS.NOMENCLATURE_ITEMS, updatedList);
 
@@ -3607,12 +3765,23 @@ export const archiveNomenclatureItem = (id: string, archive: boolean): Nomenclat
   return updated;
 };
 
+export interface GenerateNomenclatureNumberOptions {
+  expertiseType?: ExpertiseType | '';
+  regDate?: string;
+  date?: string;
+}
+
 export const generateNomenclatureNumber = (
-  nomenclatureId: string
+  nomenclatureId: string,
+  options?: GenerateNomenclatureNumberOptions
 ): { number: string; item: NomenclatureItem } => {
   const currentUser = getCurrentUser();
   if (currentUser.role === 'viewer') {
     throw new Error('Пользователь в режиме просмотра не может присваивать номера документов');
+  }
+
+  if (options && 'expertiseType' in options && !options.expertiseType?.trim()) {
+    throw new Error('Нельзя присвоить номер заключения: сначала выберите тип экспертизы');
   }
 
   const list = getNomenclatureItems();
@@ -3633,16 +3802,33 @@ export const generateNomenclatureNumber = (
     if (e.conclusionNumber) existingNumbers.add(e.conclusionNumber.trim().toUpperCase());
   });
 
-  const year = new Date().getFullYear();
   let seq = Math.max(1, target.nextSequence || 1);
   let candidate = '';
-  for (let guard = 0; guard < 10000; guard++) {
-    const padded = String(seq).padStart(3, '0');
-    candidate = `${target.prefix}-${target.index}-${padded}/${year}`;
-    if (!existingNumbers.has(candidate.toUpperCase())) {
-      break;
+
+  if (options?.expertiseType?.trim()) {
+    const computed = computeNextExpertiseConclusionNumber({
+      expertiseType: options.expertiseType,
+      regDate: options.regDate,
+      date: options.date,
+      nomenclatureItems: list,
+      selectedNomenclatureId: target.id,
+      existingNumbers,
+    });
+    if (!computed) {
+      throw new Error('Нельзя присвоить номер заключения: сначала выберите тип экспертизы');
     }
-    seq += 1;
+    seq = computed.sequence;
+    candidate = computed.number;
+  } else {
+    const year = new Date().getFullYear();
+    for (let guard = 0; guard < 10000; guard++) {
+      const padded = String(seq).padStart(3, '0');
+      candidate = `${target.prefix}-${target.index}-${padded}/${year}`;
+      if (!existingNumbers.has(candidate.toUpperCase())) {
+        break;
+      }
+      seq += 1;
+    }
   }
 
   const nowIso = new Date().toISOString();
@@ -3655,17 +3841,27 @@ export const generateNomenclatureNumber = (
     details: `Присвоен регистрационный номер ${candidate}`,
   };
 
+  const nextSeqValue = seq + 1;
   const updatedItem: NomenclatureItem = {
     ...target,
-    nextSequence: seq + 1,
+    nextSequence: nextSeqValue,
     usedCount: (target.usedCount || 0) + 1,
     updatedAt: nowIso,
     history: [entry, ...target.history].slice(0, 100),
   };
 
+  const syncThroughEpb =
+    Boolean(options?.expertiseType?.trim()) && target.taskType === 'expertiza_pb';
+
   setStored(
     STORAGE_KEYS.NOMENCLATURE_ITEMS,
-    list.map((n) => (n.id === nomenclatureId ? updatedItem : n))
+    list.map((n) => {
+      if (n.id === nomenclatureId) return updatedItem;
+      if (syncThroughEpb && n.taskType === 'expertiza_pb' && n.status === 'active') {
+        return { ...n, nextSequence: nextSeqValue };
+      }
+      return n;
+    })
   );
 
   logAudit({
@@ -4547,3 +4743,106 @@ export const deleteExpertOrgEmployee = (id: string): void => {
     });
   }
 };
+
+// ==================== ОБОРУДОВАНИЕ И ИСТОРИЯ РАСПОЗНАВАНИЯ ====================
+export const getEquipment = (): EquipmentItem[] => {
+  return getStored<EquipmentItem[]>(STORAGE_KEYS.EQUIPMENT, []);
+};
+
+export const getEquipmentByOrg = (orgId: string): EquipmentItem[] => {
+  return getEquipment().filter((item) => item.organizationId === orgId);
+};
+
+export const saveEquipment = (
+  eq: Partial<EquipmentItem> & { organizationId: string; name: string; factoryNumber: string }
+): EquipmentItem => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять реестр оборудования');
+  }
+  const list = getEquipment();
+  const isNew = !eq.id;
+  const existing = !isNew ? list.find((item) => item.id === eq.id) : undefined;
+  const nowIso = new Date().toISOString();
+
+  const item: EquipmentItem = {
+    id: eq.id || `eq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    organizationId: eq.organizationId,
+    hazardObjectId: eq.hazardObjectId !== undefined ? eq.hazardObjectId : existing?.hazardObjectId,
+    name: eq.name.trim(),
+    equipmentType: eq.equipmentType !== undefined ? eq.equipmentType.trim() || undefined : existing?.equipmentType,
+    brandModel: eq.brandModel !== undefined ? eq.brandModel.trim() || undefined : existing?.brandModel,
+    factoryNumber: eq.factoryNumber.trim(),
+    regNumber: eq.regNumber !== undefined ? eq.regNumber.trim() || undefined : existing?.regNumber,
+    manufactureYear: eq.manufactureYear !== undefined ? eq.manufactureYear.trim() || undefined : existing?.manufactureYear,
+    commissioningDate: eq.commissioningDate !== undefined ? eq.commissioningDate.trim() || undefined : existing?.commissioningDate,
+    passportCharacteristics:
+      eq.passportCharacteristics !== undefined
+        ? eq.passportCharacteristics.trim() || undefined
+        : existing?.passportCharacteristics,
+    history: Array.isArray(eq.history) ? eq.history : existing?.history || [],
+    createdAt: eq.createdAt || existing?.createdAt || nowIso,
+    updatedAt: nowIso,
+  };
+
+  const next = isNew || !existing
+    ? [item, ...list]
+    : list.map((entry) => (entry.id === item.id ? item : entry));
+
+  setStored(STORAGE_KEYS.EQUIPMENT, next);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: isNew || !existing ? 'created' : 'updated',
+    entityType: 'equipment',
+    entityId: item.id,
+    details: `${isNew || !existing ? 'Добавлено' : 'Обновлено'} оборудование «${item.name}» (зав. № ${item.factoryNumber})`,
+  });
+
+  return item;
+};
+
+export const deleteEquipment = (id: string): void => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') return;
+  const list = getEquipment();
+  const target = list.find((item) => item.id === id);
+  setStored(STORAGE_KEYS.EQUIPMENT, list.filter((item) => item.id !== id));
+  if (target) {
+    logAudit({
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'deleted',
+      entityType: 'equipment',
+      entityId: id,
+      details: `Удалено оборудование «${target.name}» (зав. № ${target.factoryNumber})`,
+    });
+  }
+};
+
+export const getIntakeHistory = (): IntakeAuditRecord[] => {
+  return getStored<IntakeAuditRecord[]>(STORAGE_KEYS.INTAKE_HISTORY, []);
+};
+
+export const saveIntakeAuditRecord = (
+  record: Omit<IntakeAuditRecord, 'id' | 'confirmedAt'>
+): IntakeAuditRecord => {
+  const list = getIntakeHistory();
+  const currentUser = getCurrentUser();
+  const entry: IntakeAuditRecord = {
+    ...record,
+    id: `intake-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    confirmedAt: new Date().toISOString(),
+  };
+  setStored(STORAGE_KEYS.INTAKE_HISTORY, [entry, ...list.slice(0, 199)]);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'intake_confirmed',
+    entityType: 'document_intake',
+    entityId: entry.id,
+    details: `Подтверждено распознавание документа «${entry.fileName}» (правок/полей: ${entry.corrections.length})`,
+  });
+  return entry;
+};
+

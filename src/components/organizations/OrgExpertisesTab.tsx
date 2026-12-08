@@ -34,7 +34,11 @@ import {
   getExpertiseTypeLabel,
   validateExpertiseDraft,
 } from '../../lib/expertise-draft';
-import { pickNomenclatureForExpertise } from '../../lib/nomenclature-pick';
+import {
+  computeNextExpertiseConclusionNumber,
+  pickNomenclatureForExpertise,
+} from '../../lib/nomenclature-pick';
+import type { GenerateNomenclatureNumberOptions } from '../../lib/storage';
 import { canExportEpbConclusion } from '../../lib/org-hub';
 import { exportCrmExpertisesXLS } from '../../lib/export-xls';
 import type {
@@ -173,6 +177,7 @@ interface OrgExpertisesTabProps {
   orgExps: Expertise[];
   orgZepbRecords: ZepbRegistryRecord[];
   nomenclatureItems: NomenclatureItem[];
+  existingConclusionNumbers?: string[];
   currentUser: User;
   users?: User[];
   isReadOnly: boolean;
@@ -180,7 +185,10 @@ interface OrgExpertisesTabProps {
     payload: Partial<Expertise> & { organizationId: string; name: string }
   ) => void;
   onDeleteExp: (id: string) => void;
-  onIssueNomenclatureNumber: (itemId: string) => {
+  onIssueNomenclatureNumber: (
+    itemId: string,
+    options?: GenerateNomenclatureNumberOptions
+  ) => {
     item: NomenclatureItem;
     number: string;
   };
@@ -202,6 +210,7 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
   orgExps,
   orgZepbRecords,
   nomenclatureItems,
+  existingConclusionNumbers = [],
   currentUser,
   users = [],
   isReadOnly,
@@ -225,7 +234,7 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
   const [editingExp, setEditingExp] = useState<Expertise | null>(null);
   const [formTab, setFormTab] = useState<'main' | 'rtn' | 'extra'>('main');
   const [expName, setExpName] = useState('');
-  const [expType, setExpType] = useState<ExpertiseType>('ТУ');
+  const [expType, setExpType] = useState<ExpertiseType | ''>('');
   const [expOpoId, setExpOpoId] = useState('');
   const [expDate, setExpDate] = useState(todayIso);
   const [expEndDate, setExpEndDate] = useState(() =>
@@ -244,6 +253,8 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
   );
   const [expNomenclatureId, setExpNomenclatureId] = useState('');
   const [expNomenclatureIndex, setExpNomenclatureIndex] = useState('');
+  const [isConclusionManual, setIsConclusionManual] = useState(false);
+  const [isNomenclatureManual, setIsNomenclatureManual] = useState(false);
   const [expFileName, setExpFileName] = useState('');
   const [expFileSize, setExpFileSize] = useState<number | undefined>(undefined);
   const [expFileType, setExpFileType] = useState<string | undefined>(undefined);
@@ -295,6 +306,14 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
     [nomenclatureItems]
   );
 
+  const allExistingNumbers = useMemo(() => {
+    const nums = [...existingConclusionNumbers];
+    orgExps.forEach((e) => {
+      if (e.conclusionNumber) nums.push(e.conclusionNumber);
+    });
+    return nums;
+  }, [existingConclusionNumbers, orgExps]);
+
   // Close action dropdown on outside click or Escape
   useEffect(() => {
     if (!openMenuId) return;
@@ -325,7 +344,7 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
     setEditingExp(null);
     setFormTab('main');
     setExpName('');
-    setExpType('ТУ');
+    setExpType('');
     setExpOpoId('');
     setExpDate(today);
     setExpEndDate(defaultExpertiseEndDate(today));
@@ -338,6 +357,8 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
     setExpVerdict('Соответствует требованиям промышленной безопасности');
     setExpNomenclatureId('');
     setExpNomenclatureIndex('');
+    setIsConclusionManual(false);
+    setIsNomenclatureManual(false);
     setExpFileName('');
     setExpFileSize(undefined);
     setExpFileType(undefined);
@@ -381,6 +402,8 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
     setExpVerdict(exp.verdict || '');
     setExpNomenclatureId(exp.nomenclatureId || '');
     setExpNomenclatureIndex(exp.nomenclatureIndex || '');
+    setIsConclusionManual(Boolean(exp.conclusionNumber));
+    setIsNomenclatureManual(Boolean(exp.nomenclatureId));
     setExpFileName(exp.fileName || '');
     setExpFileSize(exp.fileSize);
     setExpFileType(exp.fileType);
@@ -469,18 +492,98 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
     }
   };
 
+  const applyAutoConclusionNumber = (
+    nextType: ExpertiseType | '',
+    nextRegDate: string,
+    nextDate: string,
+    nextNomId: string,
+    manualNom: boolean
+  ) => {
+    if (!nextType) {
+      setExpConclusionNumber('');
+      if (!manualNom) {
+        setExpNomenclatureId('');
+        setExpNomenclatureIndex('');
+      }
+      return;
+    }
+
+    const computed = computeNextExpertiseConclusionNumber({
+      expertiseType: nextType,
+      regDate: nextRegDate,
+      date: nextDate,
+      nomenclatureItems: activeNomenclature,
+      selectedNomenclatureId: manualNom ? nextNomId : undefined,
+      existingNumbers: allExistingNumbers,
+    });
+
+    setExpConclusionNumber(computed?.number || '');
+    if (!manualNom) {
+      setExpNomenclatureId(computed?.nomenclatureItem?.id || '');
+      setExpNomenclatureIndex(computed?.nomenclatureItem?.index || '');
+    }
+  };
+
+  const handleExpTypeChange = (nextType: ExpertiseType | '') => {
+    setExpType(nextType);
+    setFormError('');
+    if (!editingExp && !isConclusionManual) {
+      applyAutoConclusionNumber(
+        nextType,
+        expRegDate,
+        expDate,
+        expNomenclatureId,
+        isNomenclatureManual
+      );
+    }
+  };
+
   const handleIssueNumber = () => {
+    if (!expType) {
+      setFormError('Сначала выберите тип экспертизы — номер присвоится автоматически');
+      return;
+    }
+
+    if (!editingExp) {
+      setIsConclusionManual(false);
+      applyAutoConclusionNumber(
+        expType,
+        expRegDate,
+        expDate,
+        expNomenclatureId,
+        isNomenclatureManual
+      );
+      setFormError('');
+      return;
+    }
+
     const selected = activeNomenclature.find((item) => item.id === expNomenclatureId);
     const target =
       selected || pickNomenclatureForExpertise(activeNomenclature, expType);
 
     if (!target) {
-      setFormError('Нет активной позиции номенклатуры для выдачи номера');
+      const computed = computeNextExpertiseConclusionNumber({
+        expertiseType: expType,
+        regDate: expRegDate,
+        date: expDate,
+        nomenclatureItems: activeNomenclature,
+        existingNumbers: allExistingNumbers,
+      });
+      if (computed) {
+        setExpConclusionNumber(computed.number);
+        setFormError('');
+      } else {
+        setFormError('Нет активной позиции номенклатуры для выдачи номера');
+      }
       return;
     }
 
     try {
-      const res = onIssueNomenclatureNumber(target.id);
+      const res = onIssueNomenclatureNumber(target.id, {
+        expertiseType: expType,
+        regDate: expRegDate,
+        date: expDate,
+      });
       setExpNomenclatureId(res.item.id);
       setExpNomenclatureIndex(res.item.index);
       setExpConclusionNumber(res.number);
@@ -516,6 +619,36 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
       return;
     }
 
+    let finalConclusionNumber = expConclusionNumber.trim();
+    let finalNomenclatureId = expNomenclatureId || undefined;
+    let finalNomenclatureIndex = expNomenclatureIndex || undefined;
+
+    if (!editingExp && !isConclusionManual && expType) {
+      const target =
+        (isNomenclatureManual
+          ? activeNomenclature.find((item) => item.id === expNomenclatureId)
+          : undefined) || pickNomenclatureForExpertise(activeNomenclature, expType);
+
+      if (target) {
+        try {
+          const issued = onIssueNomenclatureNumber(target.id, {
+            expertiseType: expType,
+            regDate: expRegDate,
+            date: expDate,
+          });
+          finalConclusionNumber = issued.number;
+          finalNomenclatureId = issued.item.id;
+          finalNomenclatureIndex = issued.item.index;
+        } catch (err) {
+          setFormError(
+            err instanceof Error ? err.message : 'Не удалось присвоить номер'
+          );
+          setFormTab('main');
+          return;
+        }
+      }
+    }
+
     const derivedTerm = deriveTermYears(expDate, expEndDate) || 5;
 
     onSaveExp({
@@ -523,8 +656,8 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
       organizationId: org.id,
       hazardObjectId: expOpoId || undefined,
       name: expName.trim(),
-      type: expType,
-      conclusionNumber: expConclusionNumber.trim() || undefined,
+      type: expType as ExpertiseType,
+      conclusionNumber: finalConclusionNumber || undefined,
       date: expDate,
       term: derivedTerm,
       endDate: expEndDate,
@@ -538,8 +671,8 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
       fileSize: expFileName.trim() ? expFileSize : undefined,
       fileType: expFileName.trim() ? expFileType : undefined,
       fileDataUrl: expFileName.trim() ? expFileDataUrl : undefined,
-      nomenclatureId: expNomenclatureId || undefined,
-      nomenclatureIndex: expNomenclatureIndex || undefined,
+      nomenclatureId: finalNomenclatureId,
+      nomenclatureIndex: finalNomenclatureIndex,
       participants: expParticipants.length > 0 ? expParticipants : undefined,
       orderNumber: expOrderNumber.trim() || undefined,
       orderDate: expOrderDate.trim() || undefined,
@@ -1368,16 +1501,20 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                         </div>
                         <div>
                           <label className={labelClass} htmlFor="org-exp-type">
-                            Тип объекта
+                            Тип экспертизы *
                           </label>
                           <select
                             id="org-exp-type"
+                            required
                             value={expType}
                             onChange={(e) =>
-                              setExpType(e.target.value as ExpertiseType)
+                              handleExpTypeChange(
+                                e.target.value as ExpertiseType | ''
+                              )
                             }
                             className={inputClass}
                           >
+                            <option value="">— Выберите тип —</option>
                             {EXPERTISE_TYPE_OPTIONS.map((option) => (
                               <option key={option.value} value={option.value}>
                                 {option.label}
@@ -1486,6 +1623,15 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                               if (!expEndDateTouched) {
                                 setExpEndDate(defaultExpertiseEndDate(next));
                               }
+                              if (!editingExp && !isConclusionManual && expType && !expRegDate) {
+                                applyAutoConclusionNumber(
+                                  expType,
+                                  expRegDate,
+                                  next,
+                                  expNomenclatureId,
+                                  isNomenclatureManual
+                                );
+                              }
                             }}
                             className={inputClass}
                           />
@@ -1518,17 +1664,22 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                           className={labelClass}
                           htmlFor="org-exp-conclusion-number"
                         >
-                          № заключения (внутренний)
+                          № заключения (номенклатура)
                         </label>
                         <div className="flex gap-1.5">
                           <input
                             id="org-exp-conclusion-number"
                             type="text"
                             value={expConclusionNumber}
-                            onChange={(e) =>
-                              setExpConclusionNumber(e.target.value)
+                            onChange={(e) => {
+                              setExpConclusionNumber(e.target.value);
+                              setIsConclusionManual(true);
+                            }}
+                            placeholder={
+                              expType
+                                ? '1/01-ЗС-2026'
+                                : 'Выберите тип экспертизы для автономера'
                             }
-                            placeholder="ЭПБ-03-01-012/2026"
                             className={`${inputClass} font-mono flex-1 min-w-0`}
                           />
                           <PearlButton
@@ -1537,22 +1688,44 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                             size="sm"
                             icon={<Sparkles className="w-3.5 h-3.5" />}
                             onClick={handleIssueNumber}
-                            disabled={activeNomenclature.length === 0}
-                            title="Присвоить номер по номенклатуре дел"
+                            disabled={!expType}
+                            title={
+                              expType
+                                ? 'Присвоить номер по номенклатуре дел'
+                                : 'Сначала выберите тип экспертизы'
+                            }
                           >
                             Номер
                           </PearlButton>
                         </div>
+                        <p className="mt-1 text-[11px] text-[#345064] dark:text-slate-400">
+                          {!expType
+                            ? 'Номер не присваивается, пока не выбран тип экспертизы.'
+                            : !editingExp && !isConclusionManual
+                            ? `Автономер (${expType}): №/ММ-${expType}-ГГГГ — код подставлен автоматически.`
+                            : 'Нажмите «Номер», чтобы сформировать номер по номенклатуре дел.'}
+                        </p>
                         <select
                           aria-label="Дело номенклатуры"
                           value={expNomenclatureId}
                           onChange={(e) => {
                             const id = e.target.value;
+                            const manualNom = Boolean(id);
                             setExpNomenclatureId(id);
+                            setIsNomenclatureManual(manualNom);
                             const found = nomenclatureItems.find(
                               (n) => n.id === id
                             );
                             setExpNomenclatureIndex(found?.index || '');
+                            if (!editingExp && !isConclusionManual && expType) {
+                              applyAutoConclusionNumber(
+                                expType,
+                                expRegDate,
+                                expDate,
+                                id,
+                                manualNom
+                              );
+                            }
                           }}
                           className="mt-1.5 w-full px-2.5 py-1.5 text-[11px] rounded-lg border border-[#DFE6ED] dark:border-slate-700 bg-[#F5F7FA] dark:bg-slate-800 text-[#345064] dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/30"
                         >
@@ -1637,7 +1810,19 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                             id="org-exp-reg-date"
                             type="date"
                             value={expRegDate}
-                            onChange={(e) => setExpRegDate(e.target.value)}
+                            onChange={(e) => {
+                              const nextRegDate = e.target.value;
+                              setExpRegDate(nextRegDate);
+                              if (!editingExp && !isConclusionManual && expType) {
+                                applyAutoConclusionNumber(
+                                  expType,
+                                  nextRegDate,
+                                  expDate,
+                                  expNomenclatureId,
+                                  isNomenclatureManual
+                                );
+                              }
+                            }}
                             className={inputClass}
                           />
                         </div>

@@ -8,8 +8,15 @@ import {
 import { exportTasksCSV } from "../../lib/export-csv";
 import { exportTaskAnalyticsReportPDF } from "../../lib/export-pdf";
 import { getVisibleConfigItems } from "../../lib/ui-config";
-import { buildExpertiseUnifiedRows } from "../../lib/expertise-unified";
-import { EXPERTISE_TYPE_OPTIONS, getExpertiseTypeLabel } from "../../lib/expertise-draft";
+import {
+  buildExpertiseUnifiedRows,
+  resolveExpertiseDeadlineIndicator,
+} from "../../lib/expertise-unified";
+import {
+  EXPERTISE_STATUS_OPTIONS,
+  EXPERTISE_TYPE_OPTIONS,
+  getExpertiseTypeLabel,
+} from "../../lib/expertise-draft";
 import { ExpertiseMonthlyWorkloadChart } from "../expertises/ExpertiseMonthlyWorkloadChart";
 import { TableColumnsConfigModal } from "../settings/TableColumnsConfigModal";
 import {
@@ -566,11 +573,21 @@ export const ReportsView: React.FC = () => {
       if (expTypeFilter !== "all" && exp.type !== expTypeFilter) return false;
       if (!q) return true;
       const orgName = organizations.find((o) => o.id === exp.organizationId)?.name || "";
-      return `${exp.conclusionNumber || ""} ${exp.name} ${exp.expertName} ${exp.regNumber || ""} ${orgName}`
+      const opoName = exp.hazardObjectId
+        ? hazardObjects.find((o) => o.id === exp.hazardObjectId)?.name || ""
+        : "";
+      const linkedZepbText = zepbRegistry
+        .filter((rec) => rec.linkedExpertiseId === exp.id)
+        .map(
+          (rec) =>
+            `${rec.regNumber} ${rec.tempNumber || ""} ${rec.erulNumber} ${rec.conclusionNumber} ${rec.expertiseObject} ${rec.zepbName}`
+        )
+        .join(" ");
+      return `${exp.conclusionNumber || ""} ${exp.name} ${exp.objectCategory || ""} ${exp.expertName} ${exp.regNumber || ""} ${orgName} ${opoName} ${linkedZepbText}`
         .toLowerCase()
         .includes(q);
     });
-  }, [expertises, expQuery, expTypeFilter, organizations]);
+  }, [expertises, expQuery, expTypeFilter, organizations, hazardObjects, zepbRegistry]);
 
   // Animated view switch
   const selectView = contextSafe((next: ReportViewId) => {
@@ -1599,8 +1616,8 @@ export const ReportsView: React.FC = () => {
                             <Search aria-hidden="true" />
                             <input
                               type="search"
-                              placeholder="№, объект, эксперт..."
-                              aria-label="Поиск заключений ЭПБ"
+                              placeholder="№ ЗЭПБ, объект, эксперт..."
+                              aria-label="Поиск заключений ЭПБ по номеру ЗЭПБ или объекту экспертизы"
                               value={expQuery}
                               onChange={(e) => setExpQuery(e.target.value)}
                             />
@@ -1637,6 +1654,7 @@ export const ReportsView: React.FC = () => {
                           <thead>
                             <tr>
                               <th scope="col">№ Заключения</th>
+                              <th scope="col">Статус</th>
                               <th scope="col">Тип</th>
                               <th scope="col">Наименование экспертизы</th>
                               <th scope="col">Организация</th>
@@ -1649,11 +1667,40 @@ export const ReportsView: React.FC = () => {
                             {filteredExpertises.map((exp) => {
                               const org = organizations.find((o) => o.id === exp.organizationId);
                               const end = parseDateSafe(exp.endDate);
-                              const isExpired = exp.status === "expired" || (end !== null && end < now);
+                              const deadline = resolveExpertiseDeadlineIndicator(
+                                exp.endDate,
+                                exp.status,
+                                now
+                              );
+                              const isExpired = deadline.state === "expired";
+                              const statusLabel =
+                                EXPERTISE_STATUS_OPTIONS.find((o) => o.value === exp.status)?.label ??
+                                exp.status;
+                              const statusState: "blue" | "coral" | "ink" | "teal" | "ochre" =
+                                exp.status === "registered"
+                                  ? "teal"
+                                  : exp.status === "approved"
+                                  ? "blue"
+                                  : exp.status === "in_progress"
+                                  ? "ochre"
+                                  : exp.status === "expired"
+                                  ? "coral"
+                                  : "ink";
                               return (
                                 <tr key={exp.id}>
                                   <td style={{ fontFamily: "monospace" }}>
                                     {exp.conclusionNumber || "б/н"}
+                                  </td>
+                                  <td>
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                                      <GlassyStatusBadge label={statusLabel} state={statusState} />
+                                      {isExpired && exp.status !== "expired" && (
+                                        <GlassyStatusBadge label="Просрочена" state="coral" />
+                                      )}
+                                      {deadline.state === "expiring" && (
+                                        <GlassyStatusBadge label={deadline.label} state="ochre" />
+                                      )}
+                                    </div>
                                   </td>
                                   <td>
                                     <GlassyStatusBadge label={exp.type} state="ink" />
@@ -1681,16 +1728,26 @@ export const ReportsView: React.FC = () => {
                                   </td>
                                   <td>{exp.expertName}</td>
                                   <td style={{ fontFamily: "monospace" }}>
-                                    {exp.regNumber || "На оформлении"}
+                                    {exp.regNumber || "—"}
                                   </td>
                                   <td>
                                     <GlassyStatusBadge
                                       label={
-                                        end
+                                        deadline.state === "unlimited"
+                                          ? "Бессрочно"
+                                          : end
                                           ? `${isExpired ? "Истёк " : "до "}${end.toLocaleDateString("ru-RU")}`
                                           : "—"
                                       }
-                                      state={isExpired ? "coral" : "teal"}
+                                      state={
+                                        isExpired
+                                          ? "coral"
+                                          : deadline.state === "expiring"
+                                          ? "ochre"
+                                          : deadline.state === "unlimited"
+                                          ? "blue"
+                                          : "teal"
+                                      }
                                     />
                                   </td>
                                 </tr>

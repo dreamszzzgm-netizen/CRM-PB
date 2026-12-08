@@ -1,5 +1,6 @@
 import type { Expertise, HazardObject, Organization, ZepbRegistryRecord } from '../types';
 import { EXPERTISE_STATUS_OPTIONS } from './expertise-draft';
+import { isZepbUnlimitedDate } from './zepb-import';
 
 /** Источник строки объединённого списка. */
 export type ExpertiseUnifiedSource = 'own' | 'imported' | 'merged';
@@ -290,6 +291,9 @@ export function getExpertiseUnifiedSearchText(row: ExpertiseUnifiedRow): string 
     row.organization?.name || '',
     row.organization?.inn || '',
     row.organization?.shortName || '',
+    row.expertise?.name || '',
+    row.expertise?.regNumber || '',
+    row.expertise?.conclusionNumber || '',
     row.expertise?.expertName || '',
     row.expertise?.type || '',
     row.expertise?.objectCategory || '',
@@ -301,6 +305,10 @@ export function getExpertiseUnifiedSearchText(row: ExpertiseUnifiedRow): string 
 
   for (const record of row.registryRecords) {
     parts.push(
+      record.regNumber,
+      record.tempNumber || '',
+      record.conclusionNumber,
+      record.expertiseObject,
       record.applicantInnIp,
       record.applicantInnOrg,
       record.registryStatus || '',
@@ -447,4 +455,151 @@ export function buildUnifiedRowForZepbRecord(params: {
     registryRecords: [record],
     danglingLink: Boolean(record.linkedExpertiseId),
   });
+}
+
+export type ExpertiseDeadlineState =
+  | 'ok'
+  | 'expiring'
+  | 'expired'
+  | 'unlimited'
+  | 'none';
+
+export interface ExpertiseDeadlineIndicator {
+  state: ExpertiseDeadlineState;
+  label: string;
+  daysRemaining: number | null;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function parseDateOnlyUtc(raw?: string): number | null {
+  const value = text(raw);
+  if (!value) return null;
+
+  const isoMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]);
+    const day = Number(isoMatch[3]);
+    const ms = Date.UTC(year, month - 1, day);
+    const check = new Date(ms);
+    if (
+      check.getUTCFullYear() === year &&
+      check.getUTCMonth() === month - 1 &&
+      check.getUTCDate() === day
+    ) {
+      return ms;
+    }
+    return null;
+  }
+
+  const ruMatch = value.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (ruMatch) {
+    const day = Number(ruMatch[1]);
+    const month = Number(ruMatch[2]);
+    const year = Number(ruMatch[3]);
+    const ms = Date.UTC(year, month - 1, day);
+    const check = new Date(ms);
+    if (
+      check.getUTCFullYear() === year &&
+      check.getUTCMonth() === month - 1 &&
+      check.getUTCDate() === day
+    ) {
+      return ms;
+    }
+    return null;
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+}
+
+/**
+ * Вычисляет визуальный индикатор срока действия ЭПБ/ЗЭПБ.
+ * Учитывает явный статус `expired`, бессрочный sentinel `9999-01-01`,
+ * истечение срока (<= 60 дн.) и просрочку относительно текущей даты.
+ */
+export function resolveExpertiseDeadlineIndicator(
+  termUntil?: string,
+  statusTone?: ExpertiseUnifiedStatusTone,
+  now: Date = new Date()
+): ExpertiseDeadlineIndicator {
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetUtc = isZepbUnlimitedDate(termUntil) ? null : parseDateOnlyUtc(termUntil);
+  const daysRemaining =
+    targetUtc !== null ? Math.round((targetUtc - todayUtc) / DAY_MS) : null;
+
+  if (statusTone === 'expired') {
+    return {
+      state: 'expired',
+      label: 'Просрочена',
+      daysRemaining,
+    };
+  }
+
+  if (isZepbUnlimitedDate(termUntil)) {
+    return {
+      state: 'unlimited',
+      label: 'Бессрочно',
+      daysRemaining: null,
+    };
+  }
+
+  if (targetUtc === null || daysRemaining === null) {
+    return {
+      state: 'none',
+      label: '',
+      daysRemaining: null,
+    };
+  }
+
+  if (daysRemaining < 0) {
+    return {
+      state: 'expired',
+      label: 'Просрочена',
+      daysRemaining,
+    };
+  }
+
+  if (daysRemaining <= 60) {
+    return {
+      state: 'expiring',
+      label: daysRemaining === 0 ? 'Истекает сегодня' : `Осталось ${daysRemaining} дн.`,
+      daysRemaining,
+    };
+  }
+
+  return {
+    state: 'ok',
+    label: 'Действует',
+    daysRemaining,
+  };
+}
+
+export type UnifiedStatusBreakdown = Record<ExpertiseUnifiedStatusFilter, number>;
+
+/** Подсчитывает количество строк по каждому фильтру статуса (согласовано с filterExpertiseUnifiedRows). */
+export function countUnifiedStatusBreakdown(
+  rows: ExpertiseUnifiedRow[]
+): UnifiedStatusBreakdown {
+  const counts: UnifiedStatusBreakdown = {
+    all: rows.length,
+    in_progress: 0,
+    approved: 0,
+    registered: 0,
+    expired: 0,
+    rejected: 0,
+    excluded: 0,
+  };
+
+  for (const row of rows) {
+    if (row.status.tone === 'registry' || row.status.tone === 'registered') {
+      counts.registered += 1;
+    } else if (row.status.tone in counts) {
+      counts[row.status.tone] += 1;
+    }
+  }
+
+  return counts;
 }

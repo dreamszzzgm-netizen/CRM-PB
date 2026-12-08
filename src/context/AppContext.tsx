@@ -30,6 +30,8 @@ import {
   ExpertOrgProfile,
   ExpertOrgEmployee,
   UserNotification,
+  EquipmentItem,
+  IntakeAuditRecord,
 } from '../types';
 import {
   initStorage,
@@ -106,6 +108,7 @@ import {
   saveNomenclatureItem as saveStorageNomenclatureItem,
   archiveNomenclatureItem as archiveStorageNomenclatureItem,
   generateNomenclatureNumber as generateStorageNomenclatureNumber,
+  type GenerateNomenclatureNumberOptions,
   saveDocxTemplate as saveStorageDocxTemplate,
   deleteDocxTemplate as deleteStorageDocxTemplate,
   getCalendarEvents,
@@ -129,6 +132,11 @@ import {
   getExpertOrgEmployees,
   saveExpertOrgEmployee as saveStorageExpertOrgEmployee,
   deleteExpertOrgEmployee as deleteStorageExpertOrgEmployee,
+  getEquipment,
+  saveEquipment as saveStorageEquipment,
+  deleteEquipment as deleteStorageEquipment,
+  getIntakeHistory,
+  saveIntakeAuditRecord as saveStorageIntakeAuditRecord,
   resetToDemoData as resetStorageDemoData,
   logAudit,
   type CreateProjectInput,
@@ -146,6 +154,7 @@ export type ActiveTab = SectionId;
 export type OrgDetailSubTab =
   | 'overview'
   | 'opos'
+  | 'equipment'
   | 'expertises'
   | 'tasks'
   | 'documents'
@@ -207,6 +216,8 @@ interface AppContextType {
   documentLibrary: DocumentLibraryItem[];
   expertOrgProfile: ExpertOrgProfile;
   expertOrgEmployees: ExpertOrgEmployee[];
+  equipment: EquipmentItem[];
+  intakeHistory: IntakeAuditRecord[];
   
   // Selected items for modals
   selectedOrgId: string | null;
@@ -319,7 +330,10 @@ interface AppContextType {
     item: Partial<NomenclatureItem> & { index: string; title: string; docType: string; prefix: string }
   ) => NomenclatureItem;
   toggleArchiveNomenclature: (id: string, archive: boolean) => void;
-  issueNomenclatureNumber: (nomenclatureId: string) => { number: string; item: NomenclatureItem };
+  issueNomenclatureNumber: (
+    nomenclatureId: string,
+    options?: GenerateNomenclatureNumberOptions
+  ) => { number: string; item: NomenclatureItem };
   createOrUpdateDocxTemplate: (tpl: Partial<DocxTemplate> & { name: string; bodyTemplate: string }) => DocxTemplate;
   deleteDocxTemplate: (id: string) => void;
   createOrUpdateCalendarEvent: (
@@ -363,6 +377,11 @@ interface AppContextType {
     employee: Partial<ExpertOrgEmployee> & { fullName: string; position: string }
   ) => ExpertOrgEmployee;
   deleteExpertOrgEmployee: (id: string) => void;
+  createOrUpdateEquipment: (
+    eq: Partial<EquipmentItem> & { organizationId: string; name: string; factoryNumber: string }
+  ) => EquipmentItem;
+  deleteEquipmentItem: (id: string) => void;
+  recordIntakeAudit: (record: Omit<IntakeAuditRecord, 'id' | 'confirmedAt'>) => IntakeAuditRecord;
   resetData: () => void;
 }
 
@@ -396,6 +415,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [documentLibrary, setDocumentLibrary] = useState<DocumentLibraryItem[]>([]);
   const [expertOrgProfile, setExpertOrgProfile] = useState<ExpertOrgProfile>(() => getExpertOrgProfile());
   const [expertOrgEmployees, setExpertOrgEmployees] = useState<ExpertOrgEmployee[]>(() => getExpertOrgEmployees());
+  const [equipment, setEquipment] = useState<EquipmentItem[]>(() => getEquipment());
+  const [intakeHistory, setIntakeHistory] = useState<IntakeAuditRecord[]>(() => getIntakeHistory());
   const [userNotifications, setUserNotifications] = useState<UserNotification[]>(() => getUserNotifications());
 
   const [selectedOrgId, setSelectedOrgIdState] = useState<string | null>(null);
@@ -486,6 +507,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDocumentLibrary(getDocumentLibrary());
     setExpertOrgProfile(getExpertOrgProfile());
     setExpertOrgEmployees(getExpertOrgEmployees());
+    setEquipment(getEquipment());
+    setIntakeHistory(getIntakeHistory());
     const activeUser = getCurrentUser();
     setCurUser(activeUser);
     setUserNotifications(getUserNotifications(activeUser.id));
@@ -1001,8 +1024,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const issueNomenclatureNumber = (nomenclatureId: string) => {
-    const res = generateStorageNomenclatureNumber(nomenclatureId);
+  const issueNomenclatureNumber = (
+    nomenclatureId: string,
+    options?: GenerateNomenclatureNumberOptions
+  ) => {
+    const res = generateStorageNomenclatureNumber(nomenclatureId, options);
     addToast({
       type: 'success',
       title: 'Присвоен регистрационный номер',
@@ -1199,6 +1225,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const createOrUpdateEquipment = (
+    eq: Partial<EquipmentItem> & { organizationId: string; name: string; factoryNumber: string }
+  ) => {
+    const isNew = !eq.id;
+    const saved = saveStorageEquipment(eq);
+    addToast({
+      type: 'success',
+      title: isNew ? 'Оборудование добавлено' : 'Карточка оборудования обновлена',
+      message: `${saved.name} (зав. № ${saved.factoryNumber})`,
+    });
+    return saved;
+  };
+
+  const deleteEquipmentItem = (id: string) => {
+    deleteStorageEquipment(id);
+    addToast({
+      type: 'info',
+      title: 'Оборудование удалено',
+    });
+  };
+
+  const recordIntakeAudit = (record: Omit<IntakeAuditRecord, 'id' | 'confirmedAt'>) => {
+    return saveStorageIntakeAuditRecord(record);
+  };
+
   const resetData = () => {
     resetStorageDemoData();
     addToast({
@@ -1334,9 +1385,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncLibraryDocumentTemplates,
         expertOrgProfile,
         expertOrgEmployees,
+        equipment,
+        intakeHistory,
         updateExpertOrgProfile,
         createOrUpdateExpertOrgEmployee,
         deleteExpertOrgEmployee,
+        createOrUpdateEquipment,
+        deleteEquipmentItem,
+        recordIntakeAudit,
         resetData,
       }}
     >

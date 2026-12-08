@@ -6,8 +6,10 @@ import {
   buildUnifiedRowForZepbRecord,
   countExpertiseUnifiedRows,
   countUnifiedRows,
+  countUnifiedStatusBreakdown,
   filterExpertiseUnifiedRows,
   isInteractiveTableTarget,
+  resolveExpertiseDeadlineIndicator,
   resolveExpertiseExperts,
   type BuildExpertiseUnifiedRowsInput,
 } from './expertise-unified';
@@ -278,6 +280,67 @@ describe('счётчики и фильтры', () => {
     expect(filterExpertiseUnifiedRows(rows, { query: 'несуществующий-запрос' })).toEqual([]);
   });
 
+  it('фильтрует по номеру ЗЭПБ и наименованию объекта экспертизы, включая склеенные записи', () => {
+    const rows = build({
+      expertises: [
+        makeExpertise({
+          id: 'exp-merged',
+          regNumber: 'CRM-РН-100',
+          conclusionNumber: 'ЭПБ-100',
+          hazardObjectId: 'opo-1',
+        }),
+        makeExpertise({
+          id: 'exp-own',
+          name: 'ЭПБ газопровода',
+          objectCategory: 'Газопровод высокого давления',
+          conclusionNumber: 'ЭПБ-200',
+        }),
+      ],
+      zepbRegistry: [
+        makeRecord({
+          id: 'zepb-linked-1',
+          linkedExpertiseId: 'exp-merged',
+          regNumber: '00-ТУ-55555-2026',
+          tempNumber: 'ВР-901',
+          conclusionNumber: 'ЗЭПБ-555',
+          expertiseObject: 'Котельная установка КВ-300',
+        }),
+        makeRecord({
+          id: 'zepb-free',
+          regNumber: '00-ЗС-77777-2026',
+          tempNumber: 'ВР-777',
+          expertiseObject: 'Склад ГСМ №2',
+        }),
+      ],
+      hazardObjects: [makeHazardObject({ id: 'opo-1', name: 'Резервуар РВС-3000' })],
+    });
+
+    // По номеру ЗЭПБ (включая рег. № и ВР № привязанной записи, даже если в CRM другой номер)
+    expect(filterExpertiseUnifiedRows(rows, { query: '00-ТУ-55555-2026' }).map((r) => r.key)).toEqual([
+      'exp:exp-merged',
+    ]);
+    expect(filterExpertiseUnifiedRows(rows, { query: 'ВР-901' }).map((r) => r.key)).toEqual([
+      'exp:exp-merged',
+    ]);
+    expect(filterExpertiseUnifiedRows(rows, { query: '00-ЗС-77777-2026' }).map((r) => r.key)).toEqual([
+      'zepb:zepb-free',
+    ]);
+
+    // По наименованию объекта экспертизы (ОПО, objectCategory, expertiseObject из ЗЭПБ)
+    expect(filterExpertiseUnifiedRows(rows, { query: 'Котельная установка' }).map((r) => r.key)).toEqual([
+      'exp:exp-merged',
+    ]);
+    expect(filterExpertiseUnifiedRows(rows, { query: 'РВС-3000' }).map((r) => r.key)).toEqual([
+      'exp:exp-merged',
+    ]);
+    expect(filterExpertiseUnifiedRows(rows, { query: 'Газопровод высокого давления' }).map((r) => r.key)).toEqual([
+      'exp:exp-own',
+    ]);
+    expect(filterExpertiseUnifiedRows(rows, { query: 'Склад ГСМ' }).map((r) => r.key)).toEqual([
+      'zepb:zepb-free',
+    ]);
+  });
+
   it('фильтрует по статусу, разделяя реестр и исключённые записи', () => {
     const rows = mixedRows();
 
@@ -462,3 +525,85 @@ describe('помощники карточки экспертизы и двойн
     ).toBe(false);
   });
 });
+
+describe('визуальные индикаторы статуса и сроков экспертизы', () => {
+  it('resolveExpertiseDeadlineIndicator классифицирует просрочку, скорое окончание, действие и бессрочность', () => {
+    const fixedNow = new Date('2026-06-15T12:00:00Z');
+
+    expect(resolveExpertiseDeadlineIndicator('2030-01-01', 'expired', fixedNow)).toEqual({
+      state: 'expired',
+      label: 'Просрочена',
+      daysRemaining: 1296,
+    });
+
+    expect(resolveExpertiseDeadlineIndicator('9999-01-01', 'registry', fixedNow)).toEqual({
+      state: 'unlimited',
+      label: 'Бессрочно',
+      daysRemaining: null,
+    });
+
+    expect(resolveExpertiseDeadlineIndicator('2026-06-10', 'registered', fixedNow)).toEqual({
+      state: 'expired',
+      label: 'Просрочена',
+      daysRemaining: -5,
+    });
+
+    expect(resolveExpertiseDeadlineIndicator('2026-06-15', 'registered', fixedNow)).toEqual({
+      state: 'expiring',
+      label: 'Истекает сегодня',
+      daysRemaining: 0,
+    });
+
+    expect(resolveExpertiseDeadlineIndicator('15.07.2026', 'approved', fixedNow)).toEqual({
+      state: 'expiring',
+      label: 'Осталось 30 дн.',
+      daysRemaining: 30,
+    });
+
+    expect(resolveExpertiseDeadlineIndicator('2027-06-15', 'registered', fixedNow)).toEqual({
+      state: 'ok',
+      label: 'Действует',
+      daysRemaining: 365,
+    });
+
+    expect(resolveExpertiseDeadlineIndicator('', 'in_progress', fixedNow)).toEqual({
+      state: 'none',
+      label: '',
+      daysRemaining: null,
+    });
+    expect(resolveExpertiseDeadlineIndicator('not-a-date', 'in_progress', fixedNow)).toEqual({
+      state: 'none',
+      label: '',
+      daysRemaining: null,
+    });
+  });
+
+  it('countUnifiedStatusBreakdown подсчитывает распределение статусов согласованно с фильтром', () => {
+    const rows = buildExpertiseUnifiedRows({
+      expertises: [
+        makeExpertise({ id: 'exp-1', status: 'in_progress' }),
+        makeExpertise({ id: 'exp-2', status: 'approved' }),
+        makeExpertise({ id: 'exp-3', status: 'registered' }),
+        makeExpertise({ id: 'exp-4', status: 'expired' }),
+        makeExpertise({ id: 'exp-5', status: 'rejected' }),
+      ],
+      zepbRegistry: [
+        makeRecord({ id: 'zepb-reg', regNumber: '00-ТУ-1', exclusionDate: undefined }),
+        makeRecord({ id: 'zepb-excl', regNumber: '00-ТУ-2', exclusionDate: '2026-04-01' }),
+      ],
+      organizations: [makeOrganization()],
+      hazardObjects: [makeHazardObject()],
+    });
+
+    expect(countUnifiedStatusBreakdown(rows)).toEqual({
+      all: 7,
+      in_progress: 1,
+      approved: 1,
+      registered: 2,
+      expired: 1,
+      rejected: 1,
+      excluded: 1,
+    });
+  });
+});
+

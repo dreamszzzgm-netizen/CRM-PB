@@ -138,6 +138,11 @@ const ExpertisesView = lazyWithRetry(() =>
     default: m.ExpertisesView,
   }))
 );
+const DocumentIntakeView = lazyWithRetry(() =>
+  import('./components/intake/DocumentIntakeView').then((m) => ({
+    default: m.DocumentIntakeView,
+  }))
+);
 const CalendarView = lazyWithRetry(() =>
   import('./components/calendar/CalendarView').then((m) => ({ default: m.CalendarView }))
 );
@@ -175,6 +180,7 @@ const MainContent: React.FC = () => {
               {activeTab === 'projects' && <ProjectsView />}
               {activeTab === 'tasks' && <TasksView />}
               {activeTab === 'expertises' && <ExpertisesView />}
+              {activeTab === 'intake' && <DocumentIntakeView />}
               {activeTab === 'npa' && <NpaView />}
               {activeTab === 'calendar' && <CalendarView />}
               {activeTab === 'reports' && <ReportsView />}

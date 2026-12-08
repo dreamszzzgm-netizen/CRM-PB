@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "tsx server.ts",
+    "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
@@ -13,7 +14,7 @@
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.0",
-    "@google/genai": "^2.4.0",
+    "@google/genai": "^3.8.0",
     "@gsap/react": "^2.1.2",
     "@phosphor-icons/react": "^2.1.10",
     "@radix-ui/react-checkbox": "^1.4.2",

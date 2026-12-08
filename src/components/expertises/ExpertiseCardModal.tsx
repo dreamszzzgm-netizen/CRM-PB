@@ -417,6 +417,11 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   };
 
   const handleIssueNumber = () => {
+    if (!expType) {
+      setFormError('Сначала выберите тип экспертизы');
+      return;
+    }
+
     const selected = activeNomenclature.find((item) => item.id === expNomenclatureId);
     const target =
       selected || pickNomenclatureForExpertise(activeNomenclature, expType);
@@ -427,7 +432,11 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
     }
 
     try {
-      const result = issueNomenclatureNumber(target.id);
+      const result = issueNomenclatureNumber(target.id, {
+        expertiseType: expType,
+        regDate: expRegDate,
+        date: expDate,
+      });
       setExpNomenclatureId(result.item.id);
       setExpNomenclatureIndex(result.item.index);
       setExpConclusionNumber(result.number);
@@ -911,7 +920,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                         type="text"
                         value={expConclusionNumber}
                         onChange={(e) => setExpConclusionNumber(e.target.value)}
-                        placeholder="ЭПБ-03-01-012/2026"
+                        placeholder="1/01-ЗС-2026"
                         className={`${inputClass} font-mono flex-1 min-w-0`}
                       />
                       <PearlButton
@@ -920,7 +929,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                         size="sm"
                         icon={<Sparkles className="w-3.5 h-3.5" />}
                         onClick={handleIssueNumber}
-                        disabled={activeNomenclature.length === 0}
+                        disabled={!expType || activeNomenclature.length === 0}
                         title="Присвоить номер по номенклатуре дел"
                       >
                         Номер

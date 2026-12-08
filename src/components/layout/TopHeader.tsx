@@ -13,6 +13,7 @@ const SECTION_TITLES: Record<SectionId, string> = {
   tasks: 'Задачи',
   projects: 'Проекты',
   expertises: 'Экспертизы ПБ',
+  intake: 'Загрузка и распознавание документов',
   npa: 'Справочник НПА',
   calendar: 'Календарь',
   reports: 'Отчёты',
