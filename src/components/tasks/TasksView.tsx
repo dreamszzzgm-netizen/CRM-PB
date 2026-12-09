@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
 import { Task, TaskStatus } from '../../types';
@@ -35,8 +35,6 @@ import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
 import { PearlButton } from '@/components/ui/pearl-button';
 import { Plus, RotateCcw, SearchX } from 'lucide-react';
 
-const SEARCH_DEBOUNCE_MS = 220;
-
 export const TasksView: React.FC = () => {
   const {
     tasks,
@@ -51,6 +49,7 @@ export const TasksView: React.FC = () => {
     setIsProjectTemplateOpen,
     deleteTask,
     globalSearch,
+    setGlobalSearch,
     currentUser,
   } = useApp();
 
@@ -89,8 +88,6 @@ export const TasksView: React.FC = () => {
     }
   };
 
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filters, setFilters] = useState<TaskFiltersState>(DEFAULT_TASK_FILTERS);
   const [sortBy, setSortBy] = useState<TaskSortField>('priority');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -100,22 +97,6 @@ export const TasksView: React.FC = () => {
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
 
   const isReadOnly = currentUser.role === 'viewer';
-
-  useEffect(() => {
-    if (!searchInput.trim()) {
-      setDebouncedSearch('');
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(searchInput);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
-
-  const handleSearchClear = () => {
-    setSearchInput('');
-    setDebouncedSearch('');
-  };
 
   const detailTask = useMemo(
     () => (detailTaskId ? tasks.find((t) => t.id === detailTaskId) || null : null),
@@ -164,13 +145,12 @@ export const TasksView: React.FC = () => {
     () =>
       filterTasks(tasks, {
         filters,
-        localSearch: debouncedSearch,
         globalSearch,
         organizations,
         currentUserId: currentUser.id,
         now: new Date(),
       }),
-    [tasks, filters, debouncedSearch, globalSearch, organizations, currentUser.id]
+    [tasks, filters, globalSearch, organizations, currentUser.id]
   );
 
   const sortedTasks = useMemo(
@@ -184,7 +164,7 @@ export const TasksView: React.FC = () => {
   );
 
   const hasAnyFilterOrSearch =
-    Boolean(searchInput.trim()) ||
+    Boolean(globalSearch.trim()) ||
     countActiveAdvancedFilters(filters) > 0 ||
     filters.quickFilters.length > 0;
 
@@ -213,13 +193,8 @@ export const TasksView: React.FC = () => {
     setFilters((prev) => removeFilterToken(prev, token));
   };
 
-  const handleResetFilters = () => {
-    setFilters(resetAllFilters());
-  };
-
   const handleResetAll = () => {
-    setSearchInput('');
-    setDebouncedSearch('');
+    if (globalSearch) setGlobalSearch('');
     setFilters(resetAllFilters());
   };
 
@@ -369,9 +344,6 @@ export const TasksView: React.FC = () => {
       {/* Compact Toolbar + Conditional Filter Token Bar + Quick Filters */}
       <div>
         <TasksToolbar
-          searchQuery={searchInput}
-          onSearchChange={setSearchInput}
-          onSearchClear={handleSearchClear}
           filters={filters}
           onApplyFilters={setFilters}
           organizations={organizations}
@@ -396,12 +368,14 @@ export const TasksView: React.FC = () => {
         />
 
         <AnimatePresence initial={false}>
-          {filterTokens.length > 0 && (
+          {(filterTokens.length > 0 || Boolean(globalSearch.trim())) && (
             <FilterTokenBar
               key="filter-token-bar"
               tokens={filterTokens}
+              searchQuery={globalSearch}
+              onClearSearch={() => setGlobalSearch('')}
               onRemoveToken={handleRemoveToken}
-              onResetAll={handleResetFilters}
+              onResetAll={handleResetAll}
             />
           )}
         </AnimatePresence>
@@ -413,7 +387,7 @@ export const TasksView: React.FC = () => {
             shownCount={sortedTasks.length}
             totalCount={filters.archiveScope === 'archived' ? archivedCount : totalTasks}
             hasAnyFilterOrSearch={hasAnyFilterOrSearch}
-            showResetFallback={filterTokens.length === 0}
+            showResetFallback={filterTokens.length === 0 && !globalSearch.trim()}
             onToggleQuickFilter={handleToggleQuickFilter}
             onResetAll={handleResetAll}
           />
@@ -434,8 +408,8 @@ export const TasksView: React.FC = () => {
               <p className="text-xs text-[#345064] dark:text-slate-400 max-w-md mx-auto">
                 {tasks.length === 0
                   ? 'Создайте первую задачу по экспертизе промышленной безопасности или загрузите проект из шаблона.'
-                  : searchInput.trim()
-                  ? `По запросу «${searchInput.trim()}» и текущим фильтрам совпадений нет.`
+                  : globalSearch.trim()
+                  ? `По запросу «${globalSearch.trim()}» и текущим фильтрам совпадений нет.`
                   : 'Попробуйте ослабить условия фильтрации или сбросить активные фильтры.'}
               </p>
             </div>

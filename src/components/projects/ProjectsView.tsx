@@ -21,9 +21,9 @@ import {
   FolderKanban,
   LayoutList,
   Plus,
-  Search,
   Sparkles,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import { ProjectFormDialog } from './ProjectFormDialog';
@@ -50,6 +50,7 @@ export const ProjectsView: React.FC = () => {
     hazardObjects,
     currentUser,
     globalSearch,
+    setGlobalSearch,
     isProjectCreateOpen,
     setIsProjectCreateOpen,
     isProjectTemplateOpen,
@@ -61,7 +62,6 @@ export const ProjectsView: React.FC = () => {
     setProjectStatus,
   } = useApp();
 
-  const [search, setSearch] = useState('');
   const [orgFilter, setOrgFilter] = useState('all');
   const [managerFilter, setManagerFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all');
@@ -69,7 +69,7 @@ export const ProjectsView: React.FC = () => {
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
 
   const isReadOnly = currentUser.role === 'viewer';
-  const query = (globalSearch || search).trim().toLowerCase();
+  const query = globalSearch.trim().toLowerCase();
 
   const projectMetrics = useMemo(() => {
     const map = new Map<
@@ -240,15 +240,16 @@ export const ProjectsView: React.FC = () => {
       </div>
 
       <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#345064] dark:text-slate-500" />
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Поиск по номеру, названию, организации, руководителю..."
-            className="w-full h-8 pl-8 pr-3 text-[12px] rounded-lg border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#15324B] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/15"
-          />
-        </div>
+        {query && (
+          <button
+            type="button"
+            onClick={() => setGlobalSearch('')}
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-[#E8EFF3] dark:bg-slate-800 text-[#15324B] dark:text-slate-100 text-[12px] font-medium hover:bg-[#DFE6ED] dark:hover:bg-slate-700 transition-colors cursor-pointer"
+          >
+            <span>Поиск: «{globalSearch.trim()}»</span>
+            <X className="w-3.5 h-3.5 text-[#345064] dark:text-slate-400" />
+          </button>
+        )}
         <select
           aria-label="Фильтр по организации"
           value={orgFilter}

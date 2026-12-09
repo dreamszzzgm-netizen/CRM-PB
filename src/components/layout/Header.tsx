@@ -4,7 +4,7 @@ import { SectionId, UserRole } from '../../types';
 import { getVisibleConfigItems } from '../../lib/ui-config';
 import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
 import { PearlButton } from '@/components/ui/pearl-button';
-import { GlobalSearch } from './GlobalSearch';
+import { OPEN_SPOTLIGHT_EVENT } from './GlobalSearch';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { NotificationsBell } from './NotificationsBell';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
@@ -56,7 +56,6 @@ export const Header: React.FC = () => {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
 
   // Мобильное меню ведёт себя как модальное окно: фокус внутрь, Escape — закрыть,
   // фокус возвращается на кнопку-гамбургер.
@@ -472,12 +471,11 @@ export const Header: React.FC = () => {
             <ThemeToggle surface="dark" />
             <button
               type="button"
-              onClick={() => setIsMobileSearchOpen((prev) => !prev)}
-              aria-label="Глобальный поиск"
-              aria-expanded={isMobileSearchOpen}
+              onClick={() => window.dispatchEvent(new CustomEvent(OPEN_SPOTLIGHT_EVENT))}
+              aria-label="Открыть быстрый поиск (Spotlight)"
               className="p-2 text-slate-300 hover:text-white rounded-md hover:bg-slate-800 transition-colors"
             >
-              {isMobileSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+              <Search className="w-4 h-4" />
             </button>
 
             {currentUser.role !== 'viewer' && (
@@ -502,16 +500,6 @@ export const Header: React.FC = () => {
         </div>
 
         {isQuickAddOpen && !isMobileMenuOpen && currentUser.role !== 'viewer' && renderQuickAddMenu('absolute right-4 top-full w-56')}
-
-        {isMobileSearchOpen && (
-          <div className="px-4 pb-3 pt-1 border-t border-slate-800/80 bg-[#0F1E2E]">
-            <GlobalSearch
-              autoFocus
-              enableShortcut={false}
-              onNavigate={() => setIsMobileSearchOpen(false)}
-            />
-          </div>
-        )}
 
         {isMobileMenuOpen && (
           <div className="fixed inset-0 z-50 flex">

@@ -12,16 +12,11 @@ import {
   LayoutList,
   MoreHorizontal,
   Plus,
-  Search,
   SlidersHorizontal,
   Sparkles,
-  X,
 } from 'lucide-react';
 
 interface TasksToolbarProps {
-  searchQuery: string;
-  onSearchChange: (value: string) => void;
-  onSearchClear: () => void;
   filters: TaskFiltersState;
   onApplyFilters: (nextFilters: TaskFiltersState) => void;
   organizations: Organization[];
@@ -43,9 +38,6 @@ interface TasksToolbarProps {
 }
 
 export const TasksToolbar: React.FC<TasksToolbarProps> = ({
-  searchQuery,
-  onSearchChange,
-  onSearchClear,
   filters,
   onApplyFilters,
   organizations,
@@ -66,27 +58,7 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = ({
   onExportCSV,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === '/' &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        document.activeElement &&
-        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) &&
-        !(document.activeElement as HTMLElement).isContentEditable
-      ) {
-        event.preventDefault();
-        searchInputRef.current?.focus();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, []);
 
   useEffect(() => {
     if (!isMenuOpen) return;
@@ -108,43 +80,9 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = ({
 
   return (
     <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-2.5 sm:p-3">
-      <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2.5">
-        {/* Left: Primary Search + Filters Trigger */}
-        <div className="flex items-center gap-2 flex-1 min-w-0">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#345064]/70 dark:text-slate-400 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  if (searchQuery) {
-                    onSearchClear();
-                  } else {
-                    searchInputRef.current?.blur();
-                  }
-                }
-              }}
-              aria-label="Поиск задач по названию, организации, ИНН или номеру ЭПБ"
-              aria-keyshortcuts="/"
-              placeholder="Поиск по названию задачи, организации, ИНН или номеру ЭПБ..."
-              className="w-full h-9 pl-9 pr-8 bg-[#F5F7FA] dark:bg-slate-800/80 border border-[#DFE6ED] dark:border-slate-700 rounded-lg text-[13px] focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:border-[#0358A1] focus:ring-2 focus:ring-[#0358A1]/15 text-[#15324B] dark:text-slate-100 placeholder:text-[#345064]/60 dark:placeholder:text-slate-400 transition-colors"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={onSearchClear}
-                aria-label="Очистить поиск"
-                title="Очистить поиск (Esc)"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#345064] hover:text-[#15324B] dark:text-slate-400 dark:hover:text-slate-200 rounded cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+        {/* Left: Filters Trigger */}
+        <div className="flex items-center gap-2 min-w-0">
           <TaskFiltersPopover
             filters={filters}
             organizations={organizations}

@@ -52,8 +52,8 @@ export const TopHeader: React.FC = () => {
         </span>
       </div>
 
-      {/* Zone 2: Global Search across Organizations, OPO, Expertises, Tasks */}
-      <div className="flex-1 max-w-xl min-w-0">
+      {/* Zone 2: Unified Spotlight Search Launcher */}
+      <div className="flex-1 max-w-xs lg:max-w-sm min-w-0">
         <GlobalSearch />
       </div>
 

@@ -1039,3 +1039,38 @@ export interface IntakeAuditRecord {
   corrections: IntakeCorrectionEntry[];
 }
 
+// ==================== НАПОЛНЯЕМЫЕ СПРАВОЧНИКИ CRM ====================
+export type ReferenceDictionaryKey =
+  | 'expertiseNamesTu'
+  | 'expertiseNamesZs'
+  | 'expertiseNamesTp'
+  | 'expertiseNamesDk'
+  | 'expertiseNamesDl'
+  | 'opoFullNames'
+  | 'opoTypicalNames'
+  | 'opoSectionCodes'
+  | 'oktmoCodes'
+  | 'siteNames'
+  | 'expertisePurposes';
+
+export interface OpoAutoFillRule {
+  id: string;
+  fullName: string;
+  typicalName: string;
+  industryCode: string;
+}
+
+export interface CrmReferenceDictionaries {
+  expertiseNamesTu: string[];
+  expertiseNamesZs: string[];
+  expertiseNamesTp: string[];
+  expertiseNamesDk: string[];
+  expertiseNamesDl: string[];
+  opoFullNames: string[];
+  opoTypicalNames: string[];
+  opoSectionCodes: string[];
+  oktmoCodes: string[];
+  siteNames: string[];
+  expertisePurposes: string[];
+  opoAutoFillRules: OpoAutoFillRule[];
+}

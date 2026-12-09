@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { countUnifiedRows } from '../../lib/expertise-unified';
 import { PROJECT_STATUS_META } from '../../lib/project-management';
 import {
   Search,
@@ -10,29 +9,25 @@ import {
   FileCheck2,
   CheckSquare,
   FolderKanban,
-  ArrowUpRight,
+  Sparkles,
 } from 'lucide-react';
+import {
+  AppleSpotlight,
+  type SpotlightSearchResult,
+  type SpotlightShortcut,
+} from '@/components/ui/apple-spotlight';
 
-type SearchCategory = 'all' | 'organization' | 'opo' | 'expertise' | 'task' | 'project';
+type SearchCategory = 'organization' | 'opo' | 'expertise' | 'task' | 'project';
 
 interface GlobalSearchResult {
   id: string;
-  category: Exclude<SearchCategory, 'all'>;
+  category: SearchCategory;
   kindLabel: string;
   title: string;
   subtitle: string;
   meta?: string;
   onSelect: () => void;
 }
-
-const CATEGORY_TABS: { id: SearchCategory; label: string }[] = [
-  { id: 'all', label: 'Все' },
-  { id: 'organization', label: 'Организации' },
-  { id: 'opo', label: 'ОПО' },
-  { id: 'expertise', label: 'Экспертизы' },
-  { id: 'task', label: 'Задачи' },
-  { id: 'project', label: 'Проекты' },
-];
 
 const TASK_STATUS_LABELS: Record<string, string> = {
   new: 'Новая',
@@ -51,17 +46,15 @@ const normalizeSearch = (val?: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
+export const OPEN_SPOTLIGHT_EVENT = 'pb:open-spotlight';
+
 export interface GlobalSearchProps {
   className?: string;
-  autoFocus?: boolean;
-  enableShortcut?: boolean;
   onNavigate?: () => void;
 }
 
 export const GlobalSearch: React.FC<GlobalSearchProps> = ({
   className = '',
-  autoFocus = false,
-  enableShortcut = true,
   onNavigate,
 }) => {
   const {
@@ -80,37 +73,43 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     openProjectDetail,
   } = useApp();
 
-  const [isOpen, setIsOpen] = useState(false);
-  const [activeCategory, setActiveCategory] = useState<SearchCategory>('all');
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // Global keyboard shortcut (Ctrl+K / Cmd+K)
+  // Global keyboard shortcuts (Ctrl+K / Cmd+K and '/' outside form fields) + mobile trigger event
   useEffect(() => {
-    if (!enableShortcut) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        inputRef.current?.focus();
-        setIsOpen(true);
+        setIsSpotlightOpen((prev) => !prev);
+        return;
       }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [enableShortcut]);
 
-  // Close dropdown on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
+      if (
+        e.key === '/' &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !isSpotlightOpen &&
+        document.activeElement &&
+        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) &&
+        !(document.activeElement as HTMLElement).isContentEditable
+      ) {
+        e.preventDefault();
+        setIsSpotlightOpen(true);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+
+    const handleOpenEvent = () => {
+      setIsSpotlightOpen(true);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener(OPEN_SPOTLIGHT_EVENT, handleOpenEvent);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener(OPEN_SPOTLIGHT_EVENT, handleOpenEvent);
+    };
+  }, [isSpotlightOpen]);
 
   const normalizedQuery = useMemo(() => normalizeSearch(globalSearch), [globalSearch]);
   const compactQuery = useMemo(
@@ -118,15 +117,15 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     [globalSearch]
   );
 
-  const orgById = useMemo(() => {
-    const map = new Map(organizations.map((o) => [o.id, o]));
-    return map;
-  }, [organizations]);
+  const orgById = useMemo(
+    () => new Map(organizations.map((o) => [o.id, o])),
+    [organizations]
+  );
 
-  const userById = useMemo(() => {
-    const map = new Map(users.map((u) => [u.id, u]));
-    return map;
-  }, [users]);
+  const userById = useMemo(
+    () => new Map(users.map((u) => [u.id, u])),
+    [users]
+  );
 
   const allResults = useMemo<GlobalSearchResult[]>(() => {
     if (!normalizedQuery && !compactQuery) return [];
@@ -364,69 +363,6 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     setGlobalSearch,
   ]);
 
-  const countsByCategory = useMemo(() => {
-    const counts: Record<SearchCategory, number> = {
-      all: allResults.length,
-      organization: 0,
-      opo: 0,
-      expertise: 0,
-      task: 0,
-      project: 0,
-    };
-    for (const item of allResults) {
-      counts[item.category] += 1;
-    }
-    return counts;
-  }, [allResults]);
-
-  const visibleResults = useMemo(() => {
-    const filtered =
-      activeCategory === 'all'
-        ? allResults
-        : allResults.filter((r) => r.category === activeCategory);
-    return filtered.slice(0, 12);
-  }, [allResults, activeCategory]);
-
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [globalSearch, activeCategory]);
-
-  const handleSelectResult = (item: GlobalSearchResult) => {
-    item.onSelect();
-    setIsOpen(false);
-    inputRef.current?.blur();
-    onNavigate?.();
-  };
-
-  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Escape') {
-      setIsOpen(false);
-      inputRef.current?.blur();
-      return;
-    }
-    if (!isOpen) {
-      if (e.key === 'ArrowDown') {
-        setIsOpen(true);
-      }
-      return;
-    }
-    if (visibleResults.length === 0) return;
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % visibleResults.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setActiveIndex((prev) => (prev - 1 + visibleResults.length) % visibleResults.length);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const target = visibleResults[activeIndex] || visibleResults[0];
-      if (target) {
-        handleSelectResult(target);
-      }
-    }
-  };
-
   const renderKindIcon = (category: GlobalSearchResult['category']) => {
     switch (category) {
       case 'organization':
@@ -442,234 +378,128 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     }
   };
 
-  return (
-    <div ref={containerRef} className={`relative ${className}`}>
-      <div className="relative flex items-center">
-        <Search className="w-4 h-4 absolute left-3 text-[#345064]/75 dark:text-slate-400 pointer-events-none" />
-        <input
-          ref={inputRef}
-          type="text"
-          autoFocus={autoFocus}
-          value={globalSearch}
-          onFocus={() => setIsOpen(true)}
-          onChange={(e) => {
-            setGlobalSearch(e.target.value);
-            if (!isOpen) setIsOpen(true);
-          }}
-          onKeyDown={handleInputKeyDown}
-          placeholder="Поиск по организациям, ИНН, ОПО, ЭПБ, задачам и проектам..."
-          aria-label="Глобальный поиск по CRM"
-          aria-expanded={isOpen}
-          role="combobox"
-          aria-autocomplete="list"
-          className="w-full h-9 pl-9 pr-20 bg-[#F5F7FA] dark:bg-slate-800/80 hover:bg-[#E8EFF3]/70 dark:hover:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 focus:border-[#0358A1] dark:focus:border-sky-400 rounded-md text-[13px] text-[#15324B] dark:text-slate-100 placeholder-[#345064]/70 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/15 transition-colors"
-        />
+  const hasActiveQuery = globalSearch.trim().length > 0;
 
-        <div className="absolute right-2.5 flex items-center gap-1.5">
-          {globalSearch ? (
-            <button
-              type="button"
-              onClick={() => {
-                setGlobalSearch('');
-                inputRef.current?.focus();
-              }}
-              aria-label="Очистить глобальный поиск"
-              className="p-1 rounded text-[#345064] dark:text-slate-400 hover:text-[#15324B] dark:hover:text-slate-200 hover:bg-[#DFE6ED]/60 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          ) : (
-            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium text-[#345064] dark:text-slate-400 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded tabular-nums select-none">
+  return (
+    <div className={`relative ${className}`}>
+      <div
+        className={`flex items-center h-9 rounded-lg border transition-colors ${
+          hasActiveQuery
+            ? 'bg-[#E8EFF3]/80 dark:bg-sky-950/30 border-[#0358A1]/45 dark:border-sky-500/50'
+            : 'bg-[#F5F7FA] dark:bg-slate-800/80 hover:bg-[#E8EFF3]/70 dark:hover:bg-slate-800 border-[#DFE6ED] dark:border-slate-700'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setIsSpotlightOpen(true)}
+          aria-label="Открыть быстрый поиск по CRM (Ctrl+K)"
+          aria-keyshortcuts="Control+k Meta+k /"
+          className="flex-1 min-w-0 h-full px-3 flex items-center justify-between gap-2 text-[13px] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0358A1] rounded-lg cursor-pointer"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Search
+              className={`w-4 h-4 shrink-0 ${
+                hasActiveQuery
+                  ? 'text-[#0358A1] dark:text-sky-400'
+                  : 'text-[#345064]/75 dark:text-slate-400'
+              }`}
+              aria-hidden="true"
+            />
+            {hasActiveQuery ? (
+              <span className="truncate font-medium text-[#15324B] dark:text-slate-100">
+                Поиск: «{globalSearch.trim()}»
+              </span>
+            ) : (
+              <span className="truncate text-[#345064]/75 dark:text-slate-400">
+                Поиск по CRM...
+              </span>
+            )}
+          </span>
+
+          {!hasActiveQuery && (
+            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium text-[#345064] dark:text-slate-400 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded tabular-nums select-none shrink-0">
               Ctrl K
             </kbd>
           )}
-        </div>
+        </button>
+
+        {hasActiveQuery && (
+          <div className="flex items-center gap-1 pr-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setGlobalSearch('')}
+              aria-label="Сбросить поиск"
+              title="Сбросить активный поиск"
+              className="p-1 rounded text-[#345064] dark:text-slate-400 hover:text-[#15324B] dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
-      {isOpen && (
-        <div
-          role="listbox"
-          aria-label="Результаты глобального поиска"
-          className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg shadow-xl z-50 overflow-hidden"
-        >
-          {/* Category Filter Strip */}
-          {normalizedQuery.length > 0 && (
-            <div className="px-3 py-2 border-b border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA] dark:bg-slate-800/60 flex items-center gap-1 overflow-x-auto">
-              {CATEGORY_TABS.map((tab) => {
-                const count = countsByCategory[tab.id];
-                const isActive = activeCategory === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setActiveCategory(tab.id);
-                    }}
-                    className={`px-2.5 py-1 rounded text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                      isActive
-                        ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-400 border border-[#DFE6ED] dark:border-slate-700 shadow-2xs'
-                        : 'text-[#345064] dark:text-slate-400 hover:text-[#15324B] dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span className="text-[11px] tabular-nums opacity-75">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Body */}
-          {normalizedQuery.length === 0 ? (
-            <div className="p-4 space-y-3">
-              <div className="text-[12.5px] text-[#345064] dark:text-slate-400">
-                Введите название организации, ИНН, регистрационный номер ОПО, номер ЭПБ или заголовок задачи.
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[12px]">
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setActiveTab('organizations');
-                    setIsOpen(false);
-                    onNavigate?.();
-                  }}
-                  className="p-2.5 rounded-md bg-[#F5F7FA] dark:bg-slate-800/60 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700/80 text-left transition-colors cursor-pointer"
-                >
-                  <div className="text-[#345064] dark:text-slate-400">Организации</div>
-                  <div className="text-[15px] font-semibold tabular-nums text-[#15324B] dark:text-slate-100 mt-0.5">
-                    {organizations.filter((o) => !o.archived).length}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setActiveTab('organizations');
-                    setIsOpen(false);
-                    onNavigate?.();
-                  }}
-                  className="p-2.5 rounded-md bg-[#F5F7FA] dark:bg-slate-800/60 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700/80 text-left transition-colors cursor-pointer"
-                >
-                  <div className="text-[#345064] dark:text-slate-400">Объекты ОПО</div>
-                  <div className="text-[15px] font-semibold tabular-nums text-[#15324B] dark:text-slate-100 mt-0.5">
-                    {hazardObjects.length}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setActiveTab('expertises');
-                    setIsOpen(false);
-                    onNavigate?.();
-                  }}
-                  className="p-2.5 rounded-md bg-[#F5F7FA] dark:bg-slate-800/60 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700/80 text-left transition-colors cursor-pointer"
-                >
-                  <div className="text-[#345064] dark:text-slate-400">Экспертизы ПБ</div>
-                  <div className="text-[15px] font-semibold tabular-nums text-[#15324B] dark:text-slate-100 mt-0.5">
-                    {countUnifiedRows(expertises, zepbRegistry)}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setActiveTab('tasks');
-                    setIsOpen(false);
-                    onNavigate?.();
-                  }}
-                  className="p-2.5 rounded-md bg-[#F5F7FA] dark:bg-slate-800/60 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700/80 text-left transition-colors cursor-pointer"
-                >
-                  <div className="text-[#345064] dark:text-slate-400">Задачи</div>
-                  <div className="text-[15px] font-semibold tabular-nums text-[#15324B] dark:text-slate-100 mt-0.5">
-                    {tasks.length}
-                  </div>
-                </button>
-              </div>
-            </div>
-          ) : visibleResults.length === 0 ? (
-            <div className="p-6 text-center space-y-2">
-              <div className="text-[13px] font-medium text-[#15324B] dark:text-slate-200">
-                По запросу «{globalSearch.trim()}» совпадений не найдено
-              </div>
-              <div className="text-[12px] text-[#345064] dark:text-slate-400">
-                Попробуйте изменить запрос или выбрать вкладку «Все».
-              </div>
-              {activeCategory !== 'all' && countsByCategory.all > 0 && (
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setActiveCategory('all');
-                  }}
-                  className="mt-1 px-3 py-1 rounded text-[12px] font-medium text-[#0358A1] dark:text-sky-400 hover:bg-[#E8EFF3] dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  Показать все результаты ({countsByCategory.all})
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="max-h-80 overflow-y-auto divide-y divide-[#DFE6ED]/70 dark:divide-slate-800">
-              {visibleResults.map((res, idx) => {
-                const isActive = idx === activeIndex;
-                return (
-                  <button
-                    key={res.id}
-                    type="button"
-                    role="option"
-                    aria-selected={isActive}
-                    onMouseEnter={() => setActiveIndex(idx)}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      handleSelectResult(res);
-                    }}
-                    className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-[#E8EFF3] dark:bg-slate-800'
-                        : 'hover:bg-[#F5F7FA] dark:hover:bg-slate-800/60'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <div className="mt-0.5">{renderKindIcon(res.category)}</div>
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-semibold text-[#15324B] dark:text-slate-100 truncate">
-                          {res.title}
-                        </div>
-                        <div className="text-[12px] text-[#345064] dark:text-slate-400 truncate tabular-nums mt-0.5">
-                          <span className="font-medium text-[#0358A1] dark:text-sky-400">
-                            {res.kindLabel}
-                          </span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{res.subtitle}</span>
-                          {res.meta && (
-                            <>
-                              <span aria-hidden="true"> · </span>
-                              <span>{res.meta}</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <ArrowUpRight className="w-3.5 h-3.5 text-[#345064]/70 dark:text-slate-400 shrink-0" />
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Footer shortcut hint */}
-          <div className="px-3.5 py-1.5 border-t border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA] dark:bg-slate-800/60 flex items-center justify-between text-[11px] text-[#345064] dark:text-slate-400">
-            <span>Навигация: ↑ ↓ · Открыть: Enter · Закрыть: Esc</span>
-            {normalizedQuery.length > 0 && (
-              <span className="tabular-nums">
-                Найдено: {countsByCategory[activeCategory]}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
+      <AppleSpotlight
+        isOpen={isSpotlightOpen}
+        handleClose={() => setIsSpotlightOpen(false)}
+        value={globalSearch}
+        onValueChange={setGlobalSearch}
+        placeholder="Поиск: организации, ИНН, ОПО, ЭПБ, задачи, проекты..."
+        emptyMessage={
+          hasActiveQuery
+            ? `По запросу «${globalSearch.trim()}» совпадений не найдено`
+            : 'Начните ввод для поиска по всей CRM'
+        }
+        shortcuts={
+          [
+            {
+              label: 'Организации',
+              icon: <Building2 className="w-6 h-6 text-[#0358A1] dark:text-sky-400" />,
+              onClick: () => {
+                setActiveTab('organizations');
+                onNavigate?.();
+              },
+            },
+            {
+              label: 'Экспертизы ПБ',
+              icon: <FileCheck2 className="w-6 h-6 text-[#0E7354] dark:text-emerald-400" />,
+              onClick: () => {
+                setActiveTab('expertises');
+                onNavigate?.();
+              },
+            },
+            {
+              label: 'Задачи',
+              icon: <CheckSquare className="w-6 h-6 text-[#345064] dark:text-slate-300" />,
+              onClick: () => {
+                setActiveTab('tasks');
+                onNavigate?.();
+              },
+            },
+            {
+              label: 'Загрузка',
+              icon: <Sparkles className="w-6 h-6 text-[#965510] dark:text-amber-400" />,
+              onClick: () => {
+                setActiveTab('intake');
+                onNavigate?.();
+              },
+            },
+          ] satisfies SpotlightShortcut[]
+        }
+        searchResults={allResults.slice(0, 12).map(
+          (res): SpotlightSearchResult => ({
+            id: res.id,
+            icon: renderKindIcon(res.category),
+            label: res.title,
+            description: [res.kindLabel, res.subtitle, res.meta]
+              .filter(Boolean)
+              .join(' · '),
+            onSelect: () => {
+              res.onSelect();
+              onNavigate?.();
+            },
+          })
+        )}
+      />
     </div>
   );
 };

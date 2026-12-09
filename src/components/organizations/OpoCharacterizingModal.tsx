@@ -11,9 +11,12 @@ import {
   PenLine,
   Plus,
   Save,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { findOpoAutoFillByFullName } from '../../lib/reference-dictionaries';
 import {
   HazardClass,
   HazardObject,
@@ -37,6 +40,7 @@ import {
   opoCharacterizingFileName,
 } from '../../lib/opo-characterizing';
 import { triggerBlobDownload } from '../../lib/docx-engine';
+import { DictionaryComboInput } from '../common/DictionaryComboInput';
 import { PearlButton } from '../ui/pearl-button';
 
 interface OpoCharacterizingModalProps {
@@ -71,10 +75,12 @@ export const OpoCharacterizingModal: React.FC<OpoCharacterizingModalProps> = ({
   onSaveOpo,
   onNotify,
 }) => {
+  const { referenceDictionaries, addReferenceDictionaryItem } = useApp();
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
   const [info, setInfo] = useState<OpoCharacterizingInfo | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [isExportingDocx, setIsExportingDocx] = useState(false);
+  const [autoFilledFromFullName, setAutoFilledFromFullName] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
     s1: true,
     s2: true,
@@ -89,9 +95,38 @@ export const OpoCharacterizingModal: React.FC<OpoCharacterizingModalProps> = ({
 
   useEffect(() => {
     if (isOpen && opo) {
-      setInfo(createInitialOpoCharacterizingInfo(opo, org));
+      const initial = createInitialOpoCharacterizingInfo(opo, org);
+      const matched = findOpoAutoFillByFullName(
+        referenceDictionaries,
+        initial.fullName
+      );
+      let nextInfo = initial;
+      let prefilled = false;
+      if (matched) {
+        const nextTypical =
+          !initial.typicalName.trim() && matched.typicalName
+            ? matched.typicalName
+            : initial.typicalName;
+        const nextCode =
+          !initial.industryCode.trim() && matched.industryCode
+            ? matched.industryCode
+            : initial.industryCode;
+        if (
+          nextTypical !== initial.typicalName ||
+          nextCode !== initial.industryCode
+        ) {
+          nextInfo = {
+            ...initial,
+            typicalName: nextTypical,
+            industryCode: nextCode,
+          };
+          prefilled = true;
+        }
+      }
+      setInfo(nextInfo);
       setMode('edit');
-      setIsDirty(false);
+      setIsDirty(prefilled);
+      setAutoFilledFromFullName(prefilled && matched ? matched.fullName : null);
     }
   }, [isOpen, opo?.id]);
 
@@ -107,6 +142,26 @@ export const OpoCharacterizingModal: React.FC<OpoCharacterizingModalProps> = ({
   const updateInfo = (updater: (prev: OpoCharacterizingInfo) => OpoCharacterizingInfo) => {
     setInfo((prev) => (prev ? updater(prev) : prev));
     setIsDirty(true);
+  };
+
+  const handleFullNameChange = (nextFullName: string) => {
+    const matched = findOpoAutoFillByFullName(referenceDictionaries, nextFullName);
+    updateInfo((prev) => {
+      if (!matched) {
+        return { ...prev, fullName: nextFullName };
+      }
+      return {
+        ...prev,
+        fullName: nextFullName,
+        typicalName: matched.typicalName || prev.typicalName,
+        industryCode: matched.industryCode || prev.industryCode,
+      };
+    });
+    if (matched && (matched.typicalName || matched.industryCode)) {
+      setAutoFilledFromFullName(matched.fullName);
+    } else {
+      setAutoFilledFromFullName(null);
+    }
   };
 
   const toggleSection = (key: SectionKey) => {
@@ -340,14 +395,36 @@ export const OpoCharacterizingModal: React.FC<OpoCharacterizingModalProps> = ({
                 {openSections.s1 && (
                   <div className="px-4 pb-4 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        1.1. Полное наименование ОПО *
-                      </label>
-                      <input
-                        type="text"
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          1.1. Полное наименование ОПО *
+                        </label>
+                        {autoFilledFromFullName && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0358A1] dark:text-sky-300">
+                            <Sparkles className="w-3 h-3 shrink-0" />
+                            <span>п. 1.2 и 1.3 заполнены автоматически</span>
+                          </span>
+                        )}
+                      </div>
+                      <DictionaryComboInput
                         disabled={isReadOnly}
+                        readOnly={isReadOnly}
                         value={info.fullName}
-                        onChange={(e) => updateInfo((p) => ({ ...p, fullName: e.target.value }))}
+                        onChange={handleFullNameChange}
+                        options={referenceDictionaries.opoFullNames}
+                        dictionaryLabel="Полное наименование ОПО"
+                        onSaveToDictionary={(val) =>
+                          addReferenceDictionaryItem('opoFullNames', val, {
+                            typicalName: info.typicalName,
+                            industryCode: info.industryCode,
+                          })
+                        }
+                        savePromptText={
+                          info.typicalName.trim() || info.industryCode.trim()
+                            ? 'Сохранить в справочник (со связкой 1.2–1.3)'
+                            : 'Сохранить в справочник'
+                        }
+                        placeholder="Выберите из справочника или введите полное наименование ОПО..."
                         className="w-full h-9 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F7FA] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
@@ -356,12 +433,20 @@ export const OpoCharacterizingModal: React.FC<OpoCharacterizingModalProps> = ({
                         <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                           1.2. Типовое наименование (именной код объекта) по ПП РФ от 03.09.2025 № 1363
                         </label>
-                        <input
-                          type="text"
+                        <DictionaryComboInput
                           disabled={isReadOnly}
+                          readOnly={isReadOnly}
                           value={info.typicalName}
-                          onChange={(e) => updateInfo((p) => ({ ...p, typicalName: e.target.value }))}
-                          placeholder="Например: Площадка крановая (именной код...)"
+                          onChange={(val) => {
+                            setAutoFilledFromFullName(null);
+                            updateInfo((p) => ({ ...p, typicalName: val }));
+                          }}
+                          options={referenceDictionaries.opoTypicalNames}
+                          dictionaryLabel="Типовое наименование"
+                          onSaveToDictionary={(val) =>
+                            addReferenceDictionaryItem('opoTypicalNames', val)
+                          }
+                          placeholder="Например: Сеть газопотребления (...)"
                           className="w-full h-9 px-3 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F7FA] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
                       </div>
@@ -369,12 +454,20 @@ export const OpoCharacterizingModal: React.FC<OpoCharacterizingModalProps> = ({
                         <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                           1.3. Цифровое обозначение раздела (подраздела) отраслевой принадлежности
                         </label>
-                        <input
-                          type="text"
+                        <DictionaryComboInput
                           disabled={isReadOnly}
+                          readOnly={isReadOnly}
                           value={info.industryCode}
-                          onChange={(e) => updateInfo((p) => ({ ...p, industryCode: e.target.value }))}
-                          placeholder="Например: 11.1"
+                          onChange={(val) => {
+                            setAutoFilledFromFullName(null);
+                            updateInfo((p) => ({ ...p, industryCode: val }));
+                          }}
+                          options={referenceDictionaries.opoSectionCodes}
+                          dictionaryLabel="КОД раздела"
+                          onSaveToDictionary={(val) =>
+                            addReferenceDictionaryItem('opoSectionCodes', val)
+                          }
+                          placeholder="Например: XI. Опасные производственные объекты..."
                           className="w-full h-9 px-3 text-sm font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F7FA] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
                       </div>
@@ -396,11 +489,16 @@ export const OpoCharacterizingModal: React.FC<OpoCharacterizingModalProps> = ({
                         <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                           1.5. Код ОКТМО места нахождения ОПО
                         </label>
-                        <input
-                          type="text"
+                        <DictionaryComboInput
                           disabled={isReadOnly}
+                          readOnly={isReadOnly}
                           value={info.oktmo}
-                          onChange={(e) => updateInfo((p) => ({ ...p, oktmo: e.target.value }))}
+                          onChange={(val) => updateInfo((p) => ({ ...p, oktmo: val }))}
+                          options={referenceDictionaries.oktmoCodes}
+                          dictionaryLabel="КОД ОКТМО"
+                          onSaveToDictionary={(val) =>
+                            addReferenceDictionaryItem('oktmoCodes', val)
+                          }
                           placeholder="Например: 45301000"
                           className="w-full h-9 px-3 text-sm font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-[#F5F7FA] dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
@@ -740,13 +838,19 @@ export const OpoCharacterizingModal: React.FC<OpoCharacterizingModalProps> = ({
                                 <label className="block text-[11px] font-medium text-slate-500 mb-1">
                                   2. Цех, площадка, участок, здание, сооружение
                                 </label>
-                                <input
-                                  type="text"
+                                <DictionaryComboInput
                                   disabled={isReadOnly}
+                                  readOnly={isReadOnly}
                                   value={row.siteName}
-                                  onChange={(e) =>
-                                    handleUpdateCompositionRow(row.id, 'siteName', e.target.value)
+                                  onChange={(val) =>
+                                    handleUpdateCompositionRow(row.id, 'siteName', val)
                                   }
+                                  options={referenceDictionaries.siteNames}
+                                  dictionaryLabel="Цех / площадка / участок"
+                                  onSaveToDictionary={(val) =>
+                                    addReferenceDictionaryItem('siteNames', val)
+                                  }
+                                  placeholder="Выберите или введите наименование площадки..."
                                   className="w-full h-8 px-2.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                                 />
                               </div>

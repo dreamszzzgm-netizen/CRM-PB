@@ -444,7 +444,7 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
                 </div>
               </div>
               <div>
-                <label className={labelClass}>Организационно-правовая форма (из подсказки)</label>
+                <label className={labelClass}>Организационно-правовая форма</label>
                 <select
                   disabled={isReadOnly}
                   value={legalForm}

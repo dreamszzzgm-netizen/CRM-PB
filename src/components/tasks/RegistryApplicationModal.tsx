@@ -13,6 +13,11 @@ import {
   type RegistryApplicationValues,
 } from '../../lib/registry-application';
 import { generateDocxBlob, triggerBlobDownload } from '../../lib/docx-engine';
+import {
+  getExpertiseDictionaryKeyByType,
+  getExpertiseNameSuggestions,
+} from '../../lib/reference-dictionaries';
+import { DictionaryComboInput } from '../common/DictionaryComboInput';
 import { PearlButton } from '../ui/pearl-button';
 import { AlertCircle, Check, Download, FileText, X } from 'lucide-react';
 
@@ -47,8 +52,11 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
     createOrUpdateOpo,
     createOrUpdateExp,
     createOrUpdateTask,
+    referenceDictionaries,
+    addReferenceDictionaryItem,
     addToast,
   } = useApp();
+  const isReadOnly = currentUser.role === 'viewer';
 
   const organization = organizations.find((o) => o.id === task.organizationId);
   const linkedExpertiseId = task.expertiseId;
@@ -427,10 +435,62 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
                 {field('opoRegNumber', 'Регистрационный номер ОПО', draft.opo.regNumber || '', (v) => setOpoField('regNumber', v))}
                 {field('factoryNumber', 'Заводской номер', draft.opo.factoryNumber || '', (v) => setOpoField('factoryNumber', v))}
                 <div className="col-span-2">
-                  {field('conclusionName', 'Наименование заключения экспертизы', draft.exp.name || '', (v) => setExpField('name', v))}
+                  <div className="block">
+                    <span className="mb-1 flex items-center gap-1 text-[11px] font-medium text-[#345064] dark:text-slate-400">
+                      Наименование заключения экспертизы
+                      {checked && missingKeys.has('conclusionName') && (
+                        <AlertCircle className="w-3 h-3 text-rose-500" />
+                      )}
+                    </span>
+                    <DictionaryComboInput
+                      readOnly={isReadOnly}
+                      value={draft.exp.name || ''}
+                      onChange={(v) => setExpField('name', v)}
+                      options={getExpertiseNameSuggestions(
+                        referenceDictionaries,
+                        expertise?.type || ''
+                      )}
+                      dictionaryLabel={
+                        expertise?.type ? `ЭПБ (${expertise.type})` : 'справочник ЭПБ'
+                      }
+                      onSaveToDictionary={
+                        expertise?.type && getExpertiseDictionaryKeyByType(expertise.type)
+                          ? (val) =>
+                              addReferenceDictionaryItem(
+                                getExpertiseDictionaryKeyByType(expertise.type)!,
+                                val
+                              )
+                          : undefined
+                      }
+                      savePromptText={
+                        expertise?.type
+                          ? `Сохранить в справочник ${expertise.type}`
+                          : undefined
+                      }
+                      className={inputClass('conclusionName')}
+                    />
+                  </div>
                 </div>
                 {field('expertiseObject', 'Объект экспертизы', draft.exp.expertiseObject || '', (v) => setExpField('expertiseObject', v))}
-                {field('objectPurpose', 'Назначение объекта', draft.exp.objectPurpose || '', (v) => setExpField('objectPurpose', v))}
+                <div className="block">
+                  <span className="mb-1 flex items-center gap-1 text-[11px] font-medium text-[#345064] dark:text-slate-400">
+                    Назначение объекта
+                    {checked && missingKeys.has('objectPurpose') && (
+                      <AlertCircle className="w-3 h-3 text-rose-500" />
+                    )}
+                  </span>
+                  <DictionaryComboInput
+                    readOnly={isReadOnly}
+                    value={draft.exp.objectPurpose || ''}
+                    onChange={(v) => setExpField('objectPurpose', v)}
+                    options={referenceDictionaries.expertisePurposes}
+                    dictionaryLabel="Назначение объекта"
+                    onSaveToDictionary={(val) =>
+                      addReferenceDictionaryItem('expertisePurposes', val)
+                    }
+                    className={inputClass('objectPurpose')}
+                  />
+                </div>
               </div>
             </section>
 

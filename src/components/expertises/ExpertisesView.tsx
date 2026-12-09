@@ -22,7 +22,6 @@ import {
 } from '../../lib/expertise-unified';
 import { Expertise, HazardObject, Organization, ZepbRegistryRecord } from '../../types';
 import { SmartImportModal } from './SmartImportModal';
-import { ExpertiseDialog } from './ExpertiseDialog';
 import { ExpertiseCardModal } from './ExpertiseCardModal';
 import { ExpertiseEmailModal } from './ExpertiseEmailModal';
 import { ExpertiseUnifiedRowDetails } from './ExpertiseUnifiedRowDetails';
@@ -39,7 +38,6 @@ import { PearlButton } from '@/components/ui/pearl-button';
 import {
   FileSpreadsheet,
   Upload,
-  Search,
   Building2,
   Link2,
   ShieldCheck,
@@ -206,6 +204,7 @@ export const ExpertisesView: React.FC = () => {
     currentUser,
     uiConfig,
     globalSearch,
+    setGlobalSearch,
     setSelectedOrgId,
     openOrganizationDetail,
     setActiveTab,
@@ -240,7 +239,6 @@ export const ExpertisesView: React.FC = () => {
     fileDataUrl: string;
   } | null>(null);
   const [sourceFilter, setSourceFilter] = useState<ExpertiseUnifiedSourceFilter>('all');
-  const [expSearch, setExpSearch] = useState('');
   const [expStatusFilter, setExpStatusFilter] =
     useState<ExpertiseUnifiedStatusFilter>('all');
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
@@ -289,28 +287,23 @@ export const ExpertisesView: React.FC = () => {
   const statusCounts = useMemo(() => countUnifiedStatusBreakdown(rows), [rows]);
 
   const filteredRows = useMemo(() => {
-    const byLocalAndControls = filterExpertiseUnifiedRows(rows, {
+    return filterExpertiseUnifiedRows(rows, {
       source: sourceFilter,
       status: expStatusFilter,
-      query: expSearch,
-    });
-    if (!globalSearch.trim()) return byLocalAndControls;
-    return filterExpertiseUnifiedRows(byLocalAndControls, {
       query: globalSearch,
     });
-  }, [rows, sourceFilter, expStatusFilter, globalSearch, expSearch]);
+  }, [rows, sourceFilter, expStatusFilter, globalSearch]);
 
   const hasLocalFilters =
     sourceFilter !== 'all' ||
-    expStatusFilter !== 'all' ||
-    Boolean(expSearch.trim());
+    expStatusFilter !== 'all';
 
   const hasActiveFilters = hasLocalFilters || Boolean(globalSearch.trim());
 
   const resetTableFilters = () => {
-    setExpSearch('');
     setSourceFilter('all');
     setExpStatusFilter('all');
+    if (globalSearch) setGlobalSearch('');
   };
 
   const handleExportExcel = () => {
@@ -848,51 +841,33 @@ export const ExpertisesView: React.FC = () => {
           </div>
         </div>
 
-        {/* Dedicated Search Bar above Expertise Table */}
-        <div className="px-4 py-3 bg-[#F5F7FA]/60 dark:bg-slate-900/50 border-b border-[#DFE6ED] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2.5">
-          <div className="relative flex-1 min-w-0">
-            <Search
-              aria-hidden="true"
-              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#345064]/70 dark:text-slate-400 pointer-events-none"
-            />
-            <input
-              type="text"
-              value={expSearch}
-              onChange={(e) => setExpSearch(e.target.value)}
-              aria-label="Поиск экспертиз по номеру ЗЭПБ или наименованию объекта экспертизы"
-              placeholder="Поиск по номеру ЗЭПБ (рег. №, ВР №, № заключения, ЕРУЛ) или наименованию объекта экспертизы..."
-              className="w-full h-9 pl-9 pr-9 bg-white dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-700 rounded-md text-[13px] text-[#15324B] dark:text-slate-100 placeholder:text-[#345064]/60 dark:placeholder:text-slate-400 focus:outline-none focus:border-[#0358A1] focus:ring-2 focus:ring-[#0358A1]/15"
-            />
-            {expSearch && (
-              <button
-                type="button"
-                onClick={() => setExpSearch('')}
-                aria-label="Очистить строку поиска"
-                title="Очистить поиск"
-                className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-6 h-6 rounded hover:bg-[#E8EFF3] dark:hover:bg-slate-700 text-[#345064] dark:text-slate-300 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {hasActiveFilters && (
-            <div className="flex items-center gap-2 shrink-0 text-[12px] text-[#345064] dark:text-slate-400">
+        {/* Active Filter & Search Status Strip (shown only when filtered) */}
+        {hasActiveFilters && (
+          <div className="px-4 py-2 bg-[#F5F7FA]/70 dark:bg-slate-900/50 border-b border-[#DFE6ED] dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#345064] dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-2">
+              {globalSearch.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setGlobalSearch('')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#E8EFF3] dark:bg-slate-800 text-[#15324B] dark:text-slate-200 font-medium hover:bg-[#DFE6ED] dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  <span>Поиск: «{globalSearch.trim()}»</span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
               <span className="tabular-nums">
                 Найдено: <strong className="text-[#15324B] dark:text-slate-100">{filteredRows.length}</strong> из {rows.length}
               </span>
-              {hasLocalFilters && (
-                <button
-                  type="button"
-                  onClick={resetTableFilters}
-                  className="text-[12px] font-medium text-[#0358A1] dark:text-sky-400 hover:underline cursor-pointer"
-                >
-                  Сбросить
-                </button>
-              )}
             </div>
-          )}
-        </div>
+            <button
+              type="button"
+              onClick={resetTableFilters}
+              className="text-[12px] font-medium text-[#0358A1] dark:text-sky-400 hover:underline cursor-pointer"
+            >
+              Сбросить фильтры
+            </button>
+          </div>
+        )}
 
         {/* Source chips & color-coded status indicators */}
         <div className="px-4 py-2.5 border-b border-[#DFE6ED] dark:border-slate-800 flex flex-col gap-2">
@@ -987,7 +962,7 @@ export const ExpertisesView: React.FC = () => {
             <div className="text-[13px] text-[#345064] dark:text-slate-400">
               По заданным параметрам поиска и фильтрации ничего не найдено
             </div>
-            {hasLocalFilters && (
+            {hasActiveFilters && (
               <PearlButton variant="secondary" size="sm" onClick={resetTableFilters}>
                 Сбросить поиск и фильтры
               </PearlButton>
@@ -1108,11 +1083,6 @@ export const ExpertisesView: React.FC = () => {
         onClose={() => setIsSmartImportOpen(false)}
       />
 
-      <ExpertiseDialog
-        isOpen={isCreateDialogOpen}
-        onClose={() => setIsCreateDialogOpen(false)}
-      />
-
       <TableColumnsConfigModal
         isOpen={isCrmColumnsOpen}
         onClose={() => setIsCrmColumnsOpen(false)}
@@ -1129,9 +1099,19 @@ export const ExpertisesView: React.FC = () => {
       <ZepbBindModal record={recordToBind} onClose={() => setRecordToBind(null)} />
 
       <ExpertiseCardModal
-        isOpen={Boolean(activeCardRow)}
+        isOpen={isCreateDialogOpen || Boolean(activeCardRow)}
+        mode={activeCardRow ? 'card' : 'create'}
         row={activeCardRow}
-        onClose={() => setActiveCardKey(null)}
+        onClose={() => {
+          setIsCreateDialogOpen(false);
+          setActiveCardKey(null);
+        }}
+        onCreated={(created, { keepOpen }) => {
+          setIsCreateDialogOpen(false);
+          if (keepOpen) {
+            setActiveCardKey(`exp:${created.id}`);
+          }
+        }}
         onOpenOrganization={(organizationId) => {
           setActiveCardKey(null);
           openOrganization(organizationId);

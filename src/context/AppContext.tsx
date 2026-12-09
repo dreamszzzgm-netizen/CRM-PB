@@ -31,6 +31,8 @@ import {
   ExpertOrgEmployee,
   UserNotification,
   IntakeAuditRecord,
+  CrmReferenceDictionaries,
+  ReferenceDictionaryKey,
 } from '../types';
 import {
   initStorage,
@@ -133,6 +135,9 @@ import {
   deleteExpertOrgEmployee as deleteStorageExpertOrgEmployee,
   getIntakeHistory,
   saveIntakeAuditRecord as saveStorageIntakeAuditRecord,
+  getReferenceDictionaries,
+  saveReferenceDictionaries as saveStorageReferenceDictionaries,
+  addReferenceDictionaryItem as addStorageReferenceDictionaryItem,
   resetToDemoData as resetStorageDemoData,
   logAudit,
   type CreateProjectInput,
@@ -203,6 +208,7 @@ interface AppContextType {
   uiConfig: UiConfigState;
   npaDocuments: NpaDocument[];
   npaDictionaries: NpaDictionaries;
+  referenceDictionaries: CrmReferenceDictionaries;
   nomenclatureItems: NomenclatureItem[];
   docxTemplates: DocxTemplate[];
   calendarEvents: CalendarEventItem[];
@@ -372,6 +378,12 @@ interface AppContextType {
   ) => ExpertOrgEmployee;
   deleteExpertOrgEmployee: (id: string) => void;
   recordIntakeAudit: (record: Omit<IntakeAuditRecord, 'id' | 'confirmedAt'>) => IntakeAuditRecord;
+  updateReferenceDictionaries: (dict: CrmReferenceDictionaries, toastTitle?: string) => CrmReferenceDictionaries;
+  addReferenceDictionaryItem: (
+    key: ReferenceDictionaryKey,
+    value: string,
+    options?: { typicalName?: string; industryCode?: string }
+  ) => { dictionaries: CrmReferenceDictionaries; added: boolean; value: string };
   resetData: () => void;
 }
 
@@ -395,6 +407,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [uiConfig, setUiConfigState] = useState<UiConfigState>(() => getDefaultUiConfig());
   const [npaDocuments, setNpaDocuments] = useState<NpaDocument[]>([]);
   const [npaDictionaries, setNpaDictionaries] = useState<NpaDictionaries>(() => getNpaDictionaries());
+  const [referenceDictionaries, setReferenceDictionaries] = useState<CrmReferenceDictionaries>(() =>
+    getReferenceDictionaries()
+  );
   const [nomenclatureItems, setNomenclatureItems] = useState<NomenclatureItem[]>([]);
   const [docxTemplates, setDocxTemplates] = useState<DocxTemplate[]>([]);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
@@ -488,6 +503,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUiConfigState(getUiConfig());
     setNpaDocuments(getNpaDocuments());
     setNpaDictionaries(getNpaDictionaries());
+    setReferenceDictionaries(getReferenceDictionaries());
     setNomenclatureItems(getNomenclatureItems());
     setDocxTemplates(getDocxTemplates());
     setCalendarEvents(getCalendarEvents());
@@ -1217,6 +1233,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saveStorageIntakeAuditRecord(record);
   };
 
+  const updateReferenceDictionaries = (dict: CrmReferenceDictionaries, toastTitle?: string) => {
+    const saved = saveStorageReferenceDictionaries(dict);
+    setReferenceDictionaries(saved);
+    addToast({
+      type: 'success',
+      title: toastTitle || 'Справочники обновлены',
+    });
+    return saved;
+  };
+
+  const addReferenceDictionaryItem = (
+    key: ReferenceDictionaryKey,
+    value: string,
+    options?: { typicalName?: string; industryCode?: string }
+  ) => {
+    const result = addStorageReferenceDictionaryItem(key, value, options);
+    setReferenceDictionaries(result.dictionaries);
+    if (result.added) {
+      addToast({
+        type: 'success',
+        title: 'Значение добавлено в справочник',
+        message: result.value,
+      });
+    } else if (options?.typicalName || options?.industryCode) {
+      addToast({
+        type: 'success',
+        title: 'Связь автозаполнения ОПО обновлена',
+        message: result.value,
+      });
+    }
+    return result;
+  };
+
   const resetData = () => {
     resetStorageDemoData();
     addToast({
@@ -1249,6 +1298,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         uiConfig,
         npaDocuments,
         npaDictionaries,
+        referenceDictionaries,
         nomenclatureItems,
         docxTemplates,
         selectedOrgId,
@@ -1357,6 +1407,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createOrUpdateExpertOrgEmployee,
         deleteExpertOrgEmployee,
         recordIntakeAudit,
+        updateReferenceDictionaries,
+        addReferenceDictionaryItem,
         resetData,
       }}
     >

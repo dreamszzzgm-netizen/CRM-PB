@@ -15,6 +15,7 @@ export interface ExpertiseDraft {
   status: ExpertiseStatusVerdict;
   hazardObjectId?: string;
   conclusionNumber?: string;
+  objectPurpose?: string;
 }
 
 export interface ExpertiseDraftValidation {
@@ -78,6 +79,12 @@ export const EXPERTISE_STATUS_OPTIONS: Array<{
   { value: 'registered', label: 'В реестре РТН' },
   { value: 'expired', label: 'Истёк срок' },
   { value: 'rejected', label: 'Отклонено' },
+];
+
+export const EXPERTISE_VERDICT_OPTIONS: string[] = [
+  'Соответствует требованиям промышленной безопасности',
+  'Не в полной мере соответствует требованиям промышленной безопасности',
+  'Не соответствует требованиям промышленной безопасности',
 ];
 
 const parseIsoDate = (date: string): Date | null => {
@@ -212,5 +219,6 @@ export const buildExpertisePayload = (
     expertName: draft.expertName.trim() || fallbackExpertName.trim(),
     status: draft.status,
     conclusionNumber: draft.conclusionNumber?.trim() || undefined,
+    objectPurpose: draft.objectPurpose?.trim() || undefined,
   };
 };

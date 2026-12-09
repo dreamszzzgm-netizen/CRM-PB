@@ -40,7 +40,18 @@ import {
   UserNotification,
   IntakeAuditRecord,
   ExpertiseType,
+  CrmReferenceDictionaries,
+  OpoAutoFillRule,
+  ReferenceDictionaryKey,
 } from '../types';
+import {
+  INITIAL_REFERENCE_DICTIONARIES,
+  deduplicateDictionaryList,
+  hasDictionaryValue,
+  normalizeDictionaryComparisonKey,
+  normalizeDictionaryValue,
+  normalizeReferenceDictionaries,
+} from './reference-dictionaries';
 import {
   computeNextExpertiseConclusionNumber,
   extractMaxEpbSequenceForYear,
@@ -138,6 +149,7 @@ export const STORAGE_KEYS = {
   EXPERT_ORG_EMPLOYEES: 'pb_expert_org_employees_v1',
   NOTIFICATIONS: 'pb_notifications_v1',
   INTAKE_HISTORY: 'pb_intake_history_v1',
+  REFERENCE_DICTIONARIES: 'pb_reference_dictionaries_v1',
 };
 
 // Event emitter for storage updates
@@ -293,6 +305,12 @@ export function initStorage() {
   }
   if (!localStorage.getItem(STORAGE_KEYS.INTAKE_HISTORY)) {
     localStorage.setItem(STORAGE_KEYS.INTAKE_HISTORY, JSON.stringify([]));
+  }
+  if (!localStorage.getItem(STORAGE_KEYS.REFERENCE_DICTIONARIES)) {
+    localStorage.setItem(
+      STORAGE_KEYS.REFERENCE_DICTIONARIES,
+      JSON.stringify(INITIAL_REFERENCE_DICTIONARIES)
+    );
   }
 
   const migrationKey = 'pb_migration_checklist_epb_v1';
@@ -3427,6 +3445,10 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_PROFILE, JSON.stringify(DEFAULT_EXPERT_ORG_PROFILE));
   localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, JSON.stringify([]));
   localStorage.setItem(STORAGE_KEYS.INTAKE_HISTORY, JSON.stringify([]));
+  localStorage.setItem(
+    STORAGE_KEYS.REFERENCE_DICTIONARIES,
+    JSON.stringify(INITIAL_REFERENCE_DICTIONARIES)
+  );
   notifyListeners();
 };
 
@@ -4765,3 +4787,122 @@ export const saveIntakeAuditRecord = (
   return entry;
 };
 
+// ==================== НАПОЛНЯЕМЫЕ СПРАВОЧНИКИ CRM ====================
+export const getReferenceDictionaries = (): CrmReferenceDictionaries => {
+  const raw = getStored<Partial<CrmReferenceDictionaries>>(
+    STORAGE_KEYS.REFERENCE_DICTIONARIES,
+    INITIAL_REFERENCE_DICTIONARIES
+  );
+  return normalizeReferenceDictionaries(raw);
+};
+
+export const saveReferenceDictionaries = (
+  dict: CrmReferenceDictionaries
+): CrmReferenceDictionaries => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять справочники');
+  }
+  const normalized = normalizeReferenceDictionaries(dict);
+  setStored(STORAGE_KEYS.REFERENCE_DICTIONARIES, normalized);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'reference_dictionaries',
+    entityId: 'crm_dictionaries',
+    details: 'Обновлены наполняемые справочники CRM',
+  });
+  return normalized;
+};
+
+export const addReferenceDictionaryItem = (
+  key: ReferenceDictionaryKey,
+  value: string,
+  options?: {
+    typicalName?: string;
+    industryCode?: string;
+  }
+): {
+  dictionaries: CrmReferenceDictionaries;
+  added: boolean;
+  value: string;
+} => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять справочники');
+  }
+
+  const cleaned = normalizeDictionaryValue(value);
+  const current = getReferenceDictionaries();
+  if (!cleaned) {
+    return { dictionaries: current, added: false, value: '' };
+  }
+
+  const existingList = current[key];
+  const alreadyExists = hasDictionaryValue(existingList, cleaned);
+  const next: CrmReferenceDictionaries = {
+    ...current,
+    [key]: alreadyExists
+      ? existingList
+      : deduplicateDictionaryList([...existingList, cleaned]),
+  };
+
+  let rulesUpdated = false;
+  if (key === 'opoFullNames' && (options?.typicalName || options?.industryCode)) {
+    const typical = normalizeDictionaryValue(options.typicalName || '');
+    const code = normalizeDictionaryValue(options.industryCode || '');
+    if (typical) {
+      next.opoTypicalNames = deduplicateDictionaryList([...next.opoTypicalNames, typical]);
+    }
+    if (code) {
+      next.opoSectionCodes = deduplicateDictionaryList([...next.opoSectionCodes, code]);
+    }
+    const matchKey = normalizeDictionaryComparisonKey(cleaned);
+    const existingRuleIdx = next.opoAutoFillRules.findIndex(
+      (r) => normalizeDictionaryComparisonKey(r.fullName) === matchKey
+    );
+    const updatedRule: OpoAutoFillRule = {
+      id:
+        existingRuleIdx >= 0
+          ? next.opoAutoFillRules[existingRuleIdx].id
+          : `opo-rule-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      fullName: cleaned,
+      typicalName:
+        typical ||
+        (existingRuleIdx >= 0 ? next.opoAutoFillRules[existingRuleIdx].typicalName : ''),
+      industryCode:
+        code ||
+        (existingRuleIdx >= 0 ? next.opoAutoFillRules[existingRuleIdx].industryCode : ''),
+    };
+    if (existingRuleIdx >= 0) {
+      next.opoAutoFillRules = next.opoAutoFillRules.map((r, idx) =>
+        idx === existingRuleIdx ? updatedRule : r
+      );
+    } else {
+      next.opoAutoFillRules = [...next.opoAutoFillRules, updatedRule];
+    }
+    rulesUpdated = true;
+  }
+
+  if (alreadyExists && !rulesUpdated) {
+    return { dictionaries: current, added: false, value: cleaned };
+  }
+
+  const normalized = normalizeReferenceDictionaries(next);
+  setStored(STORAGE_KEYS.REFERENCE_DICTIONARIES, normalized);
+  logAudit({
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'updated',
+    entityType: 'reference_dictionaries',
+    entityId: key,
+    details: `Добавлено значение «${cleaned}» в справочник ${key}`,
+  });
+
+  return {
+    dictionaries: normalized,
+    added: !alreadyExists,
+    value: cleaned,
+  };
+};

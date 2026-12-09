@@ -13,6 +13,7 @@ import { OpoCharacterizingModal } from './OpoCharacterizingModal';
 import { OpoRegistryLookupModal } from './OpoRegistryLookupModal';
 import { fetchOpoFromRegistryApi } from '../../lib/opo-registry-lookup';
 import { getOpoRtnStatus } from '../../lib/opo-assets';
+import { DictionaryComboInput } from '../common/DictionaryComboInput';
 import { PearlButton } from '../ui/pearl-button';
 import {
   Building2,
@@ -156,6 +157,8 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
     deleteExp,
     nomenclatureItems,
     issueNomenclatureNumber,
+    referenceDictionaries,
+    addReferenceDictionaryItem,
     addToast,
     openNewTaskDialog,
     setSelectedTaskId,
@@ -1706,12 +1709,17 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       <label className="block text-[11px] font-semibold text-slate-500 uppercase mb-1">
                         Наименование ОПО *
                       </label>
-                      <input
-                        type="text"
+                      <DictionaryComboInput
                         required
+                        readOnly={isReadOnly}
                         value={opoName}
-                        onChange={(e) => setOpoName(e.target.value)}
-                        placeholder="Цех электролиза с участком плавильных печей"
+                        onChange={setOpoName}
+                        options={referenceDictionaries.opoFullNames}
+                        dictionaryLabel="Полное наименование ОПО"
+                        onSaveToDictionary={(val) =>
+                          addReferenceDictionaryItem('opoFullNames', val)
+                        }
+                        placeholder="Сеть газопотребления"
                         className="w-full px-3 py-1.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
                       />
                     </div>
@@ -2647,7 +2655,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
       {/* Inline PNG Preview Modal */}
       {previewFile?.fileDataUrl && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs"
           onClick={() => setPreviewFile(null)}
         >
           <div

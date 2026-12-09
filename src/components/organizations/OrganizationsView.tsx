@@ -35,7 +35,6 @@ import {
   ShieldCheck,
   AlertTriangle,
   Clock,
-  Search,
   Plus,
   FileSpreadsheet,
   FileText,
@@ -1613,7 +1612,6 @@ export const OrganizationsView: React.FC = () => {
     addToast,
   } = useApp();
 
-  const [localSearch, setLocalSearch] = useState('');
   const [filters, setFilters] = useState<OrgFiltersState>(DEFAULT_FILTERS);
   const [viewMode, setViewMode] = useState<'table' | 'cards'>(() => {
     try {
@@ -1755,7 +1753,7 @@ export const OrganizationsView: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [globalSearch, localSearch, quickView, filters]);
+  }, [globalSearch, quickView, filters]);
 
   const handleQuickViewChange = (nextView: QuickView) => {
     setActiveViewId(null);
@@ -1775,7 +1773,6 @@ export const OrganizationsView: React.FC = () => {
     setActiveViewId(null);
     setQuickView('all');
     setFilters(DEFAULT_FILTERS);
-    setLocalSearch('');
     if (globalSearch) setGlobalSearch('');
   };
 
@@ -1785,9 +1782,9 @@ export const OrganizationsView: React.FC = () => {
     setQuickView(nextFilters.quickView);
     setFilters(nextFilters);
     if (typeof view.search === 'string') {
-      setLocalSearch(view.search);
-    } else {
-      setLocalSearch('');
+      setGlobalSearch(view.search);
+    } else if (globalSearch) {
+      setGlobalSearch('');
     }
   };
 
@@ -1799,7 +1796,7 @@ export const OrganizationsView: React.FC = () => {
       id: `view-${Date.now()}`,
       name: trimmed,
       filters,
-      search: localSearch.trim() || undefined,
+      search: globalSearch.trim() || undefined,
     };
     const next = [...customViews, created];
     setCustomViews(next);
@@ -1868,22 +1865,15 @@ export const OrganizationsView: React.FC = () => {
         onClear: () => updateFilter('hasExp', 'all'),
       });
     }
-    if (localSearch.trim()) {
-      chips.push({
-        key: 'localSearch',
-        label: `Поиск: «${localSearch.trim()}»`,
-        onClear: () => setLocalSearch(''),
-      });
-    }
     if (globalSearch.trim()) {
       chips.push({
         key: 'globalSearch',
-        label: `Глобальный поиск: «${globalSearch.trim()}»`,
+        label: `Поиск: «${globalSearch.trim()}»`,
         onClear: () => setGlobalSearch(''),
       });
     }
     return chips;
-  }, [filters, localSearch, globalSearch]);
+  }, [filters, globalSearch]);
 
   const advancedFilterCount =
     (filters.orgType !== 'all' ? 1 : 0) +
@@ -1894,7 +1884,6 @@ export const OrganizationsView: React.FC = () => {
 
   // Filter and sort
   const filteredOrgs = useMemo(() => {
-    const hasLocal = localSearch.trim().length > 0;
     const hasGlobal = globalSearch.trim().length > 0;
 
     const statusWeight: Record<DocStatusKind, number> = {
@@ -1919,7 +1908,6 @@ export const OrganizationsView: React.FC = () => {
         const orgExps = meta?.exps || [];
         const docStatus = meta?.docEval.status || 'ok';
 
-        if (hasLocal && !matchesOrgSearch(org, orgOpos, localSearch)) return false;
         if (hasGlobal && !matchesOrgSearch(org, orgOpos, globalSearch)) return false;
 
         if (filters.orgType !== 'all' && getOrgType(org) !== filters.orgType) return false;
@@ -1954,7 +1942,7 @@ export const OrganizationsView: React.FC = () => {
         }
         return filters.sortOrder === 'asc' ? diff : -diff;
       });
-  }, [organizations, orgMetaMap, globalSearch, localSearch, quickView, filters]);
+  }, [organizations, orgMetaMap, globalSearch, quickView, filters]);
 
   const totalPages = Math.ceil(filteredOrgs.length / itemsPerPage) || 1;
   const safePage = Math.min(currentPage, totalPages);
@@ -2004,14 +1992,14 @@ export const OrganizationsView: React.FC = () => {
     else if (quickView === 'archived') parts.push('Представление: Архив');
     else parts.push('Представление: Активные');
 
-    if (localSearch.trim() || globalSearch.trim()) {
-      parts.push(`Поиск: «${(localSearch || globalSearch).trim()}»`);
+    if (globalSearch.trim()) {
+      parts.push(`Поиск: «${globalSearch.trim()}»`);
     }
     if (activeFilterChips.length > 0) {
       parts.push(`Фильтры: ${activeFilterChips.length}`);
     }
     return parts.join(' · ');
-  }, [quickView, localSearch, globalSearch, activeFilterChips]);
+  }, [quickView, globalSearch, activeFilterChips]);
 
   const handleRunExport = ({
     scope = 'filtered',
@@ -2152,36 +2140,7 @@ export const OrganizationsView: React.FC = () => {
 
       {/* 3. Compact Registry Control Panel */}
       <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg p-2.5 space-y-2.5">
-        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2">
-          {/* Search */}
-          <div className="relative flex-1 min-w-[210px]">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#345064]/70 pointer-events-none" />
-            <input
-              type="text"
-              value={localSearch}
-              onChange={(e) => {
-                setLocalSearch(e.target.value);
-                setCurrentPage(1);
-              }}
-              aria-label="Поиск по названию организации, ИНН, ОПО или контактному лицу"
-              placeholder="Поиск по названию, ИНН, ОПО или контакту..."
-              className="w-full h-8 pl-8 pr-7 bg-[#F5F7FA] dark:bg-slate-800/80 border border-[#DFE6ED] dark:border-slate-700 rounded-md text-[12.5px] text-[#15324B] dark:text-slate-100 placeholder:text-[#345064]/65 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/20 focus:border-[#0358A1] transition-colors"
-            />
-            {localSearch && (
-              <button
-                type="button"
-                onClick={() => {
-                  setLocalSearch('');
-                  setCurrentPage(1);
-                }}
-                aria-label="Очистить поиск"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-[#345064] hover:text-[#15324B] dark:hover:text-slate-200 rounded cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
+        <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Quick Views Segmented Control */}
           <div
             role="group"

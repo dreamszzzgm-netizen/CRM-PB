@@ -14,6 +14,7 @@ import { SectionColumnsManager } from './SectionColumnsManager';
 import { EmailTemplatesManager } from './EmailTemplatesManager';
 import { DocumentLibrary } from './DocumentLibrary';
 import { ExpertOrganizationManager } from './ExpertOrganizationManager';
+import { ReferenceDictionariesManager } from './ReferenceDictionariesManager';
 import { NomenclatureView } from '../nomenclature/NomenclatureView';
 import { PearlButton } from '../ui/pearl-button';
 import {
@@ -33,6 +34,7 @@ export const SettingsView: React.FC = () => {
   const [activeSettingsTab, setActiveSettingsTab] = useState<
     | 'sections'
     | 'expert_org'
+    | 'dictionaries'
     | 'nomenclature'
     | 'docx_templates'
     | 'doc_library'
@@ -158,7 +160,7 @@ export const SettingsView: React.FC = () => {
             Настройки и администрирование
           </h1>
           <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
-            Разделы и столбцы, номенклатура дел, библиотека шаблонов документов (DOCX, PDF), шаблоны e-mail, права доступа, аудит и база данных.
+            Разделы и столбцы, управление справочниками, номенклатура дел, библиотека шаблонов документов (DOCX, PDF), шаблоны e-mail, права доступа, аудит и база данных.
           </p>
         </div>
 
@@ -176,10 +178,15 @@ export const SettingsView: React.FC = () => {
 
       {/* Settings Sub-tabs */}
       <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg p-2">
-        <div className="flex items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800/80 p-1 rounded-lg border border-[#DFE6ED] dark:border-slate-700 overflow-x-auto text-xs">
+        <div
+          role="tablist"
+          aria-label="Разделы настроек"
+          className="flex items-center gap-1 bg-[#F5F7FA] dark:bg-slate-800/80 p-1 rounded-lg border border-[#DFE6ED] dark:border-slate-700 overflow-x-auto text-xs"
+        >
           {[
             { id: 'sections', label: 'Разделы и столбцы' },
             { id: 'expert_org', label: 'Экспертная организация' },
+            { id: 'dictionaries', label: 'Управление справочниками' },
             { id: 'nomenclature', label: 'Номенклатура дел' },
             { id: 'docx_templates', label: 'Шаблоны DOCX' },
             { id: 'doc_library', label: 'Библиотека документов' },
@@ -191,11 +198,13 @@ export const SettingsView: React.FC = () => {
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={activeSettingsTab === tab.id}
               onClick={() => {
                 setActiveSettingsTab(tab.id as any);
                 if (tab.id === 'audit') setAuditLogs(getAuditLogs());
               }}
-              className={`h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              className={`h-8 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0358A1] ${
                 activeSettingsTab === tab.id
                   ? 'bg-white dark:bg-slate-900 text-[#0358A1] dark:text-sky-300 shadow-xs border border-[#DFE6ED] dark:border-slate-700'
                   : 'text-[#345064] dark:text-slate-300 hover:text-[#15324B]'
@@ -227,6 +236,9 @@ export const SettingsView: React.FC = () => {
 
       {/* TAB 0B: EXPERT ORGANIZATION */}
       {activeSettingsTab === 'expert_org' && <ExpertOrganizationManager />}
+
+      {/* TAB 0C: REFERENCE DICTIONARIES */}
+      {activeSettingsTab === 'dictionaries' && <ReferenceDictionariesManager />}
 
       {/* TAB 1: NOMENCLATURE & NUMBERING COUNTERS */}
       {activeSettingsTab === 'nomenclature' && (

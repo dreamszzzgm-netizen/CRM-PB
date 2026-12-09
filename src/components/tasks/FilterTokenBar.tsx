@@ -6,6 +6,8 @@ import { X } from 'lucide-react';
 
 interface FilterTokenBarProps {
   tokens: TaskFilterToken[];
+  searchQuery?: string;
+  onClearSearch?: () => void;
   onRemoveToken: (token: TaskFilterToken) => void;
   onResetAll: () => void;
   className?: string;
@@ -13,13 +15,16 @@ interface FilterTokenBarProps {
 
 export const FilterTokenBar: React.FC<FilterTokenBarProps> = ({
   tokens,
+  searchQuery,
+  onClearSearch,
   onRemoveToken,
   onResetAll,
   className,
 }) => {
   const shouldReduceMotion = useReducedMotion();
+  const trimmedSearch = (searchQuery || '').trim();
 
-  if (tokens.length === 0) return null;
+  if (tokens.length === 0 && !trimmedSearch) return null;
 
   return (
     <motion.div
@@ -41,6 +46,29 @@ export const FilterTokenBar: React.FC<FilterTokenBarProps> = ({
         >
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <AnimatePresence initial={false}>
+              {trimmedSearch && onClearSearch && (
+                <motion.span
+                  key="global-search-token"
+                  layout={!shouldReduceMotion}
+                  initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.92 }}
+                  transition={{ duration: shouldReduceMotion ? 0 : 0.14 }}
+                  className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-[#0358A1]/35 dark:border-sky-500/40 text-xs text-[#15324B] dark:text-slate-100"
+                >
+                  <span className="text-[#0358A1] dark:text-sky-400">Поиск:</span>
+                  <span className="font-medium max-w-[220px] truncate">{trimmedSearch}</span>
+                  <button
+                    type="button"
+                    onClick={onClearSearch}
+                    aria-label={`Сбросить поиск: ${trimmedSearch}`}
+                    title="Сбросить поиск"
+                    className="p-0.5 rounded text-[#345064] hover:text-[#BA2138] hover:bg-[#F5F7FA] dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0358A1] transition-colors cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </motion.span>
+              )}
               {tokens.map((token) => (
                 <motion.span
                   key={token.id}
