@@ -34,44 +34,44 @@ export const formatGlassyCount: Record<GlassyCountFormat, (value: number) => str
 
 export const glassyDashboardStyles = `
 .gd-app {
-  --gd-ink: #0f172a;
-  --gd-muted: #475569;
-  --gd-line: rgb(15 23 42 / 10%);
-  --gd-grid: rgb(15 23 42 / 11%);
-  --gd-rim: rgb(203 213 225 / 78%);
+  --gd-ink: #15324B;
+  --gd-muted: #345064;
+  --gd-line: rgb(21 50 75 / 10%);
+  --gd-grid: rgb(21 50 75 / 11%);
+  --gd-rim: #DFE6ED;
   --gd-edge-light: rgb(255 255 255 / 96%);
-  --gd-edge-shade: rgb(15 23 42 / 6%);
+  --gd-edge-shade: rgb(21 50 75 / 6%);
   --gd-gloss: rgb(255 255 255 / 80%);
-  --gd-frame: rgb(248 250 252 / 78%);
-  --gd-rail: rgb(255 255 255 / 90%);
-  --gd-card: rgb(255 255 255 / 92%);
-  --gd-card-light: rgb(255 255 255 / 74%);
+  --gd-frame: #F5F7FA;
+  --gd-rail: rgb(255 255 255 / 92%);
+  --gd-card: rgb(255 255 255 / 94%);
+  --gd-card-light: rgb(255 255 255 / 78%);
   --gd-raised: #ffffff;
-  --gd-inner: rgb(241 245 249 / 82%);
+  --gd-inner: rgb(232 239 243 / 78%);
   --gd-surface: #ffffff;
-  --gd-track: rgb(226 232 240 / 90%);
-  --gd-primary: #2563eb;
+  --gd-track: #E8EFF3;
+  --gd-primary: #0358A1;
   --gd-primary-ink: #ffffff;
   --gd-pick: #ffffff;
-  --gd-pick-ink: #2563eb;
-  --gd-blue: #2563eb;
-  --gd-coral: #e11d48;
-  --gd-teal: #059669;
-  --gd-ochre: #d97706;
-  --gd-graph-ink: #334155;
-  --gd-focus: #2563eb;
-  --gd-dark-shadow: 15 23 42;
+  --gd-pick-ink: #0358A1;
+  --gd-blue: #0358A1;
+  --gd-coral: #BA2138;
+  --gd-teal: #0E7354;
+  --gd-ochre: #965510;
+  --gd-graph-ink: #345064;
+  --gd-focus: #0358A1;
+  --gd-dark-shadow: 21 50 75;
   inline-size: 100%;
   min-inline-size: 0;
   position: relative;
   isolation: isolate;
   overflow: hidden;
   border-radius: 28px;
-  border: 1px solid rgb(226 232 240 / 92%);
+  border: 1px solid #DFE6ED;
   background:
-    radial-gradient(ellipse 68% 52% at 8% 0%, rgb(219 234 254 / 58%), transparent 60%),
-    radial-gradient(ellipse 58% 48% at 92% 6%, rgb(224 231 255 / 44%), transparent 56%),
-    radial-gradient(ellipse 70% 45% at 50% 100%, rgb(241 245 249 / 85%), transparent 60%),
+    radial-gradient(ellipse 68% 52% at 8% 0%, rgb(232 239 243 / 72%), transparent 60%),
+    radial-gradient(ellipse 58% 48% at 92% 6%, rgb(232 239 243 / 48%), transparent 56%),
+    radial-gradient(ellipse 70% 45% at 50% 100%, rgb(245 247 250 / 90%), transparent 60%),
     #ffffff;
   color: var(--gd-ink);
   color-scheme: light;
@@ -79,7 +79,7 @@ export const glassyDashboardStyles = `
   font-size: 13px;
   font-weight: 550;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 18px 46px -22px rgb(15 23 42 / 14%);
+  box-shadow: 0 18px 46px -22px rgb(21 50 75 / 14%);
 }
 .gd-app[data-theme="dark"] {
   --gd-ink: #f8fafc;

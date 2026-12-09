@@ -288,32 +288,32 @@
   }
 
   .pearl-btn-emerald {
-    background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+    background: linear-gradient(180deg, #138c67 0%, #0E7354 100%);
     color: #ffffff;
-    border: 1px solid rgba(4, 120, 87, 0.85);
+    border: 1px solid #0a5940;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.35),
-      inset 0 -1px 0 rgba(6, 95, 70, 0.4),
-      0 1px 2px rgba(5, 150, 105, 0.22),
-      0 4px 10px -4px rgba(5, 150, 105, 0.4);
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      inset 0 -1px 0 rgba(10, 89, 64, 0.45),
+      0 1px 2px rgba(14, 115, 84, 0.22),
+      0 4px 10px -4px rgba(14, 115, 84, 0.35);
   }
 
   .pearl-btn-emerald:hover:not(:disabled) {
-    background: linear-gradient(180deg, #34d399 0%, #059669 100%);
+    background: linear-gradient(180deg, #169c73 0%, #0b6146 100%);
   }
 
   .pearl-btn-amber {
     background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%);
-    color: #b45309;
-    border: 1px solid #fde68a;
+    color: #965510;
+    border: 1px solid #f5d08a;
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.9),
-      0 1px 2px rgba(180, 83, 9, 0.08);
+      0 1px 2px rgba(150, 85, 16, 0.08);
   }
 
   .pearl-btn-amber:hover:not(:disabled) {
     background: linear-gradient(180deg, #fef3c7 0%, #fde68a 100%);
-    border-color: #fcd34d;
+    border-color: #eab354;
   }
 
   .dark .pearl-btn-amber {
@@ -324,23 +324,23 @@
   }
 
   .pearl-btn-danger {
-    background: linear-gradient(180deg, #f43f5e 0%, #e11d48 100%);
+    background: linear-gradient(180deg, #d12a43 0%, #BA2138 100%);
     color: #ffffff;
-    border: 1px solid rgba(190, 18, 60, 0.85);
+    border: 1px solid #96192c;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.34),
-      inset 0 -1px 0 rgba(159, 18, 57, 0.45),
-      0 1px 2px rgba(225, 29, 72, 0.22),
-      0 4px 10px -4px rgba(225, 29, 72, 0.4);
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      inset 0 -1px 0 rgba(128, 18, 35, 0.45),
+      0 1px 2px rgba(186, 33, 56, 0.22),
+      0 4px 10px -4px rgba(186, 33, 56, 0.35);
   }
 
   .pearl-btn-danger:hover:not(:disabled) {
-    background: linear-gradient(180deg, #fb7185 0%, #e11d48 100%);
+    background: linear-gradient(180deg, #dc354e 0%, #a31b30 100%);
   }
 
   .pearl-btn-ghost {
     background: transparent;
-    color: #475569;
+    color: #345064;
     border: 1px solid transparent;
     box-shadow: none;
   }
@@ -350,8 +350,8 @@
   }
 
   .pearl-btn-ghost:hover:not(:disabled) {
-    background: rgba(148, 163, 184, 0.14);
-    color: #0f172a;
+    background: rgba(232, 239, 243, 0.85);
+    color: #15324B;
   }
 
   .dark .pearl-btn-ghost {

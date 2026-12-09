@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
 import { Expertise, ExpertiseParticipant, HazardObject, Organization, Task } from '../../types';
 import { logAudit } from '../../lib/storage';
@@ -22,10 +23,12 @@ import { PearlButton } from '../ui/pearl-button';
 import { AlertCircle, Check, Download, FileText, X } from 'lucide-react';
 
 interface Props {
-  task: Task;
+  task?: Task;
+  expertise?: Expertise;
   isOpen: boolean;
   onClose: () => void;
   onSaved?: (opoId?: string) => void;
+  zIndexClass?: string;
 }
 
 interface Draft {
@@ -40,8 +43,16 @@ const NEW_OPO = '__new__';
 
 const isoDate = (value?: string) => (value ? value.split('T')[0] : '');
 
-export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClose, onSaved }) => {
+export const RegistryApplicationModal: React.FC<Props> = ({
+  task,
+  expertise: expertiseProp,
+  isOpen,
+  onClose,
+  onSaved,
+  zIndexClass = 'z-[60]',
+}) => {
   const {
+    tasks,
     organizations,
     expertises,
     hazardObjects,
@@ -58,11 +69,33 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
   } = useApp();
   const isReadOnly = currentUser.role === 'viewer';
 
-  const organization = organizations.find((o) => o.id === task.organizationId);
-  const linkedExpertiseId = task.expertiseId;
-  const expertise = expertises.find((e) => e.id === linkedExpertiseId);
-  const orgOpos = hazardObjects.filter((o) => o.organizationId === task.organizationId);
-  const nomenclature = nomenclatureItems.find((n) => n.id === task.nomenclatureId);
+  const effectiveExpertise = useMemo(
+    () =>
+      expertiseProp
+        ? expertises.find((e) => e.id === expertiseProp.id) || expertiseProp
+        : task?.expertiseId
+        ? expertises.find((e) => e.id === task.expertiseId)
+        : undefined,
+    [expertiseProp, expertises, task?.expertiseId]
+  );
+
+  const effectiveTask = useMemo(
+    () =>
+      task ||
+      (effectiveExpertise
+        ? tasks.find((t) => t.expertiseId === effectiveExpertise.id)
+        : undefined),
+    [task, effectiveExpertise, tasks]
+  );
+
+  const organizationId =
+    effectiveTask?.organizationId || effectiveExpertise?.organizationId || '';
+  const organization = organizations.find((o) => o.id === organizationId);
+  const expertise = effectiveExpertise;
+  const orgOpos = hazardObjects.filter((o) => o.organizationId === organizationId);
+  const nomenclatureId =
+    effectiveTask?.nomenclatureId || effectiveExpertise?.nomenclatureId;
+  const nomenclature = nomenclatureItems.find((n) => n.id === nomenclatureId);
 
   const [draft, setDraft] = useState<Draft>({
     org: {},
@@ -77,7 +110,11 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
 
   useEffect(() => {
     if (!isOpen) return;
-    const opoId = task.opoLinks?.[0]?.opoId || orgOpos[0]?.id || NEW_OPO;
+    const opoId =
+      effectiveTask?.opoLinks?.[0]?.opoId ||
+      expertise?.hazardObjectId ||
+      orgOpos[0]?.id ||
+      NEW_OPO;
     setDraft({
       org: {
         name: organization?.name || '',
@@ -91,44 +128,59 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
         legalAddress: organization?.legalAddress || organization?.address || '',
       },
       exp: {
-        name: expertise?.name || task.title,
-        conclusionNumber: expertise?.conclusionNumber || task.expertiseNumber || '',
-        date: isoDate(expertise?.date || task.expertiseDate) || isoDate(new Date().toISOString()),
+        name: expertise?.name || effectiveTask?.title || '',
+        conclusionNumber:
+          expertise?.conclusionNumber || effectiveTask?.expertiseNumber || '',
+        date:
+          isoDate(expertise?.date || effectiveTask?.expertiseDate) ||
+          isoDate(new Date().toISOString()),
         endDate: isoDate(expertise?.endDate) || '',
         verdict: expertise?.verdict || '',
         expertiseObject: expertise?.expertiseObject || '',
         objectPurpose: expertise?.objectPurpose || '',
         expertOrgInn: expertise?.expertOrgInn || expertOrgProfile.inn || '',
         regionalOffice: expertise?.regionalOffice || '',
-        attachedDocuments: expertise?.attachedDocuments || '',
+        attachedDocuments:
+          expertise?.attachedDocuments ||
+          (effectiveTask?.attachments?.length
+            ? effectiveTask.attachments.map((a) => a.name).join('; ')
+            : '') ||
+          expertise?.fileName ||
+          '',
       },
       opo: (() => {
         const opo = hazardObjects.find((o) => o.id === opoId);
         return {
-          name: opo?.name || task.opoLinks?.[0]?.opoName || '',
+          name: opo?.name || effectiveTask?.opoLinks?.[0]?.opoName || '',
           regNumber: opo?.regNumber || '',
           factoryNumber: opo?.factoryNumber || '',
         };
       })(),
       participants: expertise?.participants?.length
         ? expertise.participants
-        : [{ id: `part-${Date.now()}`, fullName: currentUser.fullName || 'Эксперт', role: 'Эксперт' }],
+        : [
+            {
+              id: `part-${Date.now()}`,
+              fullName: currentUser.fullName || 'Эксперт',
+              role: 'Эксперт',
+            },
+          ],
       opoId: opoId || NEW_OPO,
     });
     setChecked(false);
     setSavedSnapshot(null);
-  }, [isOpen, task.id]);
+  }, [isOpen, effectiveTask?.id, expertise?.id]);
 
   const mergedExpertise = useMemo(
     () =>
       buildRegistryExpertisePayload({
-        task,
+        task: effectiveTask || { organizationId },
         expertise,
         draft: draft.exp,
         participants: draft.participants,
         expertName: currentUser.fullName,
       }),
-    [task, expertise, draft.exp, draft.participants, currentUser.fullName]
+    [effectiveTask, organizationId, expertise, draft.exp, draft.participants, currentUser.fullName]
   );
 
   const mergedOrganization = useMemo(
@@ -140,25 +192,25 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
     const base = hazardObjects.find((o) => o.id === draft.opoId);
     return {
       id: base?.id,
-      organizationId: task.organizationId,
+      organizationId,
       name: draft.opo.name || '',
       regNumber: draft.opo.regNumber || '',
       factoryNumber: draft.opo.factoryNumber || '',
       hazardClass: base?.hazardClass || 'III',
     } as Partial<import('../../types').HazardObject> & { organizationId: string; name: string };
-  }, [draft.opoId, draft.opo, hazardObjects, task.organizationId]);
+  }, [draft.opoId, draft.opo, hazardObjects, organizationId]);
 
   const values = useMemo(
     () =>
       buildRegistryApplicationValues({
-        task,
+        task: effectiveTask,
         expertise: mergedExpertise,
         organization: mergedOrganization,
         opo: draft.opoId === NEW_OPO && !draft.opo.name ? undefined : (mergedOpo as any),
         participants: draft.participants,
         nomenclature,
       }),
-    [task, mergedExpertise, mergedOrganization, mergedOpo, draft.opoId, draft.opo.name, draft.participants, nomenclature]
+    [effectiveTask, mergedExpertise, mergedOrganization, mergedOpo, draft.opoId, draft.opo.name, draft.participants, nomenclature]
   );
 
   const missing = useMemo(() => getMissingRegistryApplicationFields(values), [values]);
@@ -192,8 +244,9 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
   };
 
   const handleCreateExpertise = () => {
+    if (isReadOnly || !effectiveTask) return;
     const created = createOrUpdateExp(mergedExpertise);
-    const linked = createOrUpdateTask({ ...task, expertiseId: created.id });
+    const linked = createOrUpdateTask({ ...effectiveTask, expertiseId: created.id });
     if (!linked) {
       addToast({ type: 'error', title: 'Не удалось привязать экспертизу', message: 'Проверьте данные задачи' });
       return;
@@ -216,15 +269,34 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
       username: currentUser.username,
       action: 'linked_expertise_to_task',
       entityType: 'task',
-      entityId: task.id,
-      details: `К задаче «${task.title}» привязана карточка экспертизы «${created.name}»`,
+      entityId: effectiveTask.id,
+      details: `К задаче «${effectiveTask.title}» привязана карточка экспертизы «${created.name}»`,
     });
     addToast({ type: 'success', title: 'Карточка экспертизы создана', message: created.name });
   };
 
   const handleSave = () => {
+    if (isReadOnly) {
+      setChecked(true);
+      setSavedSnapshot(values);
+      addToast({
+        type: missing.length ? 'info' : 'success',
+        title: 'Проверка выполнена',
+        message: missing.length
+          ? `Осталось заполнить полей: ${missing.length}`
+          : 'Все поля заявления заполнены',
+      });
+      return;
+    }
+
     if (!mergedOrganization) {
-      addToast({ type: 'error', title: 'Нет организации', message: 'Задача должна быть привязана к организации' });
+      addToast({
+        type: 'error',
+        title: 'Нет организации',
+        message: effectiveTask
+          ? 'Задача должна быть привязана к организации'
+          : 'Экспертиза должна быть привязана к организации',
+      });
       return;
     }
 
@@ -236,20 +308,28 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
 
     if (draft.opo.name || draft.opo.regNumber || draft.opo.factoryNumber) {
       const savedOpo = createOrUpdateOpo(mergedOpo as any);
-      const existingLinks = task.opoLinks || [];
       linkedOpoId = savedOpo.id;
-      const desiredLinks = upsertPrimaryOpoLink(existingLinks, task.id, savedOpo.id);
-      const alreadyPrimary =
-        existingLinks[0]?.opoId === savedOpo.id &&
-        existingLinks.filter((link) => link.opoId === savedOpo.id).length === 1;
-      if (!alreadyPrimary) taskPatch.opoLinks = desiredLinks;
+      if (effectiveTask) {
+        const existingLinks = effectiveTask.opoLinks || [];
+        const desiredLinks = upsertPrimaryOpoLink(existingLinks, effectiveTask.id, savedOpo.id);
+        const alreadyPrimary =
+          existingLinks[0]?.opoId === savedOpo.id &&
+          existingLinks.filter((link) => link.opoId === savedOpo.id).length === 1;
+        if (!alreadyPrimary) taskPatch.opoLinks = desiredLinks;
+      }
     }
 
-    const savedExpertise = createOrUpdateExp(mergedExpertise);
-    if (!task.expertiseId) taskPatch.expertiseId = savedExpertise.id;
+    const expertiseToSave =
+      linkedOpoId && !mergedExpertise.hazardObjectId
+        ? { ...mergedExpertise, hazardObjectId: linkedOpoId }
+        : mergedExpertise;
+    const savedExpertise = createOrUpdateExp(expertiseToSave);
+    if (effectiveTask && !effectiveTask.expertiseId) {
+      taskPatch.expertiseId = savedExpertise.id;
+    }
 
-    if (Object.keys(taskPatch).length > 0) {
-      const linked = createOrUpdateTask({ ...task, ...taskPatch });
+    if (effectiveTask && Object.keys(taskPatch).length > 0) {
+      const linked = createOrUpdateTask({ ...effectiveTask, ...taskPatch });
       if (!linked) linkFailed = true;
     }
 
@@ -257,8 +337,8 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
       userId: currentUser.id,
       username: currentUser.username,
       action: 'updated_registry_application',
-      entityType: 'task',
-      entityId: task.id,
+      entityType: effectiveTask ? 'task' : 'expertise',
+      entityId: effectiveTask ? effectiveTask.id : savedExpertise.id,
       details: `Обновлены данные заявления для реестра экспертиз; незаполненных полей: ${missing.length}${linkFailed ? '; связь с задачей не сохранена' : ''}`,
     });
     setChecked(true);
@@ -288,8 +368,10 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
         userId: currentUser.id,
         username: currentUser.username,
         action: 'generated_registry_application',
-        entityType: 'task',
-        entityId: task.id,
+        entityType: effectiveTask ? 'task' : 'expertise',
+        entityId: effectiveTask
+          ? effectiveTask.id
+          : effectiveExpertise?.id || savedSnapshot.conclusionRegNumber,
         details: `Сформировано и скачано заявление для внесения в реестр: ${fileName}`,
       });
       addToast({ type: 'success', title: 'Заявление скачано', message: fileName });
@@ -313,19 +395,37 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
         {label}
         {checked && missingKeys.has(key) && <AlertCircle className="w-3 h-3 text-rose-500" />}
       </span>
-      <input type={type} className={inputClass(key)} value={value || ''} onChange={(e) => onChange(e.target.value)} />
+      <input
+        type={type}
+        disabled={isReadOnly}
+        className={inputClass(key)}
+        value={value || ''}
+        onChange={(e) => onChange(e.target.value)}
+      />
     </label>
   );
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4" role="dialog" aria-modal="true">
-      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl dark:bg-slate-900">
+  return createPortal(
+    <div
+      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-slate-950/40 p-4`}
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl dark:bg-slate-900"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between border-b border-[#DFE6ED] px-5 py-3.5 dark:border-slate-700">
           <div>
             <h2 className="text-[15px] font-semibold text-[#15324B] dark:text-slate-100">
               Заявление для внесения в реестр экспертиз
             </h2>
-            <p className="text-[11px] text-[#345064] dark:text-slate-400">Задача: {task.title}</p>
+            <p className="text-[11px] text-[#345064] dark:text-slate-400">
+              {effectiveTask
+                ? `Задача: ${effectiveTask.title}`
+                : `Экспертиза: ${effectiveExpertise?.name || draft.exp.name || '—'}`}
+            </p>
           </div>
           <button onClick={onClose} className="rounded p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Закрыть">
             <X className="w-4 h-4" />
@@ -333,7 +433,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
         </div>
 
         <div className="overflow-y-auto px-5 py-4">
-          {!expertise && (
+          {!expertise && effectiveTask && (
             <div className="mb-4 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-900 dark:bg-amber-950/30">
               <span className="text-[12px] text-amber-800 dark:text-amber-200">
                 К задаче не привязана карточка экспертизы. При сохранении введённые данные будут записаны в новую карточку и привязаны к задаче.
@@ -406,6 +506,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
                 <label className="col-span-2 block">
                   <span className="mb-1 block text-[11px] font-medium text-[#345064] dark:text-slate-400">ОПО</span>
                   <select
+                    disabled={isReadOnly}
                     className={inputClass('opoRegNumber')}
                     value={draft.opoId}
                     onChange={(e) => {
@@ -529,7 +630,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
               Закрыть
             </PearlButton>
             <PearlButton variant="secondary" size="sm" onClick={handleSave} icon={<Check className="w-3.5 h-3.5" />}>
-              Сохранить и проверить
+              {isReadOnly ? 'Проверить поля' : 'Сохранить и проверить'}
             </PearlButton>
             <PearlButton
               variant="primary"
@@ -543,6 +644,7 @@ export const RegistryApplicationModal: React.FC<Props> = ({ task, isOpen, onClos
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

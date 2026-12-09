@@ -14,6 +14,7 @@ import {
   KanbanSwimlaneBy,
   normalizeKanbanSwimlaneBy,
 } from '../../lib/task-filters';
+import { areAllTasksSelected } from '../../lib/task-bulk';
 import {
   AlertTriangle,
   Archive,
@@ -48,6 +49,9 @@ import {
 interface TaskKanbanProps {
   tasks: Task[];
   selectedTaskId?: string | null;
+  selectedTaskIds?: string[];
+  onToggleSelectTask?: (taskId: string) => void;
+  onToggleSelectAll?: () => void;
   swimlaneBy?: KanbanSwimlaneBy;
   onSwimlaneByChange?: (mode: Exclude<KanbanSwimlaneBy, 'none'>) => void;
   onOpenTask: (taskId: string) => void;
@@ -112,11 +116,19 @@ const SWIMLANE_MODE_OPTIONS: {
 export const TaskKanban: React.FC<TaskKanbanProps> = ({
   tasks,
   selectedTaskId,
+  selectedTaskIds = [],
+  onToggleSelectTask,
+  onToggleSelectAll,
   swimlaneBy: controlledSwimlaneBy,
   onSwimlaneByChange,
   onOpenTask,
 }) => {
   const { organizations, users, projects, createOrUpdateTask, setTaskArchived, currentUser } = useApp();
+  const selectedIdSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds]);
+  const allSelected = useMemo(
+    () => areAllTasksSelected(selectedTaskIds, tasks),
+    [selectedTaskIds, tasks]
+  );
 
   const [internalSwimlaneBy, setInternalSwimlaneBy] = useState<Exclude<KanbanSwimlaneBy, 'none'>>(
     () => {
@@ -356,6 +368,8 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
         : 'border-[#DFE6ED] dark:border-slate-800';
 
     const isSelected = selectedTaskId === task.id;
+    const showBulkSelect = !isReadOnly && Boolean(onToggleSelectTask);
+    const isBulkSelected = showBulkSelect && selectedIdSet.has(task.id);
     const prevStatus = getPrevStatus(task.status);
     const nextStatus = getNextStatus(task.status);
 
@@ -417,20 +431,42 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
           if (justDraggedRef.current) return;
           onOpenTask(task.id);
         }}
-        className={`bg-white dark:bg-slate-900 border ${cardBorderClass} hover:border-[#0358A1]/60 dark:hover:border-sky-500/60 rounded-lg p-3 transition-colors space-y-2 group ${
+        className={`border hover:border-[#0358A1]/60 dark:hover:border-sky-500/60 rounded-lg p-3 transition-colors space-y-2 group ${
           !isReadOnly ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
         } ${
-          isSelected ? 'ring-2 ring-[#0358A1]/40 border-[#0358A1] dark:border-sky-400' : ''
+          isBulkSelected
+            ? 'bg-[#E8EFF3]/35 dark:bg-sky-950/25 ring-2 ring-[#0358A1]/55 border-[#0358A1] dark:border-sky-400'
+            : isSelected
+            ? `bg-white dark:bg-slate-900 ${cardBorderClass} ring-2 ring-[#0358A1]/40 border-[#0358A1] dark:border-sky-400`
+            : `bg-white dark:bg-slate-900 ${cardBorderClass}`
         } ${isDragging ? 'opacity-45 scale-[0.98] ring-2 ring-[#0358A1]/40' : ''}`}
       >
-        {/* Top Status Indicator, Actions & Drag Handle */}
+        {/* Top Status Indicator, Selection Checkbox, Actions & Drag Handle */}
         <div className="flex items-center justify-between gap-2">
-          <div
-            className={`inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold ${statusIndicator.textClass}`}
-            aria-label={`Статус: ${statusLabel}`}
-          >
-            <StatusIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{statusLabel}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            {showBulkSelect && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onDragStart={(e) => e.stopPropagation()}
+                className="flex items-center shrink-0"
+              >
+                <input
+                  type="checkbox"
+                  checked={isBulkSelected}
+                  onChange={() => onToggleSelectTask?.(task.id)}
+                  aria-label={`Выбрать задачу «${task.title}»`}
+                  className="h-3.5 w-3.5 rounded border-[#DFE6ED] dark:border-slate-600 text-[#0358A1] focus:ring-[#0358A1]/40 cursor-pointer"
+                />
+              </div>
+            )}
+            <div
+              className={`inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold ${statusIndicator.textClass}`}
+              aria-label={`Статус: ${statusLabel}`}
+            >
+              <StatusIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{statusLabel}</span>
+            </div>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
             <DropdownMenu
@@ -736,15 +772,32 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
           </div>
         </div>
 
-        {!isFlatStatusView && swimlanes.length > 1 && (
-          <button
-            type="button"
-            onClick={handleToggleAllLanes}
-            className="text-xs font-medium text-[#0358A1] dark:text-sky-400 hover:underline whitespace-nowrap cursor-pointer"
-          >
-            {allLanesCollapsed ? 'Развернуть все полосы' : 'Свернуть все полосы'}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {!isReadOnly && onToggleSelectAll && tasks.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={allSelected}
+              onClick={onToggleSelectAll}
+              className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                allSelected
+                  ? 'bg-[#E8EFF3] dark:bg-slate-800 border-[#0358A1]/50 text-[#0358A1] dark:text-sky-300'
+                  : 'bg-white dark:bg-slate-900 border-[#DFE6ED] dark:border-slate-800 text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800'
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400 shrink-0" />
+              <span>{allSelected ? 'Снять выбор' : 'Выбрать все'}</span>
+            </button>
+          )}
+          {!isFlatStatusView && swimlanes.length > 1 && (
+            <button
+              type="button"
+              onClick={handleToggleAllLanes}
+              className="text-xs font-medium text-[#0358A1] dark:text-sky-400 hover:underline whitespace-nowrap cursor-pointer"
+            >
+              {allLanesCollapsed ? 'Развернуть все полосы' : 'Свернуть все полосы'}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Flat Kanban Mode (grouped by status columns) */}

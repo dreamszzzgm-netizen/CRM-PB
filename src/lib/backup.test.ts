@@ -46,6 +46,16 @@ let storage: MemoryStorage;
 
 const ALL_KEYS = Object.values(STORAGE_KEYS);
 
+const OBJECT_KEYS = new Set<string>([
+  STORAGE_KEYS.SETTINGS,
+  STORAGE_KEYS.UI_CONFIG,
+  STORAGE_KEYS.CURRENT_USER,
+  STORAGE_KEYS.NPA_DICTIONARIES,
+  STORAGE_KEYS.CALENDAR_TASK_COLORS,
+  STORAGE_KEYS.EXPERT_ORG_PROFILE,
+  STORAGE_KEYS.REFERENCE_DICTIONARIES,
+]);
+
 beforeEach(() => {
   storage = new MemoryStorage();
   vi.stubGlobal('localStorage', storage);
@@ -58,10 +68,34 @@ afterEach(() => {
 function seedStorage() {
   const data: Record<string, unknown> = {};
   for (const key of ALL_KEYS) {
-    data[key] = [{ marker: key }];
+    data[key] = OBJECT_KEYS.has(key) ? { marker: key } : [{ marker: key }];
   }
-  data[STORAGE_KEYS.ORGANIZATIONS] = [{ id: 'org-1', inn: '0001234567' }];
+
+  data[STORAGE_KEYS.USERS] = [{ id: 'user-1', username: 'expert', fullName: 'Эксперт', role: 'admin' }];
+  data[STORAGE_KEYS.CURRENT_USER] = { id: 'user-1', username: 'expert', fullName: 'Эксперт', role: 'admin' };
+  data[STORAGE_KEYS.ORGANIZATIONS] = [
+    { id: 'org-1', name: 'ООО «Тест-ОПО»', inn: '0001234567' },
+  ];
+  data[STORAGE_KEYS.ORG_CONTACTS] = [
+    { id: 'cnt-1', organizationId: 'org-1', fullName: 'Иванов И.И.' },
+  ];
+  data[STORAGE_KEYS.HAZARD_OBJECTS] = [
+    { id: 'opo-1', organizationId: 'org-1', name: 'Котельная №1', hazardClass: 'III' },
+  ];
+  data[STORAGE_KEYS.DOCUMENTS] = [
+    { id: 'doc-1', organizationId: 'org-1', fileName: 'passport.pdf' },
+  ];
+  data[STORAGE_KEYS.EXPERTISES] = [
+    { id: 'exp-1', organizationId: 'org-1', name: 'ЭПБ котла' },
+  ];
+  data[STORAGE_KEYS.TASKS] = [
+    { id: 'task-1', organizationId: 'org-1', title: 'Проверить ЭПБ' },
+  ];
+  data[STORAGE_KEYS.PROJECTS] = [
+    { id: 'proj-1', organizationId: 'org-1', name: 'Проект ПБ' },
+  ];
   data[STORAGE_KEYS.UI_CONFIG] = { sections: { tasks: true }, nested: { deep: ['a'] } };
+
   for (const [key, value] of Object.entries(data)) {
     storage.setItem(key, JSON.stringify(value));
   }
@@ -84,7 +118,10 @@ describe('backup envelope', () => {
   });
 
   it('includes absent keys as null and does not write them back on restore', () => {
-    storage.setItem(STORAGE_KEYS.ORGANIZATIONS, JSON.stringify([{ id: 'org-1', inn: '0001234567' }]));
+    storage.setItem(
+      STORAGE_KEYS.ORGANIZATIONS,
+      JSON.stringify([{ id: 'org-1', name: 'ООО «Ноль-ИНН»', inn: '0001234567' }])
+    );
 
     const backup = createBackup();
 
@@ -152,6 +189,60 @@ describe('restore backup', () => {
 
     expect(result.ok).toBe(false);
     expect(storage.getItem(STORAGE_KEYS.ORGANIZATIONS)).toBe(before);
+  });
+
+  it('rejects malformed collection shape (object instead of array) without writing', () => {
+    seedStorage();
+    const before = storage.getItem(STORAGE_KEYS.ORGANIZATIONS);
+    const envelope = createBackup();
+    envelope.data[STORAGE_KEYS.ORGANIZATIONS] = {};
+
+    const result = restoreBackup(JSON.stringify(envelope));
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join(' ')).toMatch(/массивом/i);
+    expect(storage.getItem(STORAGE_KEYS.ORGANIZATIONS)).toBe(before);
+  });
+
+  it('rejects malformed record missing required fields without writing', () => {
+    seedStorage();
+    const before = storage.getItem(STORAGE_KEYS.ORGANIZATIONS);
+    const envelope = createBackup();
+    envelope.data[STORAGE_KEYS.ORGANIZATIONS] = [{ id: 'org-bad', inn: '7707083893' }];
+
+    const result = restoreBackup(JSON.stringify(envelope));
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join(' ')).toMatch(/name/i);
+    expect(storage.getItem(STORAGE_KEYS.ORGANIZATIONS)).toBe(before);
+  });
+
+  it('rejects non-object section for singleton settings without writing', () => {
+    seedStorage();
+    const before = storage.getItem(STORAGE_KEYS.SETTINGS);
+    const envelope = createBackup();
+    envelope.data[STORAGE_KEYS.SETTINGS] = ['invalid'];
+
+    const result = restoreBackup(JSON.stringify(envelope));
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join(' ')).toMatch(/объектом/i);
+    expect(storage.getItem(STORAGE_KEYS.SETTINGS)).toBe(before);
+  });
+
+  it('rejects dangling organizationId references across collections without writing', () => {
+    seedStorage();
+    const before = storage.getItem(STORAGE_KEYS.HAZARD_OBJECTS);
+    const envelope = createBackup();
+    envelope.data[STORAGE_KEYS.HAZARD_OBJECTS] = [
+      { id: 'opo-orphan', organizationId: 'org-missing', name: 'ОПО без организации' },
+    ];
+
+    const result = restoreBackup(JSON.stringify(envelope));
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join(' ')).toMatch(/org-missing/);
+    expect(storage.getItem(STORAGE_KEYS.HAZARD_OBJECTS)).toBe(before);
   });
 
   it('does not write unknown keys from a backup', () => {

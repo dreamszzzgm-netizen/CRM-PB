@@ -1,10 +1,19 @@
 import { TableScrollArea } from '@/components/ui/table-scroll-area';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { exportExpertisesXLS } from '../../lib/export-xls';
+import { exportExpertisesCSV } from '../../lib/export-csv';
 import { getExpertiseTypeLabel } from '../../lib/expertise-draft';
 import { formatZepbDate, isZepbUnlimitedDate } from '../../lib/zepb-import';
 import { getVisibleConfigItems } from '../../lib/ui-config';
+import {
+  areAllRowsSelected,
+  areSomeRowsSelected,
+  partitionSelectedExpertiseRows,
+  pruneSelectedRowKeys,
+  toggleRowKeySelection,
+  toggleSelectAllRowKeys,
+} from '../../lib/expertise-bulk';
 import {
   buildExpertiseUnifiedRows,
   countExpertiseUnifiedRows,
@@ -20,12 +29,19 @@ import {
   type ExpertiseUnifiedStatusFilter,
   type ExpertiseUnifiedStatusTone,
 } from '../../lib/expertise-unified';
-import { Expertise, HazardObject, Organization, ZepbRegistryRecord } from '../../types';
+import {
+  Expertise,
+  ExpertiseStatusVerdict,
+  HazardObject,
+  Organization,
+  ZepbRegistryRecord,
+} from '../../types';
 import { SmartImportModal } from './SmartImportModal';
 import { ExpertiseCardModal } from './ExpertiseCardModal';
 import { ExpertiseEmailModal } from './ExpertiseEmailModal';
 import { ExpertiseUnifiedRowDetails } from './ExpertiseUnifiedRowDetails';
 import { ExpertiseMonthlyWorkloadChart } from './ExpertiseMonthlyWorkloadChart';
+import { ExpertiseBulkActionBar } from './ExpertiseBulkActionBar';
 import { ZepbBindModal } from './ZepbBindModal';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
 import {
@@ -67,15 +83,15 @@ interface StatusVisualMeta {
 const STATUS_VISUAL_META: Record<ExpertiseUnifiedStatusTone, StatusVisualMeta> = {
   in_progress: {
     badgeClass:
-      'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70',
-    dotClass: 'bg-amber-500',
-    rowBorderClass: 'border-l-amber-500',
+      'bg-amber-50/90 text-[#965510] border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70',
+    dotClass: 'bg-[#965510] dark:bg-amber-400',
+    rowBorderClass: 'border-l-[#965510] dark:border-l-amber-500',
     Icon: Clock,
     hint: 'В работе / на оформлении',
   },
   approved: {
     badgeClass:
-      'bg-blue-50 text-[#0358A1] border-blue-200 dark:bg-blue-950/50 dark:text-sky-300 dark:border-blue-800/70',
+      'bg-[#E8EFF3] text-[#0358A1] border-[#0358A1]/25 dark:bg-blue-950/50 dark:text-sky-300 dark:border-blue-800/70',
     dotClass: 'bg-[#0358A1] dark:bg-sky-400',
     rowBorderClass: 'border-l-[#0358A1] dark:border-l-sky-400',
     Icon: CheckCircle2,
@@ -83,41 +99,41 @@ const STATUS_VISUAL_META: Record<ExpertiseUnifiedStatusTone, StatusVisualMeta> =
   },
   registered: {
     badgeClass:
-      'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
-    dotClass: 'bg-emerald-500',
-    rowBorderClass: 'border-l-emerald-500',
+      'bg-emerald-50/90 text-[#0E7354] border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
+    dotClass: 'bg-[#0E7354] dark:bg-emerald-400',
+    rowBorderClass: 'border-l-[#0E7354] dark:border-l-emerald-500',
     Icon: ShieldCheck,
     hint: 'Завершена и внесена в реестр РТН',
   },
   registry: {
     badgeClass:
-      'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/70',
-    dotClass: 'bg-sky-500',
-    rowBorderClass: 'border-l-sky-500',
+      'bg-sky-50 text-[#0358A1] border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/70',
+    dotClass: 'bg-[#0358A1] dark:bg-sky-400',
+    rowBorderClass: 'border-l-[#0358A1] dark:border-l-sky-400',
     Icon: ShieldCheck,
     hint: 'Действующая запись реестра ЗЭПБ',
   },
   expired: {
     badgeClass:
-      'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
-    dotClass: 'bg-rose-500',
-    rowBorderClass: 'border-l-rose-500',
+      'bg-rose-50/90 text-[#BA2138] border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
+    dotClass: 'bg-[#BA2138] dark:bg-rose-400',
+    rowBorderClass: 'border-l-[#BA2138] dark:border-l-rose-500',
     Icon: AlertTriangle,
     hint: 'Просрочена / истёк срок действия',
   },
   excluded: {
     badgeClass:
-      'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
-    dotClass: 'bg-rose-600',
-    rowBorderClass: 'border-l-rose-600',
+      'bg-rose-50/90 text-[#BA2138] border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
+    dotClass: 'bg-[#BA2138] dark:bg-rose-500',
+    rowBorderClass: 'border-l-[#BA2138] dark:border-l-rose-600',
     Icon: Ban,
     hint: 'Исключена из реестра',
   },
   rejected: {
     badgeClass:
-      'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
-    dotClass: 'bg-slate-400',
-    rowBorderClass: 'border-l-slate-400',
+      'bg-[#F5F7FA] text-[#345064] border-[#DFE6ED] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+    dotClass: 'bg-[#345064]/65 dark:bg-slate-400',
+    rowBorderClass: 'border-l-[#345064]/50 dark:border-l-slate-500',
     Icon: XCircle,
     hint: 'Отклонена',
   },
@@ -132,66 +148,66 @@ const STATUS_LEGEND_CHIPS: Array<{
   {
     id: 'all',
     label: 'Все статусы',
-    dotClass: 'bg-slate-400',
+    dotClass: 'bg-[#345064]/60 dark:bg-slate-400',
     activeClass:
       'bg-[#15324B] text-white border-[#15324B] dark:bg-sky-600 dark:border-sky-600',
   },
   {
     id: 'in_progress',
     label: 'На оформлении',
-    dotClass: 'bg-amber-500',
+    dotClass: 'bg-[#965510] dark:bg-amber-400',
     activeClass:
-      'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700',
+      'bg-amber-50 text-[#965510] border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700',
   },
   {
     id: 'approved',
     label: 'Оформлено',
     dotClass: 'bg-[#0358A1] dark:bg-sky-400',
     activeClass:
-      'bg-blue-100 text-[#0358A1] border-blue-300 dark:bg-blue-950/70 dark:text-sky-200 dark:border-blue-700',
+      'bg-[#E8EFF3] text-[#0358A1] border-[#0358A1]/35 dark:bg-blue-950/70 dark:text-sky-200 dark:border-blue-700',
   },
   {
     id: 'registered',
     label: 'В реестре',
-    dotClass: 'bg-emerald-500',
+    dotClass: 'bg-[#0E7354] dark:bg-emerald-400',
     activeClass:
-      'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700',
+      'bg-emerald-50 text-[#0E7354] border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700',
   },
   {
     id: 'expired',
     label: 'Просрочена / истёк срок',
-    dotClass: 'bg-rose-500',
+    dotClass: 'bg-[#BA2138] dark:bg-rose-400',
     activeClass:
-      'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-700',
+      'bg-rose-50 text-[#BA2138] border-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-700',
   },
   {
     id: 'rejected',
     label: 'Отклонено',
-    dotClass: 'bg-slate-400',
+    dotClass: 'bg-[#345064]/65 dark:bg-slate-400',
     activeClass:
-      'bg-slate-200 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-600',
+      'bg-[#E8EFF3] text-[#15324B] border-[#DFE6ED] dark:bg-slate-800 dark:text-slate-100 dark:border-slate-600',
   },
   {
     id: 'excluded',
     label: 'Исключено',
-    dotClass: 'bg-rose-600',
+    dotClass: 'bg-[#BA2138] dark:bg-rose-500',
     activeClass:
-      'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-700',
+      'bg-rose-50 text-[#BA2138] border-rose-300 dark:bg-rose-950/70 dark:text-rose-200 dark:border-rose-700',
   },
 ];
 
 const SOURCE_BADGE: Record<ExpertiseUnifiedSource, { label: string; cls: string }> = {
   own: {
     label: 'Своя',
-    cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    cls: 'bg-[#F5F7FA] text-[#345064] border border-[#DFE6ED] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
   },
   merged: {
     label: 'Своя + импорт',
-    cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+    cls: 'bg-emerald-50/90 text-[#0E7354] border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70',
   },
   imported: {
     label: 'Импорт',
-    cls: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
+    cls: 'bg-[#E8EFF3] text-[#0358A1] border border-[#0358A1]/25 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/70',
   },
 };
 
@@ -210,6 +226,8 @@ export const ExpertisesView: React.FC = () => {
     setActiveTab,
     createOrUpdateExp,
     deleteExp,
+    bulkUpdateExpertisesStatus,
+    bulkDeleteExpertisesAndRegistry,
     linkZepbToExpertise,
     deleteZepbRecord,
     addToast,
@@ -242,6 +260,8 @@ export const ExpertisesView: React.FC = () => {
   const [expStatusFilter, setExpStatusFilter] =
     useState<ExpertiseUnifiedStatusFilter>('all');
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+  const [rawSelectedKeys, setRawSelectedKeys] = useState<string[]>([]);
+  const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
   const [recordToBind, setRecordToBind] = useState<ZepbRegistryRecord | null>(null);
   const [recordToDelete, setRecordToDelete] = useState<ZepbRegistryRecord | null>(null);
   const [expertiseToDelete, setExpertiseToDelete] = useState<Expertise | null>(null);
@@ -294,6 +314,40 @@ export const ExpertisesView: React.FC = () => {
     });
   }, [rows, sourceFilter, expStatusFilter, globalSearch]);
 
+  const selectedKeys = useMemo(
+    () => pruneSelectedRowKeys(rawSelectedKeys, filteredRows),
+    [rawSelectedKeys, filteredRows]
+  );
+
+  const selectedKeySet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
+
+  const selectedRows = useMemo(
+    () => filteredRows.filter((row) => selectedKeySet.has(row.key)),
+    [filteredRows, selectedKeySet]
+  );
+
+  const partitionedSelection = useMemo(
+    () => partitionSelectedExpertiseRows(selectedRows),
+    [selectedRows]
+  );
+
+  const allFilteredSelected = useMemo(
+    () => areAllRowsSelected(selectedKeys, filteredRows),
+    [selectedKeys, filteredRows]
+  );
+
+  const someFilteredSelected = useMemo(
+    () => areSomeRowsSelected(selectedKeys, filteredRows),
+    [selectedKeys, filteredRows]
+  );
+
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someFilteredSelected;
+    }
+  }, [someFilteredSelected]);
+
   const hasLocalFilters =
     sourceFilter !== 'all' ||
     expStatusFilter !== 'all';
@@ -304,6 +358,66 @@ export const ExpertisesView: React.FC = () => {
     setSourceFilter('all');
     setExpStatusFilter('all');
     if (globalSearch) setGlobalSearch('');
+  };
+
+  const handleToggleSelectRow = (rowKey: string) => {
+    setRawSelectedKeys((prev) =>
+      toggleRowKeySelection(pruneSelectedRowKeys(prev, filteredRows), rowKey)
+    );
+  };
+
+  const handleToggleSelectAllRows = () => {
+    setRawSelectedKeys((prev) =>
+      toggleSelectAllRowKeys(pruneSelectedRowKeys(prev, filteredRows), filteredRows)
+    );
+  };
+
+  const handleSelectAllFiltered = () => {
+    setRawSelectedKeys(filteredRows.map((row) => row.key));
+  };
+
+  const handleClearSelection = () => {
+    setRawSelectedKeys([]);
+  };
+
+  const handleBulkExport = (format: 'xlsx' | 'csv') => {
+    if (selectedRows.length === 0) return;
+    const result =
+      format === 'xlsx'
+        ? exportExpertisesXLS(selectedRows, { scopeLabel: 'выбранные' })
+        : exportExpertisesCSV(selectedRows, { scopeLabel: 'выбранные' });
+
+    addToast({
+      type: 'success',
+      title: `Экспорт в ${format === 'xlsx' ? 'Excel' : 'CSV'} выполнен`,
+      message: `Выгружено записей: ${result.count} (${result.fileName})`,
+    });
+  };
+
+  const handleBulkStatusChange = (status: ExpertiseStatusVerdict) => {
+    if (partitionedSelection.expertiseIds.length === 0) return;
+    bulkUpdateExpertisesStatus(partitionedSelection.expertiseIds, status);
+  };
+
+  const handleBulkDeleteConfirm = () => {
+    const { expertiseIds, importedRecordIds } = partitionedSelection;
+    if (expertiseIds.length === 0 && importedRecordIds.length === 0) {
+      setIsBulkDeleteOpen(false);
+      return;
+    }
+    const deleted = bulkDeleteExpertisesAndRegistry({
+      expertiseIds,
+      zepbRecordIds: importedRecordIds,
+    });
+    if (
+      activeCardKey &&
+      (deleted.deletedExpertiseIds.some((id) => activeCardKey === `exp:${id}`) ||
+        deleted.deletedZepbIds.some((id) => activeCardKey === `zepb:${id}`))
+    ) {
+      setActiveCardKey(null);
+    }
+    setRawSelectedKeys([]);
+    setIsBulkDeleteOpen(false);
   };
 
   const handleExportExcel = () => {
@@ -361,7 +475,6 @@ export const ExpertisesView: React.FC = () => {
   const renderCell = (
     row: ExpertiseUnifiedRow,
     colId: string,
-    colIndex: number,
     deadline: ReturnType<typeof resolveExpertiseDeadlineIndicator>,
     isOverdue: boolean,
     isExpiringSoon: boolean
@@ -369,16 +482,7 @@ export const ExpertisesView: React.FC = () => {
     const sourceBadge = SOURCE_BADGE[row.source];
     const statusMeta = STATUS_VISUAL_META[row.status.tone];
     const StatusIcon = statusMeta.Icon;
-    const accentBorderClass =
-      colIndex === 0
-        ? `border-l-[3px] ${
-            isOverdue
-              ? 'border-l-rose-500'
-              : isExpiringSoon
-              ? 'border-l-amber-500'
-              : statusMeta.rowBorderClass
-          }`
-        : '';
+    const accentBorderClass = '';
 
     switch (colId) {
       case 'expand': {
@@ -969,112 +1073,176 @@ export const ExpertisesView: React.FC = () => {
             )}
           </div>
         ) : (
-          <TableScrollArea className="overflow-x-auto" title="Таблица прокручивается по горизонтали">
-            <table className="w-full text-left text-[13px]">
-              <colgroup>
-                {visibleColumns.map((col) => (
-                  <col key={col.id} className={COLUMN_PRIORITY[col.id] || ''} />
-                ))}
-              </colgroup>
-              <thead className="bg-[#F5F7FA] dark:bg-slate-800/80 border-b border-[#DFE6ED] dark:border-slate-800 text-[12px] font-semibold uppercase tracking-wider text-[#345064] dark:text-slate-400">
-                <tr>
+          <div>
+            {selectedKeys.length > 0 && (
+              <ExpertiseBulkActionBar
+                selectedCount={selectedKeys.length}
+                totalFilteredCount={filteredRows.length}
+                ownExpertiseCount={partitionedSelection.ownExpertises.length}
+                importedRecordCount={partitionedSelection.importedRecordIds.length}
+                isReadOnly={!canEdit}
+                onExportSelected={handleBulkExport}
+                onChangeStatus={handleBulkStatusChange}
+                onComposeEmailForSingle={
+                  partitionedSelection.ownExpertises.length === 1
+                    ? () =>
+                        setEmailModalState({
+                          isOpen: true,
+                          expertise: partitionedSelection.ownExpertises[0],
+                        })
+                    : undefined
+                }
+                onDeleteSelected={() => setIsBulkDeleteOpen(true)}
+                onSelectAllFiltered={handleSelectAllFiltered}
+                onClearSelection={handleClearSelection}
+              />
+            )}
+            <TableScrollArea className="overflow-x-auto" title="Таблица прокручивается по горизонтали">
+              <table className="w-full text-left text-[13px]">
+                <colgroup>
+                  <col className="w-9" />
                   {visibleColumns.map((col) => (
-                    <th
-                      key={col.id}
-                      className={`py-2.5 px-3 whitespace-nowrap ${
-                        col.id === 'linkedZepb' ||
-                        col.id === 'actions' ||
-                        col.id === 'expand' ||
-                        col.id === 'source'
-                          ? 'text-center'
-                          : ''
-                      } ${
-                        col.id === 'actions'
-                          ? 'sticky right-0 z-30 bg-[#F5F7FA] dark:bg-slate-800/95 border-l border-[#DFE6ED]/70 dark:border-slate-700/70 shadow-[-8px_0_12px_-10px_rgba(21,50,75,0.35)]'
-                          : ''
-                      }`}
-                    >
-                      {col.id === 'expand' ? '' : col.label}
-                    </th>
+                    <col key={col.id} className={COLUMN_PRIORITY[col.id] || ''} />
                   ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#DFE6ED] dark:divide-slate-800/80">
-                {filteredRows.map((row) => {
-                  const isExpanded = Boolean(expandedKeys[row.key]);
-                  const deadline = resolveExpertiseDeadlineIndicator(
-                    row.fields.termUntil,
-                    row.status.tone
-                  );
-                  const isOverdue =
-                    row.status.tone === 'expired' ||
-                    (row.status.tone !== 'rejected' &&
-                      row.status.tone !== 'excluded' &&
-                      deadline.state === 'expired');
-                  const isExpiringSoon =
-                    !isOverdue &&
-                    row.status.tone !== 'rejected' &&
-                    row.status.tone !== 'excluded' &&
-                    deadline.state === 'expiring';
-
-                  return (
-                    <React.Fragment key={row.key}>
-                      <tr
-                        onDoubleClick={(e) => {
-                          if (isInteractiveTableTarget(e.target)) return;
-                          setActiveCardKey(row.key);
-                        }}
-                        title={
-                          row.expertise
-                            ? 'Дважды нажмите на строку, чтобы открыть карточку экспертизы'
-                            : 'Дважды нажмите на строку, чтобы открыть карточку записи ЗЭПБ'
-                        }
-                        className={`transition-colors align-top cursor-pointer ${
-                          isOverdue
-                            ? 'bg-rose-50/35 dark:bg-rose-950/15 hover:bg-rose-50/60 dark:hover:bg-rose-950/25'
-                            : 'bg-white dark:bg-slate-900 hover:bg-blue-50/25 dark:hover:bg-slate-800/40'
+                </colgroup>
+                <thead className="bg-[#F5F7FA] dark:bg-slate-800/80 border-b border-[#DFE6ED] dark:border-slate-800 text-[12px] font-semibold uppercase tracking-wider text-[#345064] dark:text-slate-400">
+                  <tr>
+                    <th className="w-9 py-2.5 pl-3.5 pr-1.5">
+                      <input
+                        ref={selectAllRef}
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={handleToggleSelectAllRows}
+                        aria-label="Выбрать все экспертизы в таблице"
+                        className="w-4 h-4 rounded border-[#DFE6ED] dark:border-slate-600 text-[#0358A1] focus:ring-[#0358A1] cursor-pointer align-middle"
+                      />
+                    </th>
+                    {visibleColumns.map((col) => (
+                      <th
+                        key={col.id}
+                        className={`py-2.5 px-3 whitespace-nowrap ${
+                          col.id === 'linkedZepb' ||
+                          col.id === 'actions' ||
+                          col.id === 'expand' ||
+                          col.id === 'source'
+                            ? 'text-center'
+                            : ''
+                        } ${
+                          col.id === 'actions'
+                            ? 'sticky right-0 z-30 bg-[#F5F7FA] dark:bg-slate-800/95 border-l border-[#DFE6ED]/70 dark:border-slate-700/70 shadow-[-8px_0_12px_-10px_rgba(21,50,75,0.35)]'
+                            : ''
                         }`}
                       >
-                        {visibleColumns.map((col, colIndex) =>
-                          renderCell(
-                            row,
-                            col.id,
-                            colIndex,
-                            deadline,
-                            isOverdue,
-                            isExpiringSoon
-                          )
-                        )}
-                      </tr>
-                      {isExpanded && (
-                        <tr className="bg-slate-50/80 dark:bg-slate-900/60">
+                        {col.id === 'expand' ? '' : col.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#DFE6ED] dark:divide-slate-800/80">
+                  {filteredRows.map((row) => {
+                    const isExpanded = Boolean(expandedKeys[row.key]);
+                    const isRowSelected = selectedKeySet.has(row.key);
+                    const deadline = resolveExpertiseDeadlineIndicator(
+                      row.fields.termUntil,
+                      row.status.tone
+                    );
+                    const isOverdue =
+                      row.status.tone === 'expired' ||
+                      (row.status.tone !== 'rejected' &&
+                        row.status.tone !== 'excluded' &&
+                        deadline.state === 'expired');
+                    const isExpiringSoon =
+                      !isOverdue &&
+                      row.status.tone !== 'rejected' &&
+                      row.status.tone !== 'excluded' &&
+                      deadline.state === 'expiring';
+                    const statusMeta = STATUS_VISUAL_META[row.status.tone];
+                    const rowAccentBorderClass = `border-l-[3px] ${
+                      isOverdue
+                        ? 'border-l-rose-500'
+                        : isExpiringSoon
+                        ? 'border-l-amber-500'
+                        : statusMeta.rowBorderClass
+                    }`;
+
+                    return (
+                      <React.Fragment key={row.key}>
+                        <tr
+                          onDoubleClick={(e) => {
+                            if (isInteractiveTableTarget(e.target)) return;
+                            setActiveCardKey(row.key);
+                          }}
+                          title={
+                            row.expertise
+                              ? 'Дважды нажмите на строку, чтобы открыть карточку экспертизы'
+                              : 'Дважды нажмите на строку, чтобы открыть карточку записи ЗЭПБ'
+                          }
+                          className={`transition-colors align-top cursor-pointer ${
+                            isRowSelected
+                              ? 'bg-[#E8EFF3]/70 dark:bg-sky-950/35 hover:bg-[#E8EFF3] dark:hover:bg-sky-950/45'
+                              : isOverdue
+                              ? 'bg-rose-50/35 dark:bg-rose-950/15 hover:bg-rose-50/60 dark:hover:bg-rose-950/25'
+                              : 'bg-white dark:bg-slate-900 hover:bg-blue-50/25 dark:hover:bg-slate-800/40'
+                          }`}
+                        >
                           <td
-                            colSpan={Math.max(visibleColumns.length, 1)}
-                            className="px-6 py-4"
+                            className={`w-9 py-3 pl-3.5 pr-1.5 ${rowAccentBorderClass}`}
+                            onClick={(e) => e.stopPropagation()}
+                            onDoubleClick={(e) => e.stopPropagation()}
                           >
-                            <ExpertiseUnifiedRowDetails
-                              row={row}
-                              canEdit={canEdit}
-                              onUnlinkRecord={(recordId) =>
-                                linkZepbToExpertise(recordId, null)
-                              }
-                              onDeleteRecord={(recordId) => {
-                                const record = row.registryRecords.find(
-                                  (item) => item.id === recordId
-                                );
-                                if (record) setRecordToDelete(record);
-                              }}
-                              onOpenOrganization={openOrganization}
+                            <input
+                              type="checkbox"
+                              checked={isRowSelected}
+                              onChange={() => handleToggleSelectRow(row.key)}
+                              aria-label={`Выбрать экспертизу «${
+                                row.fields.zepbName ||
+                                row.fields.conclusionNumber ||
+                                row.fields.regNumber ||
+                                row.key
+                              }»`}
+                              className="w-4 h-4 rounded border-[#DFE6ED] dark:border-slate-600 text-[#0358A1] focus:ring-[#0358A1] cursor-pointer align-middle"
                             />
                           </td>
+                          {visibleColumns.map((col) =>
+                            renderCell(
+                              row,
+                              col.id,
+                              deadline,
+                              isOverdue,
+                              isExpiringSoon
+                            )
+                          )}
                         </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </TableScrollArea>
+                        {isExpanded && (
+                          <tr className="bg-slate-50/80 dark:bg-slate-900/60">
+                            <td
+                              colSpan={Math.max(visibleColumns.length + 1, 1)}
+                              className="px-6 py-4"
+                            >
+                              <ExpertiseUnifiedRowDetails
+                                row={row}
+                                canEdit={canEdit}
+                                onUnlinkRecord={(recordId) =>
+                                  linkZepbToExpertise(recordId, null)
+                                }
+                                onDeleteRecord={(recordId) => {
+                                  const record = row.registryRecords.find(
+                                    (item) => item.id === recordId
+                                  );
+                                  if (record) setRecordToDelete(record);
+                                }}
+                                onOpenOrganization={openOrganization}
+                              />
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </TableScrollArea>
+          </div>
         )}
       </div>
 
@@ -1258,6 +1426,27 @@ export const ExpertisesView: React.FC = () => {
           }
           setExpertiseToDelete(null);
         }}
+      />
+
+      <ConfirmDialog
+        isOpen={isBulkDeleteOpen}
+        zIndexClass="z-[80]"
+        title="Удаление выбранных записей"
+        message={(() => {
+          const expCount = partitionedSelection.expertiseIds.length;
+          const zepbCount = partitionedSelection.importedRecordIds.length;
+          if (expCount > 0 && zepbCount > 0) {
+            return `Вы действительно хотите удалить выбранные экспертизы CRM (${expCount} шт.) и импортированные записи реестра ЗЭПБ (${zepbCount} шт.)? Привязанные к удаляемым экспертизам записи ЗЭПБ останутся в реестре без привязки.`;
+          }
+          if (expCount > 0) {
+            return `Вы действительно хотите удалить выбранные экспертизы CRM (${expCount} шт.)? Привязанные записи реестра ЗЭПБ останутся в реестре без привязки.`;
+          }
+          return `Вы действительно хотите удалить выбранные записи из реестра ЗЭПБ (${zepbCount} шт.)?`;
+        })()}
+        confirmText={`Удалить (${selectedKeys.length})`}
+        isDestructive
+        onCancel={() => setIsBulkDeleteOpen(false)}
+        onConfirm={handleBulkDeleteConfirm}
       />
     </div>
   );

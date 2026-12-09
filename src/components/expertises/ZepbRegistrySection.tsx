@@ -451,18 +451,18 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       return (
                         <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
                           {unlimited ? (
-                            <span className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full border border-sky-200 dark:border-sky-800/70 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-300 font-semibold">
+                            <span className="inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full border border-[#0358A1]/25 dark:border-sky-800/70 bg-[#E8EFF3] dark:bg-sky-950/50 text-[#0358A1] dark:text-sky-300 font-semibold">
                               <CheckCircle2 className="w-3 h-3 shrink-0" />
                               <span>Бессрочно</span>
                             </span>
                           ) : (
                             <div className="space-y-1">
-                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#15324B] dark:text-slate-200 tabular-nums">
                                 {formatZepbDate(rec.termUntil)}
                               </span>
                               {deadline.state === 'expired' && (
                                 <div>
-                                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded-md border bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70 font-semibold">
+                                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded-md border bg-rose-50/90 text-[#BA2138] border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70 font-semibold">
                                     <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
                                     <span>{deadline.label}</span>
                                   </span>
@@ -470,14 +470,14 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                               )}
                               {deadline.state === 'expiring' && (
                                 <div>
-                                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded-md border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70 font-semibold">
+                                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded-md border bg-amber-50/90 text-[#965510] border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70 font-semibold">
                                     <Clock className="w-2.5 h-2.5 shrink-0" />
                                     <span>{deadline.label}</span>
                                   </span>
                                 </div>
                               )}
                               {deadline.state === 'ok' && (
-                                <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium inline-flex items-center gap-1">
+                                <div className="text-[10px] text-[#0E7354] dark:text-emerald-400 font-medium inline-flex items-center gap-1">
                                   <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
                                   <span>{deadline.label}</span>
                                 </div>
@@ -542,7 +542,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       return (
                         <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
                           {rec.exclusionDate ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 font-medium">
+                            <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border border-rose-200 bg-rose-50/90 dark:bg-rose-950/50 dark:border-rose-800/70 text-[#BA2138] dark:text-rose-300 font-medium">
                               <Ban className="w-2.5 h-2.5" />
                               {formatZepbDate(rec.exclusionDate)}
                             </span>
@@ -556,11 +556,11 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                         <td key={colId} className={`py-3 px-3 min-w-[190px] ${accentBorderClass}`}>
                           {linkedExp ? (
                             <div className="space-y-1">
-                              <div className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold">
+                              <div className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50/90 dark:bg-emerald-950/60 dark:border-emerald-800/70 text-[#0E7354] dark:text-emerald-300 font-semibold">
                                 <CheckCircle2 className="w-3 h-3" />
                                 <span>{linkedExp.conclusionNumber || 'ЭПБ'}</span>
                               </div>
-                              <div className="text-[11px] text-slate-700 dark:text-slate-300 line-clamp-1 font-medium">
+                              <div className="text-[11px] text-[#15324B] dark:text-slate-300 line-clamp-1 font-medium">
                                 {linkedExp.name}
                               </div>
                               {linkedOrg && (
@@ -570,14 +570,14 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                                     setSelectedOrgId(linkedOrg.id);
                                     setActiveTab('organizations');
                                   }}
-                                  className="text-[10px] text-blue-600 hover:underline cursor-pointer"
+                                  className="text-[10px] text-[#0358A1] dark:text-sky-400 hover:underline cursor-pointer"
                                 >
                                   {linkedOrg.name}
                                 </button>
                               )}
                             </div>
                           ) : (
-                            <span className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500">
+                            <span className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full border border-[#DFE6ED] bg-[#F5F7FA] dark:bg-slate-800 dark:border-slate-700 text-[#345064] dark:text-slate-400">
                               Не привязана
                             </span>
                           )}

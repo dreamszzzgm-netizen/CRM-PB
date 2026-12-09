@@ -80,9 +80,12 @@ function evaluateOrgStatusForExport(
   return { state, expiredCount, expiringCount };
 }
 
-function escapeCsvCell(value: string | number): string {
+const CSV_FORMULA_PREFIX_RE = /^[\s\u00A0]*[=+\-@\t\r]/;
+
+export function escapeCsvCell(value: unknown): string {
   const str = String(value ?? '').replace(/\r?\n|\r/g, ' ');
-  return `"${str.replace(/"/g, '""')}"`;
+  const neutralized = CSV_FORMULA_PREFIX_RE.test(str) ? `'${str}` : str;
+  return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
 function formatDateRu(value?: string): string {

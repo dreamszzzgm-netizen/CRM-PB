@@ -27,6 +27,12 @@ import { TaskQuickFilters } from './TaskQuickFilters';
 import { FilterTokenBar } from './FilterTokenBar';
 import { TaskList } from './TaskList';
 import { TaskKanban } from './TaskKanban';
+import { TaskBulkActionsBar } from './TaskBulkActionsBar';
+import {
+  pruneSelectedTaskIds,
+  toggleSelectAllTaskIds,
+  toggleTaskIdSelection,
+} from '../../lib/task-bulk';
 import { TaskDialog } from './TaskDialog';
 import { TaskDetailPanel } from './TaskDetailPanel';
 import { ProjectTemplateModal } from './ProjectTemplateModal';
@@ -48,6 +54,9 @@ export const TasksView: React.FC = () => {
     isProjectTemplateOpen,
     setIsProjectTemplateOpen,
     deleteTask,
+    bulkUpdateTasksStatus,
+    bulkUpdateTasksAssignee,
+    bulkDeleteTasks,
     globalSearch,
     setGlobalSearch,
     currentUser,
@@ -93,6 +102,8 @@ export const TasksView: React.FC = () => {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
+  const [isBulkDeleteConfirmOpen, setIsBulkDeleteConfirmOpen] = useState(false);
+  const [rawSelectedTaskIds, setRawSelectedTaskIds] = useState<string[]>([]);
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
 
@@ -157,6 +168,57 @@ export const TasksView: React.FC = () => {
     () => sortTasks(filteredTasks, sortBy, sortOrder),
     [filteredTasks, sortBy, sortOrder]
   );
+
+  const selectedTaskIds = useMemo(
+    () => (isReadOnly ? [] : pruneSelectedTaskIds(rawSelectedTaskIds, sortedTasks)),
+    [isReadOnly, rawSelectedTaskIds, sortedTasks]
+  );
+
+  const handleToggleSelectTask = (taskId: string) => {
+    setRawSelectedTaskIds((prev) =>
+      toggleTaskIdSelection(pruneSelectedTaskIds(prev, sortedTasks), taskId)
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    setRawSelectedTaskIds((prev) =>
+      toggleSelectAllTaskIds(pruneSelectedTaskIds(prev, sortedTasks), sortedTasks)
+    );
+  };
+
+  const handleSelectAllVisible = () => {
+    setRawSelectedTaskIds(sortedTasks.map((task) => task.id));
+  };
+
+  const handleClearSelection = () => {
+    setRawSelectedTaskIds([]);
+  };
+
+  const handleBulkStatusChange = (status: TaskStatus) => {
+    if (selectedTaskIds.length === 0) return;
+    bulkUpdateTasksStatus(selectedTaskIds, status);
+  };
+
+  const handleBulkAssigneeChange = (assigneeId: string) => {
+    if (selectedTaskIds.length === 0) return;
+    bulkUpdateTasksAssignee(selectedTaskIds, assigneeId);
+  };
+
+  const handleConfirmBulkDelete = () => {
+    if (selectedTaskIds.length === 0) {
+      setIsBulkDeleteConfirmOpen(false);
+      return;
+    }
+    const targetIds = [...selectedTaskIds];
+    const deletedCount = bulkDeleteTasks(targetIds);
+    if (deletedCount > 0) {
+      if (detailTaskId && targetIds.includes(detailTaskId)) {
+        setDetailTaskId(null);
+      }
+      setRawSelectedTaskIds([]);
+    }
+    setIsBulkDeleteConfirmOpen(false);
+  };
 
   const filterTokens = useMemo(
     () => buildFilterTokens(filters, organizations, users),
@@ -394,6 +456,21 @@ export const TasksView: React.FC = () => {
         </div>
       </div>
 
+      {/* Bulk Selection Bar */}
+      {!isReadOnly && sortedTasks.length > 0 && selectedTaskIds.length > 0 && (
+        <TaskBulkActionsBar
+          selectedCount={selectedTaskIds.length}
+          totalCount={sortedTasks.length}
+          users={users}
+          isReadOnly={isReadOnly}
+          onSelectAll={handleSelectAllVisible}
+          onClearSelection={handleClearSelection}
+          onChangeStatus={handleBulkStatusChange}
+          onChangeAssignee={handleBulkAssigneeChange}
+          onDeleteSelected={() => setIsBulkDeleteConfirmOpen(true)}
+        />
+      )}
+
       {/* Main Content: Empty State or Kanban/List */}
       <div className="min-w-0">
         {sortedTasks.length === 0 ? (
@@ -440,6 +517,9 @@ export const TasksView: React.FC = () => {
           <TaskKanban
             tasks={sortedTasks}
             selectedTaskId={detailTask?.id || null}
+            selectedTaskIds={selectedTaskIds}
+            onToggleSelectTask={handleToggleSelectTask}
+            onToggleSelectAll={handleToggleSelectAll}
             swimlaneBy={kanbanSwimlaneBy}
             onSwimlaneByChange={handleKanbanSwimlaneByChange}
             onOpenTask={(id) => setDetailTaskId(id)}
@@ -448,6 +528,9 @@ export const TasksView: React.FC = () => {
           <TaskList
             tasks={sortedTasks}
             selectedTaskId={detailTask?.id || null}
+            selectedTaskIds={selectedTaskIds}
+            onToggleSelectTask={handleToggleSelectTask}
+            onToggleSelectAll={handleToggleSelectAll}
             sortBy={sortBy}
             sortOrder={sortOrder}
             onSortColumn={handleSortColumn}
@@ -499,6 +582,17 @@ export const TasksView: React.FC = () => {
           }
         }}
         onCancel={() => setTaskToDelete(null)}
+      />
+
+      {/* Bulk Delete Confirmation */}
+      <ConfirmDialog
+        isOpen={isBulkDeleteConfirmOpen}
+        title="Удаление выбранных задач"
+        message={`Вы действительно хотите удалить выбранные задачи (${selectedTaskIds.length} шт.)? Все чек-листы и комментарии этих задач будут удалены без возможности восстановления.`}
+        confirmText={`Удалить (${selectedTaskIds.length})`}
+        isDestructive
+        onConfirm={handleConfirmBulkDelete}
+        onCancel={() => setIsBulkDeleteConfirmOpen(false)}
       />
 
       <TableColumnsConfigModal

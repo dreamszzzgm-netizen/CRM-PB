@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { PROJECT_STATUS_META } from '../../lib/project-management';
 import {
   Search,
   X,
@@ -8,20 +7,21 @@ import {
   ShieldAlert,
   FileCheck2,
   CheckSquare,
-  FolderKanban,
-  Sparkles,
 } from 'lucide-react';
 import {
   AppleSpotlight,
   type SpotlightSearchResult,
   type SpotlightShortcut,
 } from '@/components/ui/apple-spotlight';
-
-type SearchCategory = 'organization' | 'opo' | 'expertise' | 'task' | 'project';
+import {
+  selectBalancedSpotlightResults,
+  SPOTLIGHT_MAX_ITEMS,
+  type SpotlightCategory,
+} from '@/lib/spotlight-search';
 
 interface GlobalSearchResult {
   id: string;
-  category: SearchCategory;
+  category: SpotlightCategory;
   kindLabel: string;
   title: string;
   subtitle: string;
@@ -63,14 +63,12 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     expertises,
     zepbRegistry,
     tasks,
-    projects,
     users,
     globalSearch,
     setGlobalSearch,
     setActiveTab,
     openOrganizationDetail,
     setSelectedTaskId,
-    openProjectDetail,
   } = useApp();
 
   const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
@@ -310,41 +308,15 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       }
     }
 
-    const projectResults: GlobalSearchResult[] = [];
-    for (const project of projects) {
-      const parentOrg = orgById.get(project.organizationId);
-      const manager = userById.get(project.managerId);
-      if (
-        matchesText(
-          project.name,
-          project.number,
-          project.description,
-          parentOrg?.name,
-          parentOrg?.inn,
-          manager?.fullName
-        )
-      ) {
-        const parts = [project.number];
-        parts.push(PROJECT_STATUS_META[project.status]?.label || project.status);
-        if (parentOrg) parts.push(parentOrg.name);
-        projectResults.push({
-          id: `project-${project.id}`,
-          category: 'project',
-          kindLabel: 'Проект',
-          title: project.name,
-          subtitle: parts.join(' · '),
-          meta: project.plannedEndDate
-            ? `до ${new Date(project.plannedEndDate).toLocaleDateString('ru-RU')}`
-            : undefined,
-          onSelect: () => {
-            setActiveTab('projects');
-            openProjectDetail(project.id);
-          },
-        });
-      }
-    }
-
-    return [...orgResults, ...opoResults, ...expertiseResults, ...taskResults, ...projectResults];
+    return selectBalancedSpotlightResults(
+      {
+        expertise: expertiseResults,
+        opo: opoResults,
+        organization: orgResults,
+        task: taskResults,
+      },
+      SPOTLIGHT_MAX_ITEMS
+    );
   }, [
     normalizedQuery,
     compactQuery,
@@ -353,13 +325,11 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     expertises,
     zepbRegistry,
     tasks,
-    projects,
     orgById,
     userById,
     setActiveTab,
     openOrganizationDetail,
     setSelectedTaskId,
-    openProjectDetail,
     setGlobalSearch,
   ]);
 
@@ -373,8 +343,6 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
         return <FileCheck2 className="w-4 h-4 text-[#0E7354] dark:text-emerald-400 shrink-0" />;
       case 'task':
         return <CheckSquare className="w-4 h-4 text-[#345064] dark:text-slate-300 shrink-0" />;
-      case 'project':
-        return <FolderKanban className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />;
     }
   };
 
@@ -443,49 +411,58 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
         handleClose={() => setIsSpotlightOpen(false)}
         value={globalSearch}
         onValueChange={setGlobalSearch}
-        placeholder="Поиск: организации, ИНН, ОПО, ЭПБ, задачи, проекты..."
+        maxShortcuts={SPOTLIGHT_MAX_ITEMS}
+        maxResults={SPOTLIGHT_MAX_ITEMS}
+        placeholder="Поиск: экспертизы, ОПО, клиенты, задачи..."
         emptyMessage={
           hasActiveQuery
             ? `По запросу «${globalSearch.trim()}» совпадений не найдено`
-            : 'Начните ввод для поиска по всей CRM'
+            : 'Начните ввод для поиска по экспертизам, ОПО, клиентам и задачам'
         }
         shortcuts={
           [
             {
-              label: 'Организации',
-              icon: <Building2 className="w-6 h-6 text-[#0358A1] dark:text-sky-400" />,
-              onClick: () => {
-                setActiveTab('organizations');
-                onNavigate?.();
-              },
-            },
-            {
-              label: 'Экспертизы ПБ',
-              icon: <FileCheck2 className="w-6 h-6 text-[#0E7354] dark:text-emerald-400" />,
+              label: 'Экспертизы',
+              subtitle: `${expertises.length}`,
+              icon: <FileCheck2 className="w-4 h-4 text-[#0E7354] dark:text-emerald-400" />,
               onClick: () => {
                 setActiveTab('expertises');
                 onNavigate?.();
               },
             },
             {
+              label: 'ОПО',
+              subtitle: `${hazardObjects.length}`,
+              icon: <ShieldAlert className="w-4 h-4 text-[#965510] dark:text-amber-400" />,
+              onClick: () => {
+                setActiveTab('organizations');
+                if (hazardObjects[0]?.organizationId) {
+                  openOrganizationDetail(hazardObjects[0].organizationId, 'opos');
+                }
+                onNavigate?.();
+              },
+            },
+            {
+              label: 'Клиенты',
+              subtitle: `${organizations.filter((o) => !o.archived).length}`,
+              icon: <Building2 className="w-4 h-4 text-[#0358A1] dark:text-sky-400" />,
+              onClick: () => {
+                setActiveTab('organizations');
+                onNavigate?.();
+              },
+            },
+            {
               label: 'Задачи',
-              icon: <CheckSquare className="w-6 h-6 text-[#345064] dark:text-slate-300" />,
+              subtitle: `${tasks.filter((t) => !t.archived).length}`,
+              icon: <CheckSquare className="w-4 h-4 text-[#345064] dark:text-slate-300" />,
               onClick: () => {
                 setActiveTab('tasks');
                 onNavigate?.();
               },
             },
-            {
-              label: 'Загрузка',
-              icon: <Sparkles className="w-6 h-6 text-[#965510] dark:text-amber-400" />,
-              onClick: () => {
-                setActiveTab('intake');
-                onNavigate?.();
-              },
-            },
           ] satisfies SpotlightShortcut[]
         }
-        searchResults={allResults.slice(0, 12).map(
+        searchResults={allResults.map(
           (res): SpotlightSearchResult => ({
             id: res.id,
             icon: renderKindIcon(res.category),

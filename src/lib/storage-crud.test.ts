@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   STORAGE_KEYS,
+  StorageConflictError,
+  StorageWriteError,
+  bulkDeleteExpertisesAndRegistry,
+  bulkDeleteTasks,
+  bulkUpdateExpertisesStatus,
+  bulkUpdateTasksAssignee,
+  bulkUpdateTasksStatus,
   deleteDocument,
   deleteExpertise,
   deleteHazardObject,
@@ -15,6 +22,8 @@ import {
   getOrganizations,
   getTaskById,
   getTasks,
+  getZepbRegistry,
+  importZepbRegistry,
   saveDocument,
   saveExpertise,
   saveHazardObject,
@@ -22,6 +31,7 @@ import {
   saveOrgContact,
   saveTask,
   setCurrentUser,
+  subscribeStorage,
 } from './storage';
 import { INITIAL_USERS } from './mock-data';
 
@@ -155,6 +165,151 @@ describe('CRUD организаций', () => {
       entityType: 'organization',
       entityId: org.id,
     });
+  });
+
+  it('очищает ссылки на организацию и её объекты во всех связанных коллекциях', () => {
+    const parent = saveOrganization({ name: 'ПАО «Холдинг»', inn: '7707083893' });
+    const child = saveOrganization({
+      name: 'ООО «Дочка»',
+      inn: '7707083894',
+      parentOrganizationId: parent.id,
+    });
+    const opo = saveHazardObject({ organizationId: parent.id, name: 'Площадка № 1' });
+    const exp = saveExpertise({ organizationId: parent.id, name: 'ЭПБ здания' });
+    const contact = saveOrgContact({ organizationId: parent.id, fullName: 'Иванов И.И.' });
+    const task = saveTask({
+      organizationId: parent.id,
+      opoLinks: [{ id: 'link-1', taskId: '', opoId: opo.id, opoName: opo.name }],
+      expertiseId: exp.id,
+      title: 'Историческая задача',
+      taskType: 'other',
+    });
+
+    storage.setItem(
+      STORAGE_KEYS.PROJECTS,
+      JSON.stringify([
+        {
+          id: 'proj-1',
+          organizationId: parent.id,
+          hazardObjectId: opo.id,
+          name: 'Проект 1',
+          status: 'active',
+        },
+      ])
+    );
+    storage.setItem(
+      STORAGE_KEYS.CALENDAR_EVENTS,
+      JSON.stringify([
+        {
+          id: 'cal-1',
+          title: 'Выезд',
+          organizationId: parent.id,
+          hazardObjectId: opo.id,
+        },
+      ])
+    );
+    storage.setItem(
+      STORAGE_KEYS.ZEPB_REGISTRY,
+      JSON.stringify([
+        {
+          id: 'zepb-1',
+          regNumber: '01-0001',
+          linkedExpertiseId: exp.id,
+        },
+      ])
+    );
+
+    deleteOrganization(parent.id);
+
+    expect(getOrganizations().find((o) => o.id === child.id)?.parentOrganizationId).toBeUndefined();
+    expect(getOrgContacts(parent.id, true)).toHaveLength(0);
+    const detachedTask = getTasks().find((t) => t.id === task.id);
+    expect(detachedTask?.organizationId).toBe('');
+    expect(detachedTask?.opoLinks).toEqual([]);
+    expect(detachedTask?.expertiseId).toBeUndefined();
+
+    const projects = JSON.parse(storage.getItem(STORAGE_KEYS.PROJECTS)!);
+    expect(projects[0].organizationId).toBe('');
+    expect(projects[0].hazardObjectId).toBeUndefined();
+    expect(projects[0].status).toBe('cancelled');
+
+    const calendarEvents = JSON.parse(storage.getItem(STORAGE_KEYS.CALENDAR_EVENTS)!);
+    expect(calendarEvents[0].organizationId).toBeUndefined();
+    expect(calendarEvents[0].hazardObjectId).toBeUndefined();
+
+    const zepb = JSON.parse(storage.getItem(STORAGE_KEYS.ZEPB_REGISTRY)!);
+    expect(zepb[0].linkedExpertiseId).toBeUndefined();
+    expect(contact.id).toBeTruthy();
+  });
+
+  it('откатывает запись и не пишет ложный аудит при ошибке localStorage.setItem', () => {
+    const existing = createOrganization();
+    const orgsBefore = storage.getItem(STORAGE_KEYS.ORGANIZATIONS);
+    const logsBefore = storage.getItem(STORAGE_KEYS.AUDIT_LOGS);
+
+    const origSetItem = storage.setItem.bind(storage);
+    let failNext = true;
+    storage.setItem = (key: string, value: string) => {
+      if (failNext && key === STORAGE_KEYS.AUDIT_LOGS) {
+        failNext = false;
+        throw new Error('QuotaExceededError');
+      }
+      origSetItem(key, value);
+    };
+
+    expect(() =>
+      saveOrganization({
+        id: existing.id,
+        name: 'Несохранённое имя',
+        inn: existing.inn,
+      })
+    ).toThrow(StorageWriteError);
+
+    expect(storage.getItem(STORAGE_KEYS.ORGANIZATIONS)).toBe(orgsBefore);
+    expect(storage.getItem(STORAGE_KEYS.AUDIT_LOGS)).toBe(logsBefore);
+  });
+
+  it('выбрасывает StorageConflictError при устаревшем expectedUpdatedAt и синхронизирует storage-события', () => {
+    const created = createOrganization();
+    const updatedInTab2 = saveOrganization({
+      id: created.id,
+      name: 'Обновлено во вкладке 2',
+      inn: created.inn,
+    });
+
+    expect(() =>
+      saveOrganization(
+        {
+          id: created.id,
+          name: 'Конфликт из вкладки 1',
+          inn: created.inn,
+        },
+        { expectedUpdatedAt: created.updatedAt }
+      )
+    ).toThrow(StorageConflictError);
+
+    expect(getOrganizations()[0].name).toBe(updatedInTab2.name);
+
+    const listeners = new Map<string, Set<EventListener>>();
+    vi.stubGlobal('window', {
+      addEventListener: (type: string, cb: EventListener) => {
+        const set = listeners.get(type) || new Set();
+        set.add(cb);
+        listeners.set(type, set);
+      },
+      removeEventListener: (type: string, cb: EventListener) => {
+        listeners.get(type)?.delete(cb);
+      },
+    });
+
+    const onNotify = vi.fn();
+    const unsubscribe = subscribeStorage(onNotify);
+    for (const cb of listeners.get('storage') || []) {
+      cb({ key: STORAGE_KEYS.ORGANIZATIONS } as StorageEvent);
+      cb({ key: 'unrelated_key' } as StorageEvent);
+    }
+    expect(onNotify).toHaveBeenCalledTimes(1);
+    unsubscribe();
   });
 });
 
@@ -407,6 +562,130 @@ describe('CRUD экспертиз', () => {
       entityId: expertise.id,
     });
   });
+
+  it('пакетно обновляет статусы экспертиз, пропускает совпадения, откатывается при сбое и защищено для viewer', () => {
+    const org = createOrganization();
+    const e1 = saveExpertise({
+      organizationId: org.id,
+      name: 'ЭПБ 1',
+      status: 'in_progress',
+    });
+    const e2 = saveExpertise({
+      organizationId: org.id,
+      name: 'ЭПБ 2',
+      status: 'approved',
+    });
+    const e3 = saveExpertise({
+      organizationId: org.id,
+      name: 'ЭПБ 3',
+      status: 'registered',
+    });
+
+    const updated = bulkUpdateExpertisesStatus([e1.id, e2.id, e3.id], 'approved');
+    expect(new Set(updated.map((e) => e.id))).toEqual(new Set([e1.id, e3.id]));
+    expect(getExpertises().find((e) => e.id === e1.id)?.status).toBe('approved');
+    expect(getExpertises().find((e) => e.id === e3.id)?.status).toBe('approved');
+
+    // Rollback on write failure
+    const expSnapshot = storage.getItem(STORAGE_KEYS.EXPERTISES);
+    const logsSnapshot = storage.getItem(STORAGE_KEYS.AUDIT_LOGS);
+    const origSetItem = storage.setItem.bind(storage);
+    let failNextAudit = true;
+    storage.setItem = (key: string, value: string) => {
+      if (failNextAudit && key === STORAGE_KEYS.AUDIT_LOGS) {
+        failNextAudit = false;
+        throw new Error('QuotaExceededError');
+      }
+      origSetItem(key, value);
+    };
+
+    expect(() => bulkUpdateExpertisesStatus([e1.id, e2.id], 'rejected')).toThrow(
+      StorageWriteError
+    );
+    expect(storage.getItem(STORAGE_KEYS.EXPERTISES)).toBe(expSnapshot);
+    expect(storage.getItem(STORAGE_KEYS.AUDIT_LOGS)).toBe(logsSnapshot);
+    storage.setItem = origSetItem;
+
+    // Viewer guard
+    setCurrentUser({ ...INITIAL_USERS[0], id: 'viewer-test', role: 'viewer' });
+    expect(() => bulkUpdateExpertisesStatus([e1.id], 'registered')).toThrow();
+    expect(getExpertises().find((e) => e.id === e1.id)?.status).toBe('approved');
+  });
+
+  it('пакетно удаляет собственные экспертизы и импортированные записи ЗЭПБ с соблюдением прав viewer', () => {
+    const org = createOrganization();
+    const e1 = saveExpertise({ organizationId: org.id, name: 'ЭПБ удаляемая' });
+    const e2 = saveExpertise({ organizationId: org.id, name: 'ЭПБ оставляемая' });
+
+    importZepbRegistry(
+      [
+        {
+          rowIndex: 4,
+          status: 'new',
+          data: {
+            regNumber: '00-00-001/26',
+            regDate: '2026-02-01',
+            erulNumber: '111',
+            applicant: org.name,
+            applicantInnIp: '',
+            applicantInnOrg: '0077012345',
+            termUntil: '2031-02-01',
+            zepbName: 'Импорт 1',
+            expertiseObject: 'Резервуар 1',
+            expertOrgName: 'ООО «Эксперт»',
+            expertOrgInn: '0077998877',
+            conclusionVerdict: 'Соответствует',
+            conclusionNumber: 'ЭПБ-101',
+            signingDate: '2026-01-25',
+            exclusionDate: '',
+          },
+        },
+        {
+          rowIndex: 5,
+          status: 'new',
+          data: {
+            regNumber: '00-00-002/26',
+            regDate: '2026-02-02',
+            erulNumber: '222',
+            applicant: org.name,
+            applicantInnIp: '',
+            applicantInnOrg: '0077012345',
+            termUntil: '2031-02-02',
+            zepbName: 'Импорт 2',
+            expertiseObject: 'Резервуар 2',
+            expertOrgName: 'ООО «Эксперт»',
+            expertOrgInn: '0077998877',
+            conclusionVerdict: 'Соответствует',
+            conclusionNumber: 'ЭПБ-102',
+            signingDate: '2026-01-26',
+            exclusionDate: '',
+          },
+        },
+      ],
+      'zepb.xlsx'
+    );
+
+    const imported = getZepbRegistry();
+    const z1 = imported.find((r) => r.regNumber === '00-00-001/26')!;
+    const z2 = imported.find((r) => r.regNumber === '00-00-002/26')!;
+
+    const result = bulkDeleteExpertisesAndRegistry({
+      expertiseIds: [e1.id],
+      zepbRecordIds: [z1.id],
+    });
+
+    expect(result.deletedExpertiseIds).toEqual([e1.id]);
+    expect(result.deletedZepbIds).toEqual([z1.id]);
+    expect(getExpertises().map((e) => e.id)).toEqual([e2.id]);
+    expect(getZepbRegistry().map((r) => r.id)).toEqual([z2.id]);
+
+    setCurrentUser({ ...INITIAL_USERS[0], id: 'viewer-test', role: 'viewer' });
+    expect(() =>
+      bulkDeleteExpertisesAndRegistry({ expertiseIds: [e2.id], zepbRecordIds: [z2.id] })
+    ).toThrow();
+    expect(getExpertises()).toHaveLength(1);
+    expect(getZepbRegistry()).toHaveLength(1);
+  });
 });
 
 describe('CRUD задач', () => {
@@ -493,5 +772,92 @@ describe('CRUD задач', () => {
     expect(getAuditLogs().some((log) => log.action === 'deleted' && log.entityId === task.id)).toBe(
       true
     );
+  });
+
+  it('пакетно обновляет статус, заполняет completedAt при done и откатывается при ошибке записи', () => {
+    const org = createOrganization();
+    const t1 = saveTask({
+      organizationId: org.id,
+      title: 'Задача 1',
+      taskType: 'other',
+      status: 'new',
+    });
+    const t2 = saveTask({
+      organizationId: org.id,
+      title: 'Задача 2',
+      taskType: 'other',
+      status: 'in_progress',
+    });
+
+    const updated = bulkUpdateTasksStatus([t1.id, t2.id], 'done');
+    expect(updated).toHaveLength(2);
+    expect(getTaskById(t1.id)?.status).toBe('done');
+    expect(getTaskById(t1.id)?.completedAt).toBeTruthy();
+    expect(getTaskById(t2.id)?.completedBy).toBe(INITIAL_USERS[0].id);
+
+    const reopened = bulkUpdateTasksStatus([t1.id], 'review');
+    expect(reopened).toHaveLength(1);
+    expect(getTaskById(t1.id)?.status).toBe('review');
+    expect(getTaskById(t1.id)?.completedAt).toBeUndefined();
+
+    // Simulate StorageWriteError on AUDIT_LOGS write -> TASKS must roll back cleanly
+    const tasksSnapshot = storage.getItem(STORAGE_KEYS.TASKS);
+    const logsSnapshot = storage.getItem(STORAGE_KEYS.AUDIT_LOGS);
+    const origSetItem = storage.setItem.bind(storage);
+    let failNextAudit = true;
+    storage.setItem = (key: string, value: string) => {
+      if (failNextAudit && key === STORAGE_KEYS.AUDIT_LOGS) {
+        failNextAudit = false;
+        throw new Error('QuotaExceededError');
+      }
+      origSetItem(key, value);
+    };
+
+    expect(() => bulkUpdateTasksStatus([t1.id, t2.id], 'paused')).toThrow(StorageWriteError);
+    expect(storage.getItem(STORAGE_KEYS.TASKS)).toBe(tasksSnapshot);
+    expect(storage.getItem(STORAGE_KEYS.AUDIT_LOGS)).toBe(logsSnapshot);
+    storage.setItem = origSetItem;
+  });
+
+  it('пакетно назначает исполнителя и удаляет выбранные задачи, соблюдая права viewer', () => {
+    const org = createOrganization();
+    const t1 = saveTask({
+      organizationId: org.id,
+      title: 'Задача А',
+      taskType: 'other',
+      assigneeId: INITIAL_USERS[0].id,
+      assigneeIds: [INITIAL_USERS[0].id],
+    });
+    const t2 = saveTask({
+      organizationId: org.id,
+      title: 'Задача Б',
+      taskType: 'other',
+      assigneeId: INITIAL_USERS[0].id,
+      assigneeIds: [INITIAL_USERS[0].id],
+    });
+    const t3 = saveTask({
+      organizationId: org.id,
+      title: 'Задача В',
+      taskType: 'other',
+      assigneeId: INITIAL_USERS[0].id,
+    });
+
+    const targetAssignee = INITIAL_USERS[1]?.id || 'user-2';
+    const reassigned = bulkUpdateTasksAssignee([t1.id, t2.id], targetAssignee);
+    expect(reassigned).toHaveLength(2);
+    expect(getTaskById(t1.id)?.assigneeId).toBe(targetAssignee);
+    expect(getTaskById(t1.id)?.headExecutorId).toBe(targetAssignee);
+    expect(getTaskById(t1.id)?.assigneeIds).toContain(INITIAL_USERS[0].id);
+    expect(getTaskById(t1.id)?.assigneeIds).toContain(targetAssignee);
+
+    const deletedIds = bulkDeleteTasks([t1.id, t3.id]);
+    expect(new Set(deletedIds)).toEqual(new Set([t1.id, t3.id]));
+    expect(getTasks().map((t) => t.id)).toEqual([t2.id]);
+
+    setCurrentUser({ ...INITIAL_USERS[0], id: 'viewer-test', role: 'viewer' });
+    expect(() => bulkUpdateTasksStatus([t2.id], 'done')).toThrow();
+    expect(() => bulkUpdateTasksAssignee([t2.id], INITIAL_USERS[0].id)).toThrow();
+    expect(() => bulkDeleteTasks([t2.id])).toThrow();
+    expect(getTasks()).toHaveLength(1);
   });
 });

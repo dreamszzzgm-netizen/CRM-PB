@@ -133,35 +133,35 @@ function getStatusMeta(status: ExpertiseStatusVerdict): {
       return {
         label: 'В реестре РТН',
         badgeClass:
-          'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
+          'bg-emerald-50/90 text-[#0E7354] border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
         Icon: ShieldCheck,
       };
     case 'approved':
       return {
         label: 'Оформлено',
         badgeClass:
-          'bg-blue-50 text-[#0358A1] border-blue-200 dark:bg-blue-950/50 dark:text-sky-300 dark:border-blue-800/70',
+          'bg-[#E8EFF3] text-[#0358A1] border-[#0358A1]/25 dark:bg-blue-950/50 dark:text-sky-300 dark:border-blue-800/70',
         Icon: CheckCircle2,
       };
     case 'in_progress':
       return {
         label: 'На оформлении',
         badgeClass:
-          'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70',
+          'bg-amber-50/90 text-[#965510] border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70',
         Icon: Clock,
       };
     case 'expired':
       return {
         label: 'Истёк срок',
         badgeClass:
-          'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
+          'bg-rose-50/90 text-[#BA2138] border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
         Icon: AlertTriangle,
       };
     case 'rejected':
       return {
         label: 'Отклонено',
         badgeClass:
-          'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+          'bg-[#F5F7FA] text-[#345064] border-[#DFE6ED] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
         Icon: XCircle,
       };
   }

@@ -17,7 +17,7 @@ import {
   mergeOpoCharacterizingInfo,
   mergeTechnicalDevices,
   technicalDeviceFromPayload,
-} from './opo-import';
+} from './opo-import.ts';
 
 export interface RecognizedField {
   value: string;

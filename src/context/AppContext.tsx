@@ -5,6 +5,7 @@ import {
   HazardObject,
   DocumentItem,
   Expertise,
+  ExpertiseStatusVerdict,
   User,
   AuditLog,
   NotificationSettings,
@@ -22,6 +23,7 @@ import {
   TaskTypeCalendarColors,
   TaskChecklistItem,
   TaskType,
+  TaskStatus,
   EmailTemplate,
   DocumentLibraryCategory,
   DocumentLibraryItem,
@@ -73,6 +75,9 @@ import {
   setOrganizationArchived as archiveStorageOrganization,
   saveTask,
   deleteTask as deleteStorageTask,
+  bulkUpdateTasksStatus as bulkUpdateStorageTasksStatus,
+  bulkUpdateTasksAssignee as bulkUpdateStorageTasksAssignee,
+  bulkDeleteTasks as bulkDeleteStorageTasks,
   cloneTask as cloneStorageTask,
   setTaskArchived as setStorageTaskArchived,
   setTaskWaiting as setStorageTaskWaiting,
@@ -97,6 +102,8 @@ import {
   deleteDocument as deleteStorageDocument,
   saveExpertise,
   deleteExpertise as deleteStorageExpertise,
+  bulkUpdateExpertisesStatus as bulkUpdateStorageExpertisesStatus,
+  bulkDeleteExpertisesAndRegistry as bulkDeleteStorageExpertisesAndRegistry,
   applyProjectTemplate as applyStorageProjectTemplate,
   saveNotificationSettings,
   saveUiConfig as saveStorageUiConfig,
@@ -150,6 +157,9 @@ import {
   getMissingRegistryApplicationFields,
   isClosedTaskStatus,
 } from '../lib/registry-application';
+import { TASK_STATUS_META } from '../lib/checklist-templates';
+import { EXPERTISE_STATUS_OPTIONS } from '../lib/expertise-draft';
+import { partitionBulkStatusTargets } from '../lib/task-bulk';
 
 export type ActiveTab = SectionId;
 export type OrgDetailSubTab =
@@ -257,7 +267,10 @@ interface AppContextType {
   removeToast: (id: string) => void;
 
   // Actions
-  createOrUpdateOrg: (org: Partial<Organization> & { name: string; inn: string }) => Organization;
+  createOrUpdateOrg: (
+    org: Partial<Organization> & { name: string; inn: string },
+    options?: { expectedUpdatedAt?: string }
+  ) => Organization;
   deleteOrg: (id: string) => void;
   orgContacts: OrgContact[];
   createOrUpdateOrgContact: (contact: Partial<OrgContact> & { organizationId: string; fullName: string }) => OrgContact;
@@ -265,6 +278,12 @@ interface AppContextType {
   setOrgArchived: (id: string, archived: boolean) => void;
   createOrUpdateTask: (task: Partial<Task> & { title: string; organizationId: string }) => Task | null;
   deleteTask: (id: string) => void;
+  bulkUpdateTasksStatus: (
+    ids: string[],
+    status: TaskStatus
+  ) => { updatedCount: number; skippedCount: number };
+  bulkUpdateTasksAssignee: (ids: string[], assigneeId: string) => number;
+  bulkDeleteTasks: (ids: string[]) => number;
   cloneTask: (id: string) => Task | undefined;
   setTaskArchived: (id: string, archived: boolean) => Task | undefined;
   setTaskWaiting: (id: string, isWaiting: boolean, waitingReason?: string) => Task | undefined;
@@ -295,6 +314,11 @@ interface AppContextType {
   deleteDoc: (id: string) => void;
   createOrUpdateExp: (exp: Partial<Expertise> & { organizationId: string; name: string }) => Expertise;
   deleteExp: (id: string) => void;
+  bulkUpdateExpertisesStatus: (ids: string[], status: ExpertiseStatusVerdict) => number;
+  bulkDeleteExpertisesAndRegistry: (params: {
+    expertiseIds: string[];
+    zepbRecordIds: string[];
+  }) => { deletedExpertiseIds: string[]; deletedZepbIds: string[] };
   importZepbRecords: (
     rows: ZepbParsedRow[],
     fileName: string
@@ -560,9 +584,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     markAllStorageNotificationsAsRead(currentUser.id);
   }, [currentUser.id]);
 
-  const createOrUpdateOrg = (org: Partial<Organization> & { name: string; inn: string }) => {
+  const runStorageAction = <T,>(actionName: string, fn: () => T): T => {
+    try {
+      return fn();
+    } catch (error) {
+      addToast({
+        type: 'error',
+        title: `Ошибка: ${actionName}`,
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Не удалось сохранить изменения в локальном хранилище браузера.',
+      });
+      throw error;
+    }
+  };
+
+  const createOrUpdateOrg = (
+    org: Partial<Organization> & { name: string; inn: string },
+    options?: { expectedUpdatedAt?: string }
+  ) => {
     const isNew = !org.id;
-    const res = saveOrganization(org);
+    const res = runStorageAction(
+      isNew ? 'не удалось добавить организацию' : 'не удалось сохранить организацию',
+      () => saveOrganization(org, options)
+    );
     addToast({
       type: 'success',
       title: isNew ? 'Организация добавлена' : 'Данные сохранены',
@@ -572,18 +618,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteOrg = (id: string) => {
-    deleteStorageOrganization(id);
+    runStorageAction('не удалось удалить организацию', () => {
+      deleteStorageOrganization(id);
+    });
     if (selectedOrgId === id) setSelectedOrgId(null);
     addToast({
       type: 'info',
       title: 'Организация удалена',
-      message: 'Все связанные объекты и документы перемещены в архив',
+      message: 'Связанные ОПО, документы, экспертизы и контакты удалены',
     });
   };
 
   const createOrUpdateOrgContact = (contact: Partial<OrgContact> & { organizationId: string; fullName: string }) => {
     const isNew = !contact.id;
-    const res = saveOrgContact(contact);
+    const res = runStorageAction('не удалось сохранить контакт', () => saveOrgContact(contact));
     addToast({
       type: 'success',
       title: isNew ? 'Контактное лицо добавлено' : 'Контакт обновлён',
@@ -593,7 +641,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteOrgContact = (id: string) => {
-    deleteStorageOrgContact(id);
+    runStorageAction('не удалось удалить контакт', () => {
+      deleteStorageOrgContact(id);
+    });
     addToast({
       type: 'info',
       title: 'Контактное лицо удалено',
@@ -602,7 +652,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const setOrgArchived = (id: string, archived: boolean) => {
-    archiveStorageOrganization(id, archived);
+    runStorageAction('не удалось обновить статус архива', () => {
+      archiveStorageOrganization(id, archived);
+    });
     const org = organizations.find((o) => o.id === id);
     addToast({
       type: archived ? 'info' : 'success',
@@ -649,7 +701,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    const res = saveTask(taskData);
+    const res = runStorageAction(
+      isNew ? 'не удалось создать задачу' : 'не удалось обновить задачу',
+      () => saveTask(taskData)
+    );
     addToast({
       type: 'success',
       title: isNew ? 'Задача создана' : 'Задача обновлена',
@@ -665,6 +720,137 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'info',
       title: 'Задача удалена',
     });
+  };
+
+  const bulkUpdateTasksStatus = (ids: string[], status: TaskStatus) => {
+    if (currentUser.role === 'viewer') {
+      addToast({
+        type: 'error',
+        title: 'Недостаточно прав',
+        message: 'Режим просмотра не позволяет изменять задачи',
+      });
+      return { updatedCount: 0, skippedCount: 0 };
+    }
+
+    const { allowed, blocked } = partitionBulkStatusTargets({
+      taskIds: ids,
+      nextStatus: status,
+      tasks,
+      organizations,
+      hazardObjects,
+      expertises,
+      nomenclatureItems,
+    });
+
+    for (const item of blocked) {
+      logAudit({
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'blocked_task_close',
+        entityType: 'task',
+        entityId: item.task.id,
+        details: `Попытка закрыть задачу «${item.task.title}» заблокирована: незаполнены поля заявления (${item.missingFields.map((f) => f.key).join(', ')})`,
+      });
+    }
+
+    const updated =
+      allowed.length > 0
+        ? runStorageAction('не удалось обновить статус задач', () =>
+            bulkUpdateStorageTasksStatus(
+              allowed.map((item) => item.id),
+              status
+            )
+          )
+        : [];
+
+    const statusLabel = TASK_STATUS_META[status]?.label || status;
+    if (updated.length > 0 && blocked.length > 0) {
+      addToast({
+        type: 'warning',
+        title: `Статус «${statusLabel}» установлен для ${updated.length} задач`,
+        message: `Не закрыто из-за незаполненных полей заявления: ${blocked.length}`,
+      });
+    } else if (updated.length > 0) {
+      addToast({
+        type: 'success',
+        title: `Статус «${statusLabel}» установлен`,
+        message: `Обновлено задач: ${updated.length}`,
+      });
+    } else if (blocked.length > 0) {
+      addToast({
+        type: 'error',
+        title: `Задачи не закрыты (${blocked.length})`,
+        message: 'Не заполнены обязательные поля заявления для внесения в реестр',
+      });
+    } else {
+      addToast({
+        type: 'info',
+        title: 'Статус не изменён',
+        message: 'Выбранные задачи уже находятся в этом статусе',
+      });
+    }
+
+    return { updatedCount: updated.length, skippedCount: blocked.length };
+  };
+
+  const bulkUpdateTasksAssignee = (ids: string[], assigneeId: string) => {
+    if (currentUser.role === 'viewer') {
+      addToast({
+        type: 'error',
+        title: 'Недостаточно прав',
+        message: 'Режим просмотра не позволяет назначать исполнителей',
+      });
+      return 0;
+    }
+
+    const updated = runStorageAction('не удалось назначить исполнителя', () =>
+      bulkUpdateStorageTasksAssignee(ids, assigneeId)
+    );
+    const assignee = users.find((u) => u.id === assigneeId);
+
+    if (updated.length > 0) {
+      addToast({
+        type: 'success',
+        title: `Исполнитель назначен (${updated.length})`,
+        message: assignee?.fullName,
+      });
+    } else {
+      addToast({
+        type: 'info',
+        title: 'Изменений не требуется',
+        message: 'Выбранные задачи уже закреплены за этим исполнителем',
+      });
+    }
+
+    return updated.length;
+  };
+
+  const bulkDeleteTasks = (ids: string[]) => {
+    if (currentUser.role === 'viewer') {
+      addToast({
+        type: 'error',
+        title: 'Недостаточно прав',
+        message: 'Режим просмотра не позволяет удалять задачи',
+      });
+      return 0;
+    }
+
+    const deletedIds = runStorageAction('не удалось удалить выбранные задачи', () =>
+      bulkDeleteStorageTasks(ids)
+    );
+
+    if (selectedTaskId && deletedIds.includes(selectedTaskId)) {
+      setSelectedTaskId(null);
+    }
+
+    if (deletedIds.length > 0) {
+      addToast({
+        type: 'info',
+        title: `Удалено задач: ${deletedIds.length}`,
+      });
+    }
+
+    return deletedIds.length;
   };
 
   const cloneTask = (id: string) => {
@@ -786,7 +972,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const createOrUpdateOpo = (opo: Partial<HazardObject> & { organizationId: string; name: string }) => {
-    const res = saveHazardObject(opo);
+    const res = runStorageAction('не удалось сохранить ОПО', () => saveHazardObject(opo));
     addToast({
       type: 'success',
       title: 'ОПО сохранен',
@@ -796,7 +982,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteOpo = (id: string) => {
-    deleteStorageHazardObject(id);
+    runStorageAction('не удалось удалить ОПО', () => {
+      deleteStorageHazardObject(id);
+    });
     addToast({
       type: 'info',
       title: 'ОПО удален',
@@ -804,7 +992,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const createOrUpdateDoc = (doc: Partial<DocumentItem> & { organizationId: string; docType: string; fileName: string }) => {
-    const res = saveDocument(doc);
+    const res = runStorageAction('не удалось сохранить документ', () => saveDocument(doc));
     addToast({
       type: 'success',
       title: 'Документ прикреплен',
@@ -814,7 +1002,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteDoc = (id: string) => {
-    deleteStorageDocument(id);
+    runStorageAction('не удалось удалить документ', () => {
+      deleteStorageDocument(id);
+    });
     addToast({
       type: 'info',
       title: 'Документ удален',
@@ -822,7 +1012,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const createOrUpdateExp = (exp: Partial<Expertise> & { organizationId: string; name: string }) => {
-    const res = saveExpertise(exp);
+    const res = runStorageAction('не удалось сохранить экспертизу', () => saveExpertise(exp));
     addToast({
       type: 'success',
       title: 'Экспертиза сохранена',
@@ -832,11 +1022,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteExp = (id: string) => {
-    deleteStorageExpertise(id);
+    runStorageAction('не удалось удалить экспертизу', () => {
+      deleteStorageExpertise(id);
+    });
     addToast({
       type: 'info',
       title: 'Экспертиза удалена',
     });
+  };
+
+  const bulkUpdateExpertisesStatus = (ids: string[], status: ExpertiseStatusVerdict) => {
+    if (currentUser.role === 'viewer') {
+      addToast({
+        type: 'error',
+        title: 'Недостаточно прав',
+        message: 'Режим просмотра не позволяет изменять экспертизы',
+      });
+      return 0;
+    }
+
+    const updated = runStorageAction('не удалось обновить статус экспертиз', () =>
+      bulkUpdateStorageExpertisesStatus(ids, status)
+    );
+    const statusLabel =
+      EXPERTISE_STATUS_OPTIONS.find((opt) => opt.value === status)?.label || status;
+
+    if (updated.length > 0) {
+      addToast({
+        type: 'success',
+        title: `Статус «${statusLabel}» установлен`,
+        message: `Обновлено экспертиз: ${updated.length}`,
+      });
+    } else {
+      addToast({
+        type: 'info',
+        title: 'Статус не изменён',
+        message: 'Выбранные экспертизы уже имеют этот статус',
+      });
+    }
+
+    return updated.length;
+  };
+
+  const bulkDeleteExpertisesAndRegistry = (params: {
+    expertiseIds: string[];
+    zepbRecordIds: string[];
+  }) => {
+    if (currentUser.role === 'viewer') {
+      addToast({
+        type: 'error',
+        title: 'Недостаточно прав',
+        message: 'Режим просмотра не позволяет удалять экспертизы и записи реестра',
+      });
+      return { deletedExpertiseIds: [], deletedZepbIds: [] };
+    }
+
+    const result = runStorageAction('не удалось удалить выбранные записи', () =>
+      bulkDeleteStorageExpertisesAndRegistry(params)
+    );
+    const totalDeleted =
+      result.deletedExpertiseIds.length + result.deletedZepbIds.length;
+
+    if (totalDeleted > 0) {
+      const parts: string[] = [];
+      if (result.deletedExpertiseIds.length > 0) {
+        parts.push(`экспертиз: ${result.deletedExpertiseIds.length}`);
+      }
+      if (result.deletedZepbIds.length > 0) {
+        parts.push(`записей ЗЭПБ: ${result.deletedZepbIds.length}`);
+      }
+      addToast({
+        type: 'info',
+        title: `Удалено записей: ${totalDeleted}`,
+        message: parts.join(', '),
+      });
+    }
+
+    return result;
   };
 
   const importZepbRecords = (rows: ZepbParsedRow[], fileName: string) => {
@@ -1338,6 +1600,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setOrgArchived,
         createOrUpdateTask,
         deleteTask,
+        bulkUpdateTasksStatus,
+        bulkUpdateTasksAssignee,
+        bulkDeleteTasks,
         cloneTask,
         setTaskArchived,
         setTaskWaiting,
@@ -1361,6 +1626,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteDoc,
         createOrUpdateExp,
         deleteExp,
+        bulkUpdateExpertisesStatus,
+        bulkDeleteExpertisesAndRegistry,
         importZepbRecords,
         linkZepbToExpertise,
         deleteZepbRecord,

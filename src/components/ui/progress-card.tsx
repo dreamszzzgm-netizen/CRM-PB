@@ -21,9 +21,9 @@ const cardVariants = cva(
   {
     variants: {
       status: {
-        uploading: "border-border",
-        complete: "border-green-500/50",
-        error: "border-destructive/50",
+        uploading: "border-[#DFE6ED] dark:border-slate-700",
+        complete: "border-[#0E7354]/45 dark:border-emerald-600/50",
+        error: "border-[#BA2138]/50 dark:border-rose-600/50",
       },
     },
     defaultVariants: {
@@ -70,7 +70,7 @@ const UploadProgressCard = React.forwardRef<
       {/* File Icon */}
       <div className="shrink-0 text-muted-foreground">
         {isComplete ? (
-          <CheckCircle2 className="h-8 w-8 text-green-500" />
+          <CheckCircle2 className="h-8 w-8 text-[#0E7354] dark:text-emerald-400" />
         ) : (
           icon || <File className="h-8 w-8" />
         )}

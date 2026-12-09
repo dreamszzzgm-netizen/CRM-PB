@@ -12,6 +12,7 @@ import {
   ProjectStage,
   ProjectStatus,
   TaskType,
+  TaskStatus,
   AuditLog,
   NotificationSettings,
   ImportReport,
@@ -40,6 +41,7 @@ import {
   UserNotification,
   IntakeAuditRecord,
   ExpertiseType,
+  ExpertiseStatusVerdict,
   CrmReferenceDictionaries,
   OpoAutoFillRule,
   ReferenceDictionaryKey,
@@ -56,6 +58,8 @@ import {
   computeNextExpertiseConclusionNumber,
   extractMaxEpbSequenceForYear,
 } from './nomenclature-pick';
+import { EXPERTISE_STATUS_OPTIONS } from './expertise-draft';
+import { buildAssigneePatch } from './task-bulk';
 import {
   INITIAL_USERS,
   INITIAL_ORGANIZATIONS,
@@ -152,17 +156,82 @@ export const STORAGE_KEYS = {
   REFERENCE_DICTIONARIES: 'pb_reference_dictionaries_v1',
 };
 
-// Event emitter for storage updates
+export class StorageWriteError extends Error {
+  readonly key: string;
+  readonly causeError?: unknown;
+
+  constructor(key: string, causeError?: unknown) {
+    const detail = causeError instanceof Error ? causeError.message : String(causeError || '');
+    super(
+      `Не удалось сохранить данные в хранилище браузера (${key})${detail ? `: ${detail}` : ''}`
+    );
+    this.name = 'StorageWriteError';
+    this.key = key;
+    this.causeError = causeError;
+  }
+}
+
+export class StorageConflictError extends Error {
+  readonly entityType: string;
+  readonly entityId: string;
+
+  constructor(entityType: string, entityId: string, message?: string) {
+    super(
+      message ||
+        'Запись была изменена в другой вкладке. Обновите данные перед повторным сохранением.'
+    );
+    this.name = 'StorageConflictError';
+    this.entityType = entityType;
+    this.entityId = entityId;
+  }
+}
+
+// Event emitter for storage updates (including cross-tab browser storage events)
 type Listener = () => void;
 const listeners: Set<Listener> = new Set();
-
-export const subscribeStorage = (listener: Listener) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-};
+const KNOWN_STORAGE_KEYS = new Set<string>(Object.values(STORAGE_KEYS));
+let windowStorageHandler: ((event: StorageEvent) => void) | null = null;
 
 const notifyListeners = () => {
   listeners.forEach((l) => l());
+};
+
+const ensureCrossTabSubscription = () => {
+  if (
+    windowStorageHandler ||
+    typeof window === 'undefined' ||
+    typeof window.addEventListener !== 'function'
+  ) {
+    return;
+  }
+  windowStorageHandler = (event: StorageEvent) => {
+    if (event.key === null || KNOWN_STORAGE_KEYS.has(event.key)) {
+      notifyListeners();
+    }
+  };
+  window.addEventListener('storage', windowStorageHandler);
+};
+
+const cleanupCrossTabSubscription = () => {
+  if (
+    !windowStorageHandler ||
+    listeners.size > 0 ||
+    typeof window === 'undefined' ||
+    typeof window.removeEventListener !== 'function'
+  ) {
+    return;
+  }
+  window.removeEventListener('storage', windowStorageHandler);
+  windowStorageHandler = null;
+};
+
+export const subscribeStorage = (listener: Listener) => {
+  listeners.add(listener);
+  ensureCrossTabSubscription();
+  return () => {
+    listeners.delete(listener);
+    cleanupCrossTabSubscription();
+  };
 };
 
 function getStored<T>(key: string, fallback: T): T {
@@ -184,7 +253,50 @@ function setStored<T>(key: string, data: T) {
     notifyListeners();
   } catch (e) {
     console.error(`Storage error writing key ${key}:`, e);
+    throw new StorageWriteError(key, e);
   }
+}
+
+function writeStorageBatch(entries: Array<{ key: string; value: unknown }>) {
+  if (entries.length === 0) return;
+  const snapshot = new Map<string, string | null>();
+  for (const entry of entries) {
+    if (!snapshot.has(entry.key)) {
+      snapshot.set(entry.key, localStorage.getItem(entry.key));
+    }
+  }
+
+  let currentKey = entries[0].key;
+  try {
+    for (const entry of entries) {
+      currentKey = entry.key;
+      localStorage.setItem(entry.key, JSON.stringify(entry.value));
+    }
+    notifyListeners();
+  } catch (error) {
+    for (const [key, previous] of snapshot.entries()) {
+      try {
+        if (previous === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous);
+      } catch {
+        // Preserve original write failure if rollback also fails
+      }
+    }
+    console.error(`Storage batch error writing key ${currentKey}:`, error);
+    throw new StorageWriteError(currentKey, error);
+  }
+}
+
+function appendAuditEntry(
+  logs: AuditLog[],
+  log: Omit<AuditLog, 'id' | 'createdAt'>
+): AuditLog[] {
+  const newLog: AuditLog = {
+    id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
+    ...log,
+    createdAt: new Date().toISOString(),
+  };
+  return [newLog, ...logs.slice(0, 199)];
 }
 
 /**
@@ -551,11 +663,22 @@ export const getOrganizationById = (id: string): Organization | undefined => {
   return getOrganizations().find((o) => o.id === id);
 };
 
-export const saveOrganization = (org: Partial<Organization> & { name: string; inn: string }): Organization => {
+export const saveOrganization = (
+  org: Partial<Organization> & { name: string; inn: string },
+  options?: { expectedUpdatedAt?: string }
+): Organization => {
   const list = getOrganizations();
   const currentUser = getCurrentUser();
   const isNew = !org.id;
   const existing = !isNew ? list.find((item) => item.id === org.id) : undefined;
+
+  if (options?.expectedUpdatedAt && existing && existing.updatedAt !== options.expectedUpdatedAt) {
+    throw new StorageConflictError(
+      'organization',
+      existing.id,
+      'Организация была изменена в другой вкладке. Обновите карточку и повторите сохранение.'
+    );
+  }
 
   const newOrg: Organization = {
     id: org.id || `org-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
@@ -584,16 +707,23 @@ export const saveOrganization = (org: Partial<Organization> & { name: string; in
     addedDate: org.addedDate || existing?.addedDate || new Date().toISOString().split('T')[0],
     allowNotifications: org.allowNotifications !== undefined ? org.allowNotifications : (existing?.allowNotifications ?? true),
     createdAt: org.createdAt || existing?.createdAt || new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    updatedAt: (() => {
+      const nowIso = new Date().toISOString();
+      if (existing?.updatedAt && nowIso <= existing.updatedAt) {
+        const prevMs = Date.parse(existing.updatedAt);
+        return Number.isFinite(prevMs)
+          ? new Date(prevMs + 1).toISOString()
+          : `${existing.updatedAt}-1`;
+      }
+      return nowIso;
+    })(),
   };
 
   const updatedList = isNew
     ? [newOrg, ...list]
     : list.map((item) => (item.id === newOrg.id ? newOrg : item));
 
-  setStored(STORAGE_KEYS.ORGANIZATIONS, updatedList);
-
-  logAudit({
+  const nextLogs = appendAuditEntry(getAuditLogs(), {
     userId: currentUser.id,
     username: currentUser.username,
     action: isNew ? 'created' : 'updated',
@@ -602,6 +732,11 @@ export const saveOrganization = (org: Partial<Organization> & { name: string; in
     details: `${isNew ? 'Добавлена' : 'Обновлена'} организация «${newOrg.name}» (ИНН: ${newOrg.inn})`,
   });
 
+  writeStorageBatch([
+    { key: STORAGE_KEYS.ORGANIZATIONS, value: updatedList },
+    { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+  ]);
+
   return newOrg;
 };
 
@@ -609,30 +744,152 @@ export const deleteOrganization = (id: string) => {
   const list = getOrganizations();
   const org = list.find((o) => o.id === id);
   const currentUser = getCurrentUser();
+  const nowIso = new Date().toISOString();
 
-  const updatedList = list.filter((item) => item.id !== id);
-  setStored(STORAGE_KEYS.ORGANIZATIONS, updatedList);
+  // 1. Remove organization and clear dangling parentOrganizationId on child orgs
+  const updatedList = list
+    .filter((item) => item.id !== id)
+    .map((item) =>
+      item.parentOrganizationId === id
+        ? { ...item, parentOrganizationId: undefined, updatedAt: nowIso }
+        : item
+    );
 
-  // Cascade delete OPOs, Documents, Expertises
-  const opos = getHazardObjects().filter((o) => o.organizationId !== id);
-  setStored(STORAGE_KEYS.HAZARD_OBJECTS, opos);
+  // 2. Cascade delete OPOs, Documents, Expertises, and OrgContacts
+  const allOpos = getHazardObjects();
+  const deletedOpoIds = new Set(
+    allOpos.filter((o) => o.organizationId === id).map((o) => o.id)
+  );
+  const opos = allOpos.filter((o) => o.organizationId !== id);
 
   const docs = getDocuments().filter((d) => d.organizationId !== id);
-  setStored(STORAGE_KEYS.DOCUMENTS, docs);
 
-  const exps = getExpertises().filter((e) => e.organizationId !== id);
-  setStored(STORAGE_KEYS.EXPERTISES, exps);
+  const allExps = getExpertises();
+  const deletedExpertiseIds = new Set(
+    allExps.filter((e) => e.organizationId === id).map((e) => e.id)
+  );
+  const exps = allExps.filter((e) => e.organizationId !== id);
+
+  const updates: Array<{ key: string; value: unknown }> = [
+    { key: STORAGE_KEYS.ORGANIZATIONS, value: updatedList },
+    { key: STORAGE_KEYS.HAZARD_OBJECTS, value: opos },
+    { key: STORAGE_KEYS.DOCUMENTS, value: docs },
+    { key: STORAGE_KEYS.EXPERTISES, value: exps },
+  ];
+
+  if (localStorage.getItem(STORAGE_KEYS.ORG_CONTACTS) !== null) {
+    const contacts = getStored<OrgContact[]>(STORAGE_KEYS.ORG_CONTACTS, []).filter(
+      (c) => c.organizationId !== id
+    );
+    updates.push({ key: STORAGE_KEYS.ORG_CONTACTS, value: contacts });
+  }
+
+  // 3. Clear ZEPB registry links referencing deleted expertises
+  if (
+    deletedExpertiseIds.size > 0 &&
+    localStorage.getItem(STORAGE_KEYS.ZEPB_REGISTRY) !== null
+  ) {
+    const zepb = getStored<ZepbRegistryRecord[]>(STORAGE_KEYS.ZEPB_REGISTRY, []);
+    let changed = false;
+    const nextZepb = zepb.map((rec) => {
+      if (rec.linkedExpertiseId && deletedExpertiseIds.has(rec.linkedExpertiseId)) {
+        changed = true;
+        return { ...rec, linkedExpertiseId: undefined };
+      }
+      return rec;
+    });
+    if (changed) {
+      updates.push({ key: STORAGE_KEYS.ZEPB_REGISTRY, value: nextZepb });
+    }
+  }
+
+  // 4. Preserve Tasks for history while clearing dangling org/OPO/expertise references
+  if (localStorage.getItem(STORAGE_KEYS.TASKS) !== null) {
+    const tasks = getStored<Task[]>(STORAGE_KEYS.TASKS, []);
+    let changed = false;
+    const nextTasks = tasks.map((task) => {
+      const hasOrgRef = task.organizationId === id;
+      const hasOpoRef = (task.opoLinks || []).some((l) => deletedOpoIds.has(l.opoId));
+      const hasExpRef = Boolean(task.expertiseId && deletedExpertiseIds.has(task.expertiseId));
+      if (!hasOrgRef && !hasOpoRef && !hasExpRef) return task;
+      changed = true;
+      return {
+        ...task,
+        organizationId: hasOrgRef ? '' : task.organizationId,
+        opoLinks: hasOpoRef
+          ? (task.opoLinks || []).filter((l) => !deletedOpoIds.has(l.opoId))
+          : task.opoLinks,
+        expertiseId: hasExpRef ? undefined : task.expertiseId,
+        updatedAt: nowIso,
+      };
+    });
+    if (changed) {
+      updates.push({ key: STORAGE_KEYS.TASKS, value: nextTasks });
+    }
+  }
+
+  // 5. Detach and cancel active Projects linked to deleted organization or its OPOs
+  if (localStorage.getItem(STORAGE_KEYS.PROJECTS) !== null) {
+    const projects = getStored<Project[]>(STORAGE_KEYS.PROJECTS, []);
+    let changed = false;
+    const nextProjects = projects.map((project) => {
+      const hasOrgRef = project.organizationId === id;
+      const hasOpoRef = Boolean(project.hazardObjectId && deletedOpoIds.has(project.hazardObjectId));
+      if (!hasOrgRef && !hasOpoRef) return project;
+      changed = true;
+      const shouldCancel =
+        hasOrgRef && project.status !== 'completed' && project.status !== 'cancelled';
+      return {
+        ...project,
+        organizationId: hasOrgRef ? '' : project.organizationId,
+        hazardObjectId: hasOpoRef ? undefined : project.hazardObjectId,
+        status: shouldCancel ? ('cancelled' as const) : project.status,
+        cancelReason: shouldCancel ? 'Организация удалена' : project.cancelReason,
+        updatedAt: nowIso,
+      };
+    });
+    if (changed) {
+      updates.push({ key: STORAGE_KEYS.PROJECTS, value: nextProjects });
+    }
+  }
+
+  // 6. Detach CalendarEvents referencing the deleted organization or its objects
+  if (localStorage.getItem(STORAGE_KEYS.CALENDAR_EVENTS) !== null) {
+    const events = getStored<Array<CalendarEventItem & { hazardObjectId?: string }>>(
+      STORAGE_KEYS.CALENDAR_EVENTS,
+      []
+    );
+    let changed = false;
+    const nextEvents = events.map((ev) => {
+      const hasOrgRef = ev.organizationId === id;
+      const hasOpoRef = Boolean(ev.hazardObjectId && deletedOpoIds.has(ev.hazardObjectId));
+      if (!hasOrgRef && !hasOpoRef) return ev;
+      changed = true;
+      return {
+        ...ev,
+        organizationId: hasOrgRef ? undefined : ev.organizationId,
+        hazardObjectId: hasOpoRef ? undefined : ev.hazardObjectId,
+        updatedAt: nowIso,
+      };
+    });
+    if (changed) {
+      updates.push({ key: STORAGE_KEYS.CALENDAR_EVENTS, value: nextEvents });
+    }
+  }
 
   if (org) {
-    logAudit({
+    const nextLogs = appendAuditEntry(getAuditLogs(), {
       userId: currentUser.id,
       username: currentUser.username,
       action: 'deleted',
       entityType: 'organization',
       entityId: id,
-      details: `Удалена организация «${org.name}» и связанные ОПО/документы`,
+      details: `Удалена организация «${org.name}» и связанные ОПО/документы/контакты`,
     });
+    updates.push({ key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs });
   }
+
+  writeStorageBatch(updates);
 };
 
 // ==================== ORGANIZATION ARCHIVE / ORG CONTACTS ====================
@@ -643,8 +900,7 @@ export const setOrganizationArchived = (id: string, archived: boolean) => {
   const currentUser = getCurrentUser();
   const updated = { ...org, archived, updatedAt: new Date().toISOString() };
   const updatedList = list.map((item) => (item.id === id ? updated : item));
-  setStored(STORAGE_KEYS.ORGANIZATIONS, updatedList);
-  logAudit({
+  const nextLogs = appendAuditEntry(getAuditLogs(), {
     userId: currentUser.id,
     username: currentUser.username,
     action: archived ? 'archived' : 'restored',
@@ -654,6 +910,10 @@ export const setOrganizationArchived = (id: string, archived: boolean) => {
       ? `Организация «${org.name}» помещена в архив`
       : `Организация «${org.name}» восстановлена из архива`,
   });
+  writeStorageBatch([
+    { key: STORAGE_KEYS.ORGANIZATIONS, value: updatedList },
+    { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+  ]);
 };
 
 export const getOrgContacts = (orgId?: string, includeDeleted = false): OrgContact[] => {
@@ -699,8 +959,7 @@ export const saveOrgContact = (
     );
   }
 
-  setStored(STORAGE_KEYS.ORG_CONTACTS, nextList);
-  logAudit({
+  const nextLogs = appendAuditEntry(getAuditLogs(), {
     userId: currentUser.id,
     username: currentUser.username,
     action: isNew ? 'created' : 'updated',
@@ -708,6 +967,11 @@ export const saveOrgContact = (
     entityId: newContact.id,
     details: `${isNew ? 'Добавлен' : 'Обновлён'} контакт «${newContact.fullName}» организации «${orgName}»`,
   });
+
+  writeStorageBatch([
+    { key: STORAGE_KEYS.ORG_CONTACTS, value: nextList },
+    { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+  ]);
   return newContact;
 };
 
@@ -720,8 +984,7 @@ export const deleteOrgContact = (id: string) => {
   const nextList = list.map((c) =>
     c.id === id ? { ...c, deletedAt: now, updatedAt: now } : c
   );
-  setStored(STORAGE_KEYS.ORG_CONTACTS, nextList);
-  logAudit({
+  const nextLogs = appendAuditEntry(getAuditLogs(), {
     userId: currentUser.id,
     username: currentUser.username,
     action: 'deleted',
@@ -729,6 +992,10 @@ export const deleteOrgContact = (id: string) => {
     entityId: id,
     details: `Контакт «${contact.fullName}» перемещён в архив (мягкое удаление)`,
   });
+  writeStorageBatch([
+    { key: STORAGE_KEYS.ORG_CONTACTS, value: nextList },
+    { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+  ]);
 };
 
 // ==================== HAZARD OBJECTS (ОПО) ====================
@@ -774,9 +1041,7 @@ export const saveHazardObject = (opo: Partial<HazardObject> & { organizationId: 
     ? [item, ...list]
     : list.map((o) => (o.id === item.id ? item : o));
 
-  setStored(STORAGE_KEYS.HAZARD_OBJECTS, updatedList);
-
-  logAudit({
+  const nextLogs = appendAuditEntry(getAuditLogs(), {
     userId: currentUser.id,
     username: currentUser.username,
     action: isNew ? 'created' : 'updated',
@@ -784,6 +1049,11 @@ export const saveHazardObject = (opo: Partial<HazardObject> & { organizationId: 
     entityId: item.id,
     details: `${isNew ? 'Добавлен' : 'Обновлен'} ОПО «${item.name}» (Класс ${item.hazardClass})`,
   });
+
+  writeStorageBatch([
+    { key: STORAGE_KEYS.HAZARD_OBJECTS, value: updatedList },
+    { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+  ]);
 
   return item;
 };
@@ -793,18 +1063,25 @@ export const deleteHazardObject = (id: string) => {
   const item = list.find((o) => o.id === id);
   const currentUser = getCurrentUser();
 
-  setStored(STORAGE_KEYS.HAZARD_OBJECTS, list.filter((o) => o.id !== id));
+  const updates: Array<{ key: string; value: unknown }> = [
+    { key: STORAGE_KEYS.HAZARD_OBJECTS, value: list.filter((o) => o.id !== id) },
+  ];
 
   if (item) {
-    logAudit({
-      userId: currentUser.id,
-      username: currentUser.username,
-      action: 'deleted',
-      entityType: 'hazard_object',
-      entityId: id,
-      details: `Удален ОПО «${item.name}»`,
+    updates.push({
+      key: STORAGE_KEYS.AUDIT_LOGS,
+      value: appendAuditEntry(getAuditLogs(), {
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'deleted',
+        entityType: 'hazard_object',
+        entityId: id,
+        details: `Удален ОПО «${item.name}»`,
+      }),
     });
   }
+
+  writeStorageBatch(updates);
 };
 
 // ==================== DOCUMENTS ====================
@@ -846,23 +1123,7 @@ export const saveDocument = (doc: Partial<DocumentItem> & { organizationId: stri
     updatedAt: new Date().toISOString(),
   };
 
-  const updatedList = isNew
-    ? [item, ...list]
-    : list.map((d) => (d.id === item.id ? item : d));
-
-  try {
-    localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(updatedList));
-    notifyListeners();
-  } catch {
-    // Fallback if browser storage quota is exceeded by large file data URL
-    const itemWithoutData: DocumentItem = { ...item, fileDataUrl: undefined };
-    const fallbackList = isNew
-      ? [itemWithoutData, ...list]
-      : list.map((d) => (d.id === itemWithoutData.id ? itemWithoutData : d));
-    setStored(STORAGE_KEYS.DOCUMENTS, fallbackList);
-  }
-
-  logAudit({
+  const nextLogs = appendAuditEntry(getAuditLogs(), {
     userId: currentUser.id,
     username: currentUser.username,
     action: isNew ? 'created' : 'updated',
@@ -871,7 +1132,31 @@ export const saveDocument = (doc: Partial<DocumentItem> & { organizationId: stri
     details: `${isNew ? 'Загружен' : 'Обновлен'} документ «${item.docType}» (${item.fileName})`,
   });
 
-  return item;
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((d) => (d.id === item.id ? item : d));
+
+  let savedItem = item;
+  try {
+    writeStorageBatch([
+      { key: STORAGE_KEYS.DOCUMENTS, value: updatedList },
+      { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+    ]);
+  } catch (err) {
+    if (!item.fileDataUrl) throw err;
+    // Fallback if browser storage quota is exceeded by large file data URL
+    const itemWithoutData: DocumentItem = { ...item, fileDataUrl: undefined };
+    savedItem = itemWithoutData;
+    const fallbackList = isNew
+      ? [itemWithoutData, ...list]
+      : list.map((d) => (d.id === itemWithoutData.id ? itemWithoutData : d));
+    writeStorageBatch([
+      { key: STORAGE_KEYS.DOCUMENTS, value: fallbackList },
+      { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+    ]);
+  }
+
+  return savedItem;
 };
 
 export const deleteDocument = (id: string) => {
@@ -879,18 +1164,25 @@ export const deleteDocument = (id: string) => {
   const item = list.find((d) => d.id === id);
   const currentUser = getCurrentUser();
 
-  setStored(STORAGE_KEYS.DOCUMENTS, list.filter((d) => d.id !== id));
+  const updates: Array<{ key: string; value: unknown }> = [
+    { key: STORAGE_KEYS.DOCUMENTS, value: list.filter((d) => d.id !== id) },
+  ];
 
   if (item) {
-    logAudit({
-      userId: currentUser.id,
-      username: currentUser.username,
-      action: 'deleted',
-      entityType: 'document',
-      entityId: id,
-      details: `Удален документ «${item.docType}»`,
+    updates.push({
+      key: STORAGE_KEYS.AUDIT_LOGS,
+      value: appendAuditEntry(getAuditLogs(), {
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'deleted',
+        entityType: 'document',
+        entityId: id,
+        details: `Удален документ «${item.docType}»`,
+      }),
     });
   }
+
+  writeStorageBatch(updates);
 };
 
 // ==================== EXPERTISES ====================
@@ -948,22 +1240,7 @@ export const saveExpertise = (exp: Partial<Expertise> & { organizationId: string
     updatedAt: new Date().toISOString(),
   };
 
-  const updatedList = isNew
-    ? [item, ...list]
-    : list.map((e) => (e.id === item.id ? item : e));
-
-  try {
-    localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(updatedList));
-    notifyListeners();
-  } catch {
-    const itemWithoutData: Expertise = { ...item, fileDataUrl: undefined };
-    const fallbackList = isNew
-      ? [itemWithoutData, ...list]
-      : list.map((e) => (e.id === itemWithoutData.id ? itemWithoutData : e));
-    setStored(STORAGE_KEYS.EXPERTISES, fallbackList);
-  }
-
-  logAudit({
+  const nextLogs = appendAuditEntry(getAuditLogs(), {
     userId: currentUser.id,
     username: currentUser.username,
     action: isNew ? 'created' : 'updated',
@@ -972,7 +1249,30 @@ export const saveExpertise = (exp: Partial<Expertise> & { organizationId: string
     details: `${isNew ? 'Создана' : 'Обновлена'} экспертиза ПБ «${item.name}» (№ ${item.conclusionNumber || 'б/н'})`,
   });
 
-  return item;
+  const updatedList = isNew
+    ? [item, ...list]
+    : list.map((e) => (e.id === item.id ? item : e));
+
+  let savedItem = item;
+  try {
+    writeStorageBatch([
+      { key: STORAGE_KEYS.EXPERTISES, value: updatedList },
+      { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+    ]);
+  } catch (err) {
+    if (!item.fileDataUrl) throw err;
+    const itemWithoutData: Expertise = { ...item, fileDataUrl: undefined };
+    savedItem = itemWithoutData;
+    const fallbackList = isNew
+      ? [itemWithoutData, ...list]
+      : list.map((e) => (e.id === itemWithoutData.id ? itemWithoutData : e));
+    writeStorageBatch([
+      { key: STORAGE_KEYS.EXPERTISES, value: fallbackList },
+      { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+    ]);
+  }
+
+  return savedItem;
 };
 
 export const deleteExpertise = (id: string) => {
@@ -981,7 +1281,9 @@ export const deleteExpertise = (id: string) => {
   const currentUser = getCurrentUser();
   const remainingList = list.filter((e) => e.id !== id);
 
-  setStored(STORAGE_KEYS.EXPERTISES, remainingList);
+  const updates: Array<{ key: string; value: unknown }> = [
+    { key: STORAGE_KEYS.EXPERTISES, value: remainingList },
+  ];
 
   if (item) {
     const match = (item.conclusionNumber || '')
@@ -1010,28 +1312,189 @@ export const deleteExpertise = (id: string) => {
               deletedYear
             );
             const rolledBackNext = Math.max(1, maxRemainingSeq + 1);
-            setStored(
-              STORAGE_KEYS.NOMENCLATURE_ITEMS,
-              nomList.map((n) =>
+            updates.push({
+              key: STORAGE_KEYS.NOMENCLATURE_ITEMS,
+              value: nomList.map((n) =>
                 n.taskType === 'expertiza_pb' && n.status === 'active'
                   ? { ...n, nextSequence: rolledBackNext }
                   : n
-              )
-            );
+              ),
+            });
           }
         }
       }
     }
 
-    logAudit({
-      userId: currentUser.id,
-      username: currentUser.username,
-      action: 'deleted',
-      entityType: 'expertise',
-      entityId: id,
-      details: `Удалена экспертиза «${item.name}»`,
+    updates.push({
+      key: STORAGE_KEYS.AUDIT_LOGS,
+      value: appendAuditEntry(getAuditLogs(), {
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'deleted',
+        entityType: 'expertise',
+        entityId: id,
+        details: `Удалена экспертиза «${item.name}»`,
+      }),
     });
   }
+
+  writeStorageBatch(updates);
+};
+
+export const bulkUpdateExpertisesStatus = (
+  ids: string[],
+  status: ExpertiseStatusVerdict
+): Expertise[] => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять экспертизы');
+  }
+  const idSet = new Set(ids.filter(Boolean));
+  if (idSet.size === 0) return [];
+
+  const list = getExpertises();
+  const nowIso = new Date().toISOString();
+  const updatedExpertises: Expertise[] = [];
+  let nextLogs = getAuditLogs();
+  const statusLabels = new Map(EXPERTISE_STATUS_OPTIONS.map((opt) => [opt.value, opt.label]));
+  const nextLabel = statusLabels.get(status) || status;
+
+  const nextList = list.map((exp) => {
+    if (!idSet.has(exp.id) || exp.status === status) return exp;
+    const prevLabel = statusLabels.get(exp.status) || exp.status;
+    const updated: Expertise = {
+      ...exp,
+      status,
+      updatedAt: nowIso,
+    };
+    updatedExpertises.push(updated);
+    nextLogs = appendAuditEntry(nextLogs, {
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'updated',
+      entityType: 'expertise',
+      entityId: updated.id,
+      details: `Обновлена экспертиза ПБ «${updated.name}» (статус: ${prevLabel} → ${nextLabel})`,
+    });
+    return updated;
+  });
+
+  if (updatedExpertises.length === 0) return [];
+
+  writeStorageBatch([
+    { key: STORAGE_KEYS.EXPERTISES, value: nextList },
+    { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+  ]);
+
+  return updatedExpertises;
+};
+
+export const bulkDeleteExpertisesAndRegistry = (params: {
+  expertiseIds: string[];
+  zepbRecordIds: string[];
+}): { deletedExpertiseIds: string[]; deletedZepbIds: string[] } => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять экспертизы и записи реестра');
+  }
+
+  const expIdSet = new Set(params.expertiseIds.filter(Boolean));
+  const zepbIdSet = new Set(params.zepbRecordIds.filter(Boolean));
+  if (expIdSet.size === 0 && zepbIdSet.size === 0) {
+    return { deletedExpertiseIds: [], deletedZepbIds: [] };
+  }
+
+  const expList = getExpertises();
+  const deletedExpertises = expList.filter((e) => expIdSet.has(e.id));
+  const remainingExpertises = expList.filter((e) => !expIdSet.has(e.id));
+
+  const zepbList = getZepbRegistry();
+  const deletedZepb = zepbList.filter((r) => zepbIdSet.has(r.id));
+  const remainingZepb = zepbList.filter((r) => !zepbIdSet.has(r.id));
+
+  if (deletedExpertises.length === 0 && deletedZepb.length === 0) {
+    return { deletedExpertiseIds: [], deletedZepbIds: [] };
+  }
+
+  const updates: Array<{ key: string; value: unknown }> = [];
+  let nextLogs = getAuditLogs();
+
+  if (deletedExpertises.length > 0) {
+    updates.push({ key: STORAGE_KEYS.EXPERTISES, value: remainingExpertises });
+
+    const currentYear = new Date().getFullYear();
+    const deletedSeqsInCurrentYear = deletedExpertises
+      .map((item) =>
+        (item.conclusionNumber || '')
+          .trim()
+          .match(/^(\d+)\/\d{2}-[А-ЯA-Z0-9]+-(\d{4})$/i)
+      )
+      .filter((match): match is RegExpMatchArray => Boolean(match && Number(match[2]) === currentYear))
+      .map((match) => Number(match[1]));
+
+    if (deletedSeqsInCurrentYear.length > 0) {
+      const nomList = getNomenclatureItems();
+      const activeEpb = nomList.filter(
+        (n) => n.taskType === 'expertiza_pb' && n.status === 'active'
+      );
+      if (activeEpb.length > 0) {
+        const currentSharedNext = Math.max(
+          1,
+          ...activeEpb.map((n) => n.nextSequence || 1)
+        );
+        const maxDeletedSeq = Math.max(...deletedSeqsInCurrentYear);
+        if (maxDeletedSeq + 1 === currentSharedNext) {
+          const remainingNumbers = [
+            ...remainingExpertises.map((e) => e.conclusionNumber || ''),
+            ...getTasks().map((t) => t.expertiseNumber || ''),
+          ];
+          const maxRemainingSeq = extractMaxEpbSequenceForYear(remainingNumbers, currentYear);
+          const rolledBackNext = Math.max(1, maxRemainingSeq + 1);
+          updates.push({
+            key: STORAGE_KEYS.NOMENCLATURE_ITEMS,
+            value: nomList.map((n) =>
+              n.taskType === 'expertiza_pb' && n.status === 'active'
+                ? { ...n, nextSequence: rolledBackNext }
+                : n
+            ),
+          });
+        }
+      }
+    }
+
+    for (const item of deletedExpertises) {
+      nextLogs = appendAuditEntry(nextLogs, {
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'deleted',
+        entityType: 'expertise',
+        entityId: item.id,
+        details: `Удалена экспертиза «${item.name}»`,
+      });
+    }
+  }
+
+  if (deletedZepb.length > 0) {
+    updates.push({ key: STORAGE_KEYS.ZEPB_REGISTRY, value: remainingZepb });
+    for (const rec of deletedZepb) {
+      nextLogs = appendAuditEntry(nextLogs, {
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'deleted',
+        entityType: 'zepb_registry',
+        entityId: rec.id,
+        details: `Удалена запись реестра ЗЭПБ ${rec.regNumber}`,
+      });
+    }
+  }
+
+  updates.push({ key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs });
+  writeStorageBatch(updates);
+
+  return {
+    deletedExpertiseIds: deletedExpertises.map((e) => e.id),
+    deletedZepbIds: deletedZepb.map((r) => r.id),
+  };
 };
 
 // ==================== NUMBERING ====================
@@ -1291,23 +1754,6 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     ? [item, ...list]
     : list.map((t) => (t.id === item.id ? item : t));
 
-  try {
-    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(updatedList));
-    notifyListeners();
-  } catch {
-    const itemWithoutFileData: Task = {
-      ...item,
-      attachments: (item.attachments || []).map((att) => ({
-        ...att,
-        dataUrl: undefined,
-      })),
-    };
-    const fallbackList = isNew
-      ? [itemWithoutFileData, ...list]
-      : list.map((t) => (t.id === itemWithoutFileData.id ? itemWithoutFileData : t));
-    setStored(STORAGE_KEYS.TASKS, fallbackList);
-  }
-
   let auditDetails = `${isNew ? 'Создана' : 'Обновлена'} задача «${item.title}»`;
   if (existingTask) {
     const changeNotes: string[] = [];
@@ -1347,7 +1793,7 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     }
   }
 
-  logAudit({
+  const nextLogs = appendAuditEntry(getAuditLogs(), {
     userId: currentUser.id,
     username: currentUser.username,
     action: isNew ? 'created' : 'updated',
@@ -1356,13 +1802,39 @@ export const saveTask = (taskData: Partial<Task> & { title: string; organization
     details: auditDetails,
   });
 
-  if (item.projectId) {
-    syncProjectTaskGates(item.projectId);
-    recomputeProjectStatus(item.projectId);
-    logProjectTaskEvent(item.projectId, item, isNew ? 'task_added' : 'task_updated');
+  let savedItem = item;
+  const hasAttachmentData = (item.attachments || []).some((att) => Boolean(att.dataUrl));
+  try {
+    writeStorageBatch([
+      { key: STORAGE_KEYS.TASKS, value: updatedList },
+      { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+    ]);
+  } catch (err) {
+    if (!hasAttachmentData) throw err;
+    const itemWithoutFileData: Task = {
+      ...item,
+      attachments: (item.attachments || []).map((att) => ({
+        ...att,
+        dataUrl: undefined,
+      })),
+    };
+    savedItem = itemWithoutFileData;
+    const fallbackList = isNew
+      ? [itemWithoutFileData, ...list]
+      : list.map((t) => (t.id === itemWithoutFileData.id ? itemWithoutFileData : t));
+    writeStorageBatch([
+      { key: STORAGE_KEYS.TASKS, value: fallbackList },
+      { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+    ]);
   }
 
-  return item;
+  if (savedItem.projectId) {
+    syncProjectTaskGates(savedItem.projectId);
+    recomputeProjectStatus(savedItem.projectId);
+    logProjectTaskEvent(savedItem.projectId, savedItem, isNew ? 'task_added' : 'task_updated');
+  }
+
+  return savedItem;
 };
 
 export const deleteTask = (id: string) => {
@@ -1370,24 +1842,223 @@ export const deleteTask = (id: string) => {
   const item = list.find((t) => t.id === id);
   const currentUser = getCurrentUser();
 
-  setStored(STORAGE_KEYS.TASKS, list.filter((t) => t.id !== id));
+  const updates: Array<{ key: string; value: unknown }> = [
+    { key: STORAGE_KEYS.TASKS, value: list.filter((t) => t.id !== id) },
+  ];
 
   if (item) {
-    logAudit({
+    updates.push({
+      key: STORAGE_KEYS.AUDIT_LOGS,
+      value: appendAuditEntry(getAuditLogs(), {
+        userId: currentUser.id,
+        username: currentUser.username,
+        action: 'deleted',
+        entityType: 'task',
+        entityId: id,
+        details: `Удалена задача «${item.title}»`,
+      }),
+    });
+  }
+
+  writeStorageBatch(updates);
+
+  if (item && item.projectId) {
+    removeTaskFromProject(item.projectId, item.id);
+    recomputeProjectStatus(item.projectId);
+    logProjectTaskEvent(item.projectId, item, 'task_deleted');
+  }
+};
+
+export const bulkUpdateTasksStatus = (ids: string[], status: TaskStatus): Task[] => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять задачи');
+  }
+  const idSet = new Set(ids.filter(Boolean));
+  if (idSet.size === 0) return [];
+
+  const list = getTasks();
+  const nowIso = new Date().toISOString();
+  const updatedTasks: Task[] = [];
+  const affectedProjectIds = new Set<string>();
+  let nextLogs = getAuditLogs();
+
+  const nextList = list.map((task) => {
+    if (!idSet.has(task.id) || task.status === status) return task;
+
+    const wasDone = task.status === 'done';
+    const isNowDone = status === 'done';
+    let completedAt = task.completedAt;
+    let completedBy = task.completedBy;
+    let completedByName = task.completedByName;
+
+    if (isNowDone && !wasDone) {
+      completedAt = nowIso;
+      completedBy = currentUser.id;
+      completedByName = currentUser.fullName;
+    } else if (!isNowDone && wasDone) {
+      completedAt = undefined;
+      completedBy = undefined;
+      completedByName = undefined;
+    }
+
+    const updatedTask: Task = {
+      ...task,
+      status,
+      updatedAt: nowIso,
+      completedAt,
+      completedBy,
+      completedByName,
+    };
+
+    updatedTasks.push(updatedTask);
+    if (updatedTask.projectId) {
+      affectedProjectIds.add(updatedTask.projectId);
+    }
+
+    const prevLabel = TASK_STATUS_META[task.status]?.label || task.status;
+    const nextLabel = TASK_STATUS_META[status]?.label || status;
+    const statusNote = wasDone
+      ? `повторно открыта (${prevLabel} → ${nextLabel})`
+      : `статус: ${prevLabel} → ${nextLabel}`;
+
+    nextLogs = appendAuditEntry(nextLogs, {
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'updated',
+      entityType: 'task',
+      entityId: updatedTask.id,
+      details: `Обновлена задача «${updatedTask.title}» (${statusNote})`,
+    });
+
+    return updatedTask;
+  });
+
+  if (updatedTasks.length === 0) return [];
+
+  writeStorageBatch([
+    { key: STORAGE_KEYS.TASKS, value: nextList },
+    { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+  ]);
+
+  for (const projectId of affectedProjectIds) {
+    syncProjectTaskGates(projectId);
+    recomputeProjectStatus(projectId);
+  }
+  for (const task of updatedTasks) {
+    if (task.projectId) {
+      logProjectTaskEvent(task.projectId, task, 'task_updated');
+    }
+  }
+
+  return updatedTasks;
+};
+
+export const bulkUpdateTasksAssignee = (ids: string[], assigneeId: string): Task[] => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять задачи');
+  }
+  const trimmedAssigneeId = assigneeId.trim();
+  const idSet = new Set(ids.filter(Boolean));
+  if (!trimmedAssigneeId || idSet.size === 0) return [];
+
+  const list = getTasks();
+  const nextUser = getUsers().find((u) => u.id === trimmedAssigneeId);
+  const nowIso = new Date().toISOString();
+  const updatedTasks: Task[] = [];
+  let nextLogs = getAuditLogs();
+
+  const nextList = list.map((task) => {
+    if (!idSet.has(task.id)) return task;
+    if (task.assigneeId === trimmedAssigneeId && task.headExecutorId === trimmedAssigneeId) {
+      return task;
+    }
+
+    const patch = buildAssigneePatch(task, trimmedAssigneeId);
+    const updatedTask: Task = {
+      ...task,
+      ...patch,
+      updatedAt: nowIso,
+    };
+
+    updatedTasks.push(updatedTask);
+    nextLogs = appendAuditEntry(nextLogs, {
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'updated',
+      entityType: 'task',
+      entityId: updatedTask.id,
+      details: `Обновлена задача «${updatedTask.title}» (ответственный: ${nextUser?.fullName || trimmedAssigneeId})`,
+    });
+
+    return updatedTask;
+  });
+
+  if (updatedTasks.length === 0) return [];
+
+  writeStorageBatch([
+    { key: STORAGE_KEYS.TASKS, value: nextList },
+    { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+  ]);
+
+  for (const task of updatedTasks) {
+    if (task.projectId) {
+      logProjectTaskEvent(task.projectId, task, 'task_updated');
+    }
+  }
+
+  return updatedTasks;
+};
+
+export const bulkDeleteTasks = (ids: string[]): string[] => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять задачи');
+  }
+  const idSet = new Set(ids.filter(Boolean));
+  if (idSet.size === 0) return [];
+
+  const list = getTasks();
+  const deletedTasks = list.filter((t) => idSet.has(t.id));
+  if (deletedTasks.length === 0) return [];
+
+  const remainingTasks = list.filter((t) => !idSet.has(t.id));
+  let nextLogs = getAuditLogs();
+
+  for (const task of deletedTasks) {
+    nextLogs = appendAuditEntry(nextLogs, {
       userId: currentUser.id,
       username: currentUser.username,
       action: 'deleted',
       entityType: 'task',
-      entityId: id,
-      details: `Удалена задача «${item.title}»`,
+      entityId: task.id,
+      details: `Удалена задача «${task.title}»`,
     });
+  }
 
-    if (item.projectId) {
-      removeTaskFromProject(item.projectId, item.id);
-      recomputeProjectStatus(item.projectId);
-      logProjectTaskEvent(item.projectId, item, 'task_deleted');
+  writeStorageBatch([
+    { key: STORAGE_KEYS.TASKS, value: remainingTasks },
+    { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+  ]);
+
+  const affectedProjectIds = new Set<string>();
+  for (const task of deletedTasks) {
+    if (task.projectId) {
+      removeTaskFromProject(task.projectId, task.id);
+      affectedProjectIds.add(task.projectId);
     }
   }
+  for (const projectId of affectedProjectIds) {
+    recomputeProjectStatus(projectId);
+  }
+  for (const task of deletedTasks) {
+    if (task.projectId) {
+      logProjectTaskEvent(task.projectId, task, 'task_deleted');
+    }
+  }
+
+  return deletedTasks.map((t) => t.id);
 };
 
 export const toggleTaskChecklistItem = (taskId: string, itemId: string): Task | undefined => {

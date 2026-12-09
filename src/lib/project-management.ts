@@ -17,36 +17,36 @@ export const PROJECT_STATUS_META: Record<
     label: 'Новый',
     description: 'Проект создан, работы ещё не начаты',
     pillClass:
-      'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
-    dotClass: 'bg-slate-500',
+      'bg-[#F5F7FA] text-[#345064] border-[#DFE6ED] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+    dotClass: 'bg-[#345064]/70 dark:bg-slate-400',
   },
   in_progress: {
     label: 'В работе',
     description: 'Выполняются задачи проекта',
     pillClass:
-      'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
-    dotClass: 'bg-sky-500',
+      'bg-[#E8EFF3] text-[#0358A1] border-[#0358A1]/25 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+    dotClass: 'bg-[#0358A1] dark:bg-sky-400',
   },
   paused: {
     label: 'Приостановлен',
     description: 'Выполнение временно остановлено',
     pillClass:
-      'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
-    dotClass: 'bg-amber-500',
+      'bg-amber-50/90 text-[#965510] border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+    dotClass: 'bg-[#965510] dark:bg-amber-400',
   },
   completed: {
     label: 'Завершён',
     description: 'Все обязательные работы завершены',
     pillClass:
-      'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
-    dotClass: 'bg-emerald-500',
+      'bg-emerald-50/90 text-[#0E7354] border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+    dotClass: 'bg-[#0E7354] dark:bg-emerald-400',
   },
   cancelled: {
     label: 'Отменён',
     description: 'Проект прекращён',
     pillClass:
-      'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
-    dotClass: 'bg-rose-500',
+      'bg-rose-50/90 text-[#BA2138] border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
+    dotClass: 'bg-[#BA2138] dark:bg-rose-400',
   },
 };
 
@@ -507,8 +507,8 @@ export const getProjectDurationDays = (project: Project): number => {
 };
 
 export const getProjectProgressTone = (percent: number): string => {
-  if (percent >= 100) return 'bg-emerald-500';
-  if (percent >= 60) return 'bg-sky-500';
-  if (percent >= 30) return 'bg-amber-500';
-  return 'bg-slate-400';
+  if (percent >= 100) return 'bg-[#0E7354] dark:bg-emerald-500';
+  if (percent >= 60) return 'bg-[#0358A1] dark:bg-sky-500';
+  if (percent >= 30) return 'bg-[#965510] dark:bg-amber-500';
+  return 'bg-[#345064]/45 dark:bg-slate-500';
 };

@@ -1,5 +1,5 @@
 import { TableScrollArea } from '@/components/ui/table-scroll-area';
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Task, TaskPriority, TaskStatus } from '../../types';
 import {
@@ -13,6 +13,7 @@ import { getVisibleConfigItems } from '../../lib/ui-config';
 import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
 import { getChecklistProgress } from '../../lib/task-progress';
 import { TaskSortField } from '../../lib/task-filters';
+import { areAllTasksSelected, areSomeTasksSelected } from '../../lib/task-bulk';
 import { PearlButton } from '@/components/ui/pearl-button';
 import { DropdownMenu, DropdownMenuOption } from '@/components/ui/dropdown-menu';
 import {
@@ -67,6 +68,9 @@ const PRIORITY_META: Record<
 interface TaskListProps {
   tasks: Task[];
   selectedTaskId?: string | null;
+  selectedTaskIds?: string[];
+  onToggleSelectTask?: (taskId: string) => void;
+  onToggleSelectAll?: () => void;
   sortBy?: TaskSortField;
   sortOrder?: 'asc' | 'desc';
   onSortColumn?: (field: TaskSortField) => void;
@@ -78,6 +82,9 @@ interface TaskListProps {
 export const TaskList: React.FC<TaskListProps> = ({
   tasks,
   selectedTaskId,
+  selectedTaskIds = [],
+  onToggleSelectTask,
+  onToggleSelectAll,
   sortBy = 'default',
   sortOrder = 'desc',
   onSortColumn,
@@ -88,6 +95,23 @@ export const TaskList: React.FC<TaskListProps> = ({
   const { organizations, users, projects, createOrUpdateTask, setTaskArchived, currentUser, uiConfig } = useApp();
 
   const isReadOnly = currentUser.role === 'viewer';
+  const showSelection = !isReadOnly && Boolean(onToggleSelectTask);
+  const selectedIdSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds]);
+  const allSelected = useMemo(
+    () => areAllTasksSelected(selectedTaskIds, tasks),
+    [selectedTaskIds, tasks]
+  );
+  const someSelected = useMemo(
+    () => areSomeTasksSelected(selectedTaskIds, tasks),
+    [selectedTaskIds, tasks]
+  );
+  const selectAllRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someSelected;
+    }
+  }, [someSelected]);
 
   const visibleColumns = useMemo(
     () => getVisibleConfigItems(uiConfig.tables.tasks, currentUser.role),
@@ -155,6 +179,18 @@ export const TaskList: React.FC<TaskListProps> = ({
         <table className="w-full text-left text-xs">
           <thead className="bg-[#F5F7FA] dark:bg-slate-800/80 border-b border-[#DFE6ED] dark:border-slate-800 text-[12px] font-medium text-[#345064] dark:text-slate-400 sticky top-0">
             <tr>
+              {showSelection && (
+                <th className="py-3 pl-4 pr-2 w-10">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={() => onToggleSelectAll?.()}
+                    aria-label="Выбрать все видимые задачи"
+                    className="h-4 w-4 rounded border-[#DFE6ED] dark:border-slate-600 text-[#0358A1] focus:ring-[#0358A1]/40 cursor-pointer align-middle"
+                  />
+                </th>
+              )}
               {visibleColumns.map((col) => {
                 const sortableKey: TaskSortField | null =
                   col.id === 'title'
@@ -537,17 +573,31 @@ export const TaskList: React.FC<TaskListProps> = ({
                   : 'hover:bg-blue-50/30 dark:hover:bg-slate-800/50';
 
               const isSelected = selectedTaskId === task.id;
+              const isBulkChecked = showSelection && selectedIdSet.has(task.id);
 
               return (
                 <tr
                   key={task.id}
                   onClick={() => onOpenTask(task.id)}
                   className={`transition-colors cursor-pointer group ${rowUrgencyClass} ${
-                    isSelected
+                    isBulkChecked
+                      ? 'bg-[#E8EFF3]/70 dark:bg-sky-950/35'
+                      : isSelected
                       ? 'bg-blue-50/75 dark:bg-blue-950/35 ring-1 ring-inset ring-[#0358A1]/35'
                       : ''
                   }`}
                 >
+                  {showSelection && (
+                    <td className="py-3 pl-4 pr-2 w-10" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={isBulkChecked}
+                        onChange={() => onToggleSelectTask?.(task.id)}
+                        aria-label={`Выбрать задачу «${task.title}»`}
+                        className="h-4 w-4 rounded border-[#DFE6ED] dark:border-slate-600 text-[#0358A1] focus:ring-[#0358A1]/40 cursor-pointer align-middle"
+                      />
+                    </td>
+                  )}
                   {visibleColumns.map((col) => renderCell(col.id))}
                 </tr>
               );

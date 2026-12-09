@@ -213,34 +213,45 @@ export const OrganizationDialog: React.FC<OrganizationDialogProps> = ({
       }
     }
 
-    createOrUpdateOrg({
-      id: orgToEdit?.id,
-      name: name.trim(),
-      shortName: normalizeOrganizationShortName(orgType, shortName),
-      orgType,
-      inn: inn.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      kpp: isIp ? '' : kpp.trim(),
-      ogrn: isIp || isBranch ? '' : ogrn.trim(),
-      ogrnip: isIp ? ogrnip.trim() : '',
-      legalForm,
-      legalAddress: legalAddress.trim(),
-      actualAddress: actualAddress.trim(),
-      homeAddress: homeAddress.trim(),
-      director: isIp ? '' : director.trim(),
-      directorPosition: isIp ? '' : directorPosition.trim(),
-      bankDetails: {
-        bank: bank.trim(),
-        bik: bik.trim(),
-        settlementAccount: account.trim(),
-        correspondentAccount: correspondentAccount.trim(),
-      },
-      parentOrganizationId: isBranch ? parentOrganizationId : '',
-      allowNotifications,
-    });
+    try {
+      createOrUpdateOrg(
+        {
+          id: orgToEdit?.id,
+          name: name.trim(),
+          shortName: normalizeOrganizationShortName(orgType, shortName),
+          orgType,
+          inn: inn.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          kpp: isIp ? '' : kpp.trim(),
+          ogrn: isIp || isBranch ? '' : ogrn.trim(),
+          ogrnip: isIp ? ogrnip.trim() : '',
+          legalForm,
+          legalAddress: legalAddress.trim(),
+          actualAddress: actualAddress.trim(),
+          homeAddress: homeAddress.trim(),
+          director: isIp ? '' : director.trim(),
+          directorPosition: isIp ? '' : directorPosition.trim(),
+          bankDetails: {
+            bank: bank.trim(),
+            bik: bik.trim(),
+            settlementAccount: account.trim(),
+            correspondentAccount: correspondentAccount.trim(),
+          },
+          parentOrganizationId: isBranch ? parentOrganizationId : '',
+          allowNotifications,
+        },
+        orgToEdit?.id && openedUpdatedAt ? { expectedUpdatedAt: openedUpdatedAt } : undefined
+      );
 
-    onClose();
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Не удалось сохранить данные организации в хранилище браузера.'
+      );
+    }
   };
 
   const inputClass =

@@ -293,15 +293,15 @@ export const FileDropZone = React.forwardRef<HTMLDivElement, FileDropZoneProps>(
           onDrop={handleDrop}
           className={cn(
             "relative flex flex-col gap-3 rounded-xl border-2 border-dashed p-4 transition-all outline-none",
-            "border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/30",
+            "border-[#DFE6ED] dark:border-slate-700 bg-[#F5F7FA]/80 dark:bg-slate-800/30",
             !disabled &&
-              "cursor-pointer hover:border-blue-400 dark:hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/20 focus-visible:ring-2 focus-visible:ring-blue-500/40",
+              "cursor-pointer hover:border-[#0358A1]/60 dark:hover:border-sky-500 hover:bg-[#E8EFF3]/55 dark:hover:bg-blue-950/20 focus-visible:ring-2 focus-visible:ring-[#0358A1]/40",
             isDragging &&
               !disabled &&
-              "border-blue-500 dark:border-blue-400 bg-blue-50/80 dark:bg-blue-950/40 ring-2 ring-blue-500/20 scale-[1.005]",
+              "border-[#0358A1] dark:border-sky-400 bg-[#E8EFF3]/90 dark:bg-blue-950/40 ring-2 ring-[#0358A1]/20 scale-[1.005]",
             validationError &&
               !isDragging &&
-              "border-rose-400 dark:border-rose-700 bg-rose-50/40 dark:bg-rose-950/15",
+              "border-[#BA2138]/60 dark:border-rose-700 bg-rose-50/45 dark:bg-rose-950/15",
             disabled && "opacity-60 cursor-not-allowed",
             dropzoneClassName
           )}
@@ -323,20 +323,20 @@ export const FileDropZone = React.forwardRef<HTMLDivElement, FileDropZoneProps>(
                 className={cn(
                   "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors",
                   isDragging
-                    ? "border-blue-400 bg-blue-100 text-blue-600 dark:border-blue-700 dark:bg-blue-900/50 dark:text-blue-300"
+                    ? "border-[#0358A1]/40 bg-[#E8EFF3] text-[#0358A1] dark:border-blue-700 dark:bg-blue-900/50 dark:text-sky-300"
                     : validationError
-                      ? "border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-400"
-                      : "border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                      ? "border-rose-200 bg-rose-50/90 text-[#BA2138] dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-400"
+                      : "border-[#DFE6ED] bg-white text-[#345064] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
                 )}
               >
                 {icon || <UploadCloud className="h-5 w-5" />}
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                <div className="text-xs font-bold text-[#15324B] dark:text-slate-100">
                   {isDragging ? dragActiveTitle : title}
                 </div>
                 {description && (
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-[#345064] dark:text-slate-400 mt-0.5">
                     {description}
                   </p>
                 )}
@@ -363,16 +363,16 @@ export const FileDropZone = React.forwardRef<HTMLDivElement, FileDropZoneProps>(
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18 }}
-              className="flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-800/80 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+              className="flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-800/80 bg-rose-50/90 dark:bg-rose-950/40 px-3.5 py-2.5 text-xs text-[#BA2138] dark:text-rose-300"
             >
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#BA2138] dark:text-rose-400" />
               <div className="flex-1 min-w-0 leading-relaxed font-medium">
                 {validationError}
               </div>
               <button
                 type="button"
                 onClick={() => setValidationError(null)}
-                className="p-0.5 rounded-md text-rose-500 hover:text-rose-700 dark:hover:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
+                className="p-0.5 rounded-md text-[#BA2138] hover:text-[#96192c] dark:hover:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors"
                 aria-label="Закрыть предупреждение"
               >
                 <X className="h-3.5 w-3.5" />

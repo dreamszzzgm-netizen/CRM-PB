@@ -58,6 +58,8 @@ interface QueueItem {
   status: 'pending' | 'processing' | 'ready' | 'error' | 'saved';
   errorMessage?: string;
   recognized?: RecognizedDocumentPayload;
+  warnings?: string[];
+  truncated?: boolean;
   selectedOrgId?: string | null;
   selectedOpoId?: string | null;
   selectedExpertiseId?: string | null;
@@ -224,6 +226,8 @@ export const DocumentIntakeView: React.FC = () => {
 
         const data = (await res.json()) as {
           recognized?: RecognizedDocumentPayload;
+          warnings?: string[];
+          truncated?: boolean;
           error?: string;
         };
 
@@ -250,6 +254,8 @@ export const DocumentIntakeView: React.FC = () => {
                   ...q,
                   status: 'ready',
                   recognized,
+                  warnings: Array.isArray(data.warnings) ? data.warnings : undefined,
+                  truncated: Boolean(data.truncated),
                   selectedOrgId: matchReport.organization.matched?.id,
                   selectedOpoId: matchReport.hazardObject.matched?.id,
                   selectedExpertiseId: matchReport.expertise.matched?.id,
@@ -926,6 +932,22 @@ export const DocumentIntakeView: React.FC = () => {
                         <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 flex items-start gap-2.5 text-xs text-rose-900 dark:text-rose-200">
                           <AlertCircle className="w-4 h-4 text-[#BA2138] shrink-0 mt-0.5" />
                           <span className="font-semibold">{activeMatchReport.expertiseOrgMismatchWarning}</span>
+                        </div>
+                      )}
+
+                      {((activeItem.warnings && activeItem.warnings.length > 0) || activeItem.truncated) && (
+                        <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <span className="font-bold">Ограничения и предупреждения распознавания:</span>
+                            <ul className="list-disc pl-4 space-y-0.5">
+                              {activeItem.warnings && activeItem.warnings.length > 0 ? (
+                                activeItem.warnings.map((w, idx) => <li key={idx}>{w}</li>)
+                              ) : (
+                                <li>Документ обработан частично из-за ограничений объёма.</li>
+                              )}
+                            </ul>
+                          </div>
                         </div>
                       )}
 

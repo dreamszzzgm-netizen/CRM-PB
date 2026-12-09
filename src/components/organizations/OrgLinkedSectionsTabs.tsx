@@ -556,24 +556,24 @@ export const OrgCalendarTab: React.FC<OrgCalendarTabProps> = ({
           {entries.map((item) => {
             const badgeStyle =
               item.urgency === 'overdue'
-                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                ? 'border border-rose-200 bg-rose-50/90 text-[#BA2138] dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300'
                 : item.urgency === 'soon'
-                ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                ? 'border border-amber-200 bg-amber-50/90 text-[#965510] dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300'
                 : item.urgency === 'done'
-                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                ? 'border border-emerald-200 bg-emerald-50/90 text-[#0E7354] dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300'
                 : item.urgency === 'past'
-                ? 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                : 'bg-[#E8EFF3] text-[#0358A1] dark:bg-blue-950/60 dark:text-sky-300';
+                ? 'border border-[#DFE6ED] bg-[#F5F7FA] text-[#345064] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                : 'border border-[#0358A1]/25 bg-[#E8EFF3] text-[#0358A1] dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-sky-300';
 
             const sourceIcon =
               item.source === 'task' ? (
-                <CheckSquare className="w-4 h-4 text-[#0358A1]" />
+                <CheckSquare className="w-4 h-4 text-[#0358A1] dark:text-sky-400" />
               ) : item.source === 'document' ? (
-                <FileText className="w-4 h-4 text-amber-600" />
+                <FileText className="w-4 h-4 text-[#965510] dark:text-amber-400" />
               ) : item.source === 'expertise' ? (
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <ShieldCheck className="w-4 h-4 text-[#0E7354] dark:text-emerald-400" />
               ) : (
-                <Calendar className="w-4 h-4 text-[#0358A1]" />
+                <Calendar className="w-4 h-4 text-[#0358A1] dark:text-sky-400" />
               );
 
             return (

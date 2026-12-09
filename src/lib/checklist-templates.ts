@@ -167,38 +167,38 @@ export const TASK_STATUS_META: Record<
 > = {
   new: {
     label: 'Новая',
-    dotClass: 'bg-blue-500',
-    pillClass: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
+    dotClass: 'bg-[#0358A1] dark:bg-sky-400',
+    pillClass: 'bg-[#E8EFF3] text-[#0358A1] border-[#0358A1]/25 dark:bg-blue-950/60 dark:text-sky-300 dark:border-blue-800',
   },
   in_progress: {
     label: 'В работе',
-    dotClass: 'bg-sky-500',
-    pillClass: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+    dotClass: 'bg-[#0358A1] dark:bg-sky-400',
+    pillClass: 'bg-sky-50 text-[#0358A1] border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
   },
   waiting: {
     label: 'Ожидание',
-    dotClass: 'bg-violet-500',
-    pillClass: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800',
+    dotClass: 'bg-[#345064] dark:bg-slate-400',
+    pillClass: 'bg-[#F5F7FA] text-[#15324B] border-[#DFE6ED] dark:bg-slate-800/80 dark:text-slate-200 dark:border-slate-700',
   },
   paused: {
     label: 'Отложена',
-    dotClass: 'bg-slate-400',
-    pillClass: 'bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700',
+    dotClass: 'bg-[#345064]/65 dark:bg-slate-400',
+    pillClass: 'bg-[#F5F7FA] text-[#345064] border-[#DFE6ED] dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700',
   },
   review: {
     label: 'На проверке',
-    dotClass: 'bg-amber-500',
-    pillClass: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+    dotClass: 'bg-[#965510] dark:bg-amber-400',
+    pillClass: 'bg-amber-50/90 text-[#965510] border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
   },
   done: {
     label: 'Завершена',
-    dotClass: 'bg-emerald-500',
-    pillClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+    dotClass: 'bg-[#0E7354] dark:bg-emerald-400',
+    pillClass: 'bg-emerald-50/90 text-[#0E7354] border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
   },
   cancelled: {
     label: 'Отменена',
-    dotClass: 'bg-rose-500',
-    pillClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
+    dotClass: 'bg-[#BA2138] dark:bg-rose-400',
+    pillClass: 'bg-rose-50/90 text-[#BA2138] border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
   },
 };
 
@@ -262,25 +262,25 @@ export const EXPERTISE_LIFECYCLE_LABELS = {
     label: '1. Запланирован выезд',
     shortLabel: 'Выезд',
     description: 'Назначена дата выезда эксперта на объект',
-    color: 'bg-blue-100 text-blue-800 border-blue-200',
+    color: 'bg-[#E8EFF3] text-[#0358A1] border-[#0358A1]/25 dark:bg-blue-950/60 dark:text-sky-300 dark:border-blue-800',
   },
   drafting: {
     label: '2. На оформлении',
     shortLabel: 'Оформление',
     description: 'Эксперт составляет заключение, присвоен внутренний номер',
-    color: 'bg-amber-100 text-amber-800 border-amber-200',
+    color: 'bg-amber-50/90 text-[#965510] border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
   },
   completed: {
     label: '3. Экспертиза оформлена',
     shortLabel: 'Оформлена',
     description: 'Заключение подписано, прикреплен файл (Word/PDF)',
-    color: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+    color: 'bg-[#F5F7FA] text-[#15324B] border-[#DFE6ED] dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
   },
   registered: {
     label: '4. Внесена в реестр РТН',
     shortLabel: 'В реестре РТН',
     description: 'Присвоен регистрационный номер и дата внесения в реестр',
-    color: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+    color: 'bg-emerald-50/90 text-[#0E7354] border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
   },
 };
 

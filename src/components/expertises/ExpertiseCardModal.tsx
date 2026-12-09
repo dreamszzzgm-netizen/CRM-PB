@@ -18,6 +18,7 @@ import {
   Mail,
   Paperclip,
   Plus,
+  ScrollText,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -61,6 +62,7 @@ import type {
   ZepbRegistryRecord,
 } from '../../types';
 import { DictionaryComboInput } from '../common/DictionaryComboInput';
+import { RegistryApplicationModal } from '../tasks/RegistryApplicationModal';
 import { PearlButton } from '../ui/pearl-button';
 import { ZepbRecordFieldsGrid } from './ZepbRecordFieldsGrid';
 
@@ -87,6 +89,7 @@ interface ExpertiseCardModalProps {
     organization: Organization,
     hazardObject?: HazardObject
   ) => void;
+  onOpenRegistryApplication?: (expertise: Expertise) => void;
   onOpenEmail?: (expertise: Expertise) => void;
   onBindRecord?: (record: ZepbRegistryRecord) => void;
   onRequestDeleteExpertise?: (expertise: Expertise) => void;
@@ -108,24 +111,24 @@ function getFileFormatMeta(fileName: string): { label: string; badgeClass: strin
     return {
       label: 'PNG',
       badgeClass:
-        'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300',
+        'bg-[#F5F7FA] text-[#15324B] border border-[#DFE6ED] dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
     };
   }
   if (ext === 'pdf') {
     return {
       label: 'PDF',
-      badgeClass: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
+      badgeClass: 'bg-rose-50/90 text-[#BA2138] border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
     };
   }
   if (ext === 'doc' || ext === 'docx') {
     return {
       label: ext.toUpperCase(),
-      badgeClass: 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300',
+      badgeClass: 'bg-[#E8EFF3] text-[#0358A1] border border-[#0358A1]/20 dark:bg-blue-950/60 dark:text-sky-300 dark:border-blue-800',
     };
   }
   return {
     label: ext ? ext.toUpperCase() : 'FILE',
-    badgeClass: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+    badgeClass: 'bg-[#F5F7FA] text-[#345064] border border-[#DFE6ED] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
   };
 }
 
@@ -175,7 +178,7 @@ function getStatusMeta(status: ExpertiseStatusVerdict): {
     case 'registered':
       return {
         label: 'В реестре РТН',
-        textClass: 'text-emerald-700 dark:text-emerald-400',
+        textClass: 'text-[#0E7354] dark:text-emerald-400',
         Icon: ShieldCheck,
       };
     case 'approved':
@@ -187,19 +190,19 @@ function getStatusMeta(status: ExpertiseStatusVerdict): {
     case 'in_progress':
       return {
         label: 'На оформлении',
-        textClass: 'text-amber-700 dark:text-amber-400',
+        textClass: 'text-[#965510] dark:text-amber-400',
         Icon: Clock,
       };
     case 'expired':
       return {
         label: 'Истёк срок',
-        textClass: 'text-rose-700 dark:text-rose-400',
+        textClass: 'text-[#BA2138] dark:text-rose-400',
         Icon: AlertTriangle,
       };
     case 'rejected':
       return {
         label: 'Отклонено',
-        textClass: 'text-slate-600 dark:text-slate-400',
+        textClass: 'text-[#345064] dark:text-slate-400',
         Icon: XCircle,
       };
   }
@@ -216,6 +219,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   onOpenOrganization,
   onOpenDocx,
   onOpenConclusionExport,
+  onOpenRegistryApplication,
   onOpenEmail,
   onBindRecord,
   onRequestDeleteExpertise,
@@ -298,6 +302,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   const [isVerdictAccordionOpen, setIsVerdictAccordionOpen] = useState(false);
   const [formError, setFormError] = useState('');
   const [savedSnapshot, setSavedSnapshot] = useState('');
+  const [registryAppExp, setRegistryAppExp] = useState<Expertise | null>(null);
 
   const serializeFields = (state: {
     orgId: string;
@@ -330,6 +335,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
       wasOpenRef.current = false;
       prevRowKeyRef.current = null;
       justCreatedIdRef.current = null;
+      setRegistryAppExp(null);
       return;
     }
 
@@ -1020,7 +1026,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                         <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                           ·
                         </span>
-                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium tabular-nums">
+                        <span className="inline-flex items-center gap-1 text-[#0E7354] dark:text-emerald-400 font-medium tabular-nums">
                           <Link2 className="w-3 h-3" />
                           <span>ЗЭПБ: {registryRecords.length}</span>
                         </span>
@@ -1032,7 +1038,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                     <span
                       className={`inline-flex items-center gap-1 font-semibold ${
                         importedRecord?.exclusionDate
-                          ? 'text-rose-700 dark:text-rose-400'
+                          ? 'text-[#BA2138] dark:text-rose-400'
                           : 'text-[#0358A1] dark:text-sky-400'
                       }`}
                     >
@@ -1443,10 +1449,10 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                           <span
                             className={`text-[11px] font-semibold tabular-nums ${
                               deadlineMeta.tone === 'expired'
-                                ? 'text-rose-600 dark:text-rose-400'
+                                ? 'text-[#BA2138] dark:text-rose-400'
                                 : deadlineMeta.tone === 'expiring'
-                                ? 'text-amber-700 dark:text-amber-400'
-                                : 'text-emerald-700 dark:text-emerald-400'
+                                ? 'text-[#965510] dark:text-amber-400'
+                                : 'text-[#0E7354] dark:text-emerald-400'
                             }`}
                           >
                             {deadlineMeta.label}
@@ -2139,17 +2145,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
               <div className="flex items-center gap-1.5 flex-wrap">
                 {expertise ? (
                   <>
-                    {onOpenDocx && (
-                      <PearlButton
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        icon={<FileText className="w-3.5 h-3.5 text-[#0358A1]" />}
-                        onClick={() => handleExportAction(onOpenDocx)}
-                      >
-                        DOCX (шаблон)
-                      </PearlButton>
-                    )}
                     {canExportConclusion &&
                       currentOrganization &&
                       onOpenConclusionExport && (
@@ -2167,6 +2162,24 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                           Заключение ЭПБ
                         </PearlButton>
                       )}
+                    <PearlButton
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      icon={<ScrollText className="w-3.5 h-3.5 text-[#0358A1]" />}
+                      onClick={() =>
+                        handleExportAction((exp) => {
+                          if (onOpenRegistryApplication) {
+                            onOpenRegistryApplication(exp);
+                          } else {
+                            setRegistryAppExp(exp);
+                          }
+                        })
+                      }
+                      title="Заявление для внесения в реестр экспертиз"
+                    >
+                      Заявление ЭПБ
+                    </PearlButton>
                     {onOpenEmail && (
                       <PearlButton
                         type="button"
@@ -2176,6 +2189,18 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                         onClick={() => handleExportAction((exp) => onOpenEmail(exp))}
                       >
                         Письмо
+                      </PearlButton>
+                    )}
+                    {onOpenDocx && (
+                      <PearlButton
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        icon={<FileText className="w-3.5 h-3.5 text-[#0358A1]" />}
+                        onClick={() => handleExportAction(onOpenDocx)}
+                        title="Сформировать документ по шаблону DOCX"
+                      >
+                        DOCX
                       </PearlButton>
                     )}
                   </>
@@ -2288,6 +2313,14 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
           </>
         ) : null}
       </div>
+      {registryAppExp && (
+        <RegistryApplicationModal
+          expertise={registryAppExp}
+          isOpen={Boolean(registryAppExp)}
+          onClose={() => setRegistryAppExp(null)}
+          zIndexClass="z-[80]"
+        />
+      )}
     </div>,
     document.body
   );

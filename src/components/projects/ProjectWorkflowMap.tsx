@@ -74,8 +74,8 @@ const STAGE_STATUS_META: Record<
   skipped: {
     label: PROJECT_STAGE_STATUS_LABELS.skipped,
     badgeClass:
-      'border-dashed border-slate-300 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400',
-    cardClass: 'border-dashed border-slate-300 opacity-75 dark:border-slate-700',
+      'border-dashed border-[#DFE6ED] bg-[#F5F7FA] text-[#345064] dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400',
+    cardClass: 'border-dashed border-[#DFE6ED] opacity-75 dark:border-slate-700',
     icon: <SkipForward className="h-3 w-3" />,
   },
 };

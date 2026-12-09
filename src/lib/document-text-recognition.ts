@@ -1,5 +1,5 @@
-import type { RecognizedDocumentPayload, RecognizedField } from './document-intake';
-import { validateRussianInn, validateRussianOgrn } from './document-intake';
+import type { RecognizedDocumentPayload, RecognizedField } from './document-intake.ts';
+import { validateRussianInn, validateRussianOgrn } from './document-intake.ts';
 
 /**
  * Детерминированное (без внешних сервисов) извлечение реквизитов из plain-текста документа.

@@ -282,7 +282,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
                             className={cn(
                               'text-[9.5px] font-bold px-1.5 py-0.2 rounded shrink-0',
                               opt.badgeClassName ||
-                                'bg-blue-100 text-[#0358A1] dark:bg-blue-950 dark:text-sky-300'
+                                'bg-[#E8EFF3] text-[#0358A1] border border-[#0358A1]/20 dark:bg-blue-950 dark:text-sky-300 dark:border-blue-800'
                             )}
                           >
                             {opt.badge}
