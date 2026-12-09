@@ -2,7 +2,6 @@ import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import type {
   DocumentItem,
-  EquipmentItem,
   Expertise,
   ExpertiseType,
   HazardClass,
@@ -11,23 +10,29 @@ import type {
   IntakeCorrectionEntry,
   IntakeEntityType,
   Organization,
+  OpoCharacterizingInfo,
+  OpoTechnicalDevice,
 } from '../types';
+import {
+  mergeOpoCharacterizingInfo,
+  mergeTechnicalDevices,
+  technicalDeviceFromPayload,
+} from './opo-import';
 
 export interface RecognizedField {
   value: string;
   sourceExcerpt: string;
 }
 
-export interface RecognizedEquipmentPayload {
+export interface RecognizedTechnicalDevicePayload {
   name: RecognizedField;
-  equipmentType: RecognizedField;
   brandModel: RecognizedField;
-  factoryNumber: RecognizedField;
+  numberType: RecognizedField;
+  numberValue: RecognizedField;
   regNumber: RecognizedField;
+  characteristics: RecognizedField;
   manufactureYear: RecognizedField;
-  commissioningDate: RecognizedField;
-  passportCharacteristics: RecognizedField;
-  exploitationHistoryNote: RecognizedField;
+  commissioningYear: RecognizedField;
 }
 
 export interface RecognizedDocumentPayload {
@@ -86,7 +91,8 @@ export interface RecognizedDocumentPayload {
     validUntil: RecognizedField;
     version: RecognizedField;
   };
-  equipment: RecognizedEquipmentPayload[];
+  technicalDevices?: RecognizedTechnicalDevicePayload[];
+  opoCharacterizing?: OpoCharacterizingInfo;
 }
 
 export interface DetectedFormatInfo {
@@ -611,7 +617,6 @@ export interface CrmSnapshotForMatching {
   hazardObjects: HazardObject[];
   expertises: Expertise[];
   documents: DocumentItem[];
-  equipment: EquipmentItem[];
 }
 
 export interface IntakeMatchReport {
@@ -621,9 +626,9 @@ export interface IntakeMatchReport {
   hazardObject: EntityMatchResult<HazardObject>;
   expertise: EntityMatchResult<Expertise>;
   expertiseOrgMismatchWarning: string | null;
-  equipmentMatches: Array<{
-    equipmentIndex: number;
-    match: EntityMatchResult<EquipmentItem>;
+  technicalDeviceMatches: Array<{
+    technicalDeviceIndex: number;
+    match: EntityMatchResult<OpoTechnicalDevice>;
   }>;
 }
 
@@ -726,6 +731,18 @@ export function matchHazardObjectRecord(
     ? hazardObjects.filter((o) => o.organizationId === matchedOrgId)
     : hazardObjects;
 
+  if (nameNorm.length >= 4) {
+    const exactByName = pool.find((o) => o.name.trim().toLowerCase() === nameNorm);
+    if (exactByName) {
+      return {
+        matched: exactByName,
+        matchType: 'composite',
+        candidates: [exactByName],
+        reason: `Совпадение ОПО по наименованию «${exactByName.name}» в организации`,
+      };
+    }
+  }
+
   const candidates = pool.filter((o) => {
     const sameName = nameNorm.length >= 4 && o.name.toLowerCase().includes(nameNorm);
     const sameAddr = addrNorm.length >= 6 && o.address.toLowerCase().includes(addrNorm);
@@ -746,6 +763,56 @@ export function matchHazardObjectRecord(
     matchType: 'none',
     candidates: [],
     reason: 'ОПО не найден в CRM',
+  };
+}
+
+export function matchTechnicalDeviceRecord(
+  device: RecognizedTechnicalDevicePayload,
+  opo: HazardObject | null
+): EntityMatchResult<OpoTechnicalDevice> {
+  const devices = opo?.technicalDevices || [];
+  const number = normalizeIdentifier(device.numberValue.value);
+  const name = device.name.value.trim().toLowerCase();
+
+  if (number) {
+    const exactByNumber = devices.find(
+      (entry) => normalizeIdentifier(entry.numberValue || '') === number
+    );
+    if (exactByNumber) {
+      return {
+        matched: exactByNumber,
+        matchType: 'exact_id',
+        candidates: [exactByNumber],
+        reason: `Совпадение технического устройства по номеру ${exactByNumber.numberValue}`,
+      };
+    }
+  }
+
+  if (name.length >= 3) {
+    const byName = devices.filter((entry) => entry.name.trim().toLowerCase() === name);
+    if (byName.length === 1) {
+      return {
+        matched: byName[0],
+        matchType: 'composite',
+        candidates: byName,
+        reason: `Совпадение технического устройства по наименованию «${byName[0].name}»`,
+      };
+    }
+    if (byName.length > 1) {
+      return {
+        matched: null,
+        matchType: 'candidate_only',
+        candidates: byName,
+        reason: `Найдено несколько технических устройств с наименованием «${device.name.value.trim()}»`,
+      };
+    }
+  }
+
+  return {
+    matched: null,
+    matchType: 'none',
+    candidates: [],
+    reason: 'Техническое устройство не найдено в составе ОПО — будет добавлено новое',
   };
 }
 
@@ -839,60 +906,6 @@ export function matchExpertiseRecord(
   };
 }
 
-export function matchEquipmentRecord(
-  eq: RecognizedEquipmentPayload,
-  matchedOrgId: string | undefined,
-  matchedOpoId: string | undefined,
-  equipmentList: EquipmentItem[]
-): EntityMatchResult<EquipmentItem> {
-  const factoryNo = normalizeIdentifier(eq.factoryNumber.value);
-  if (!factoryNo) {
-    return {
-      matched: null,
-      matchType: 'none',
-      candidates: [],
-      reason: 'Заводской номер не распознан — автоматическое объединение запрещено',
-    };
-  }
-
-  if (matchedOrgId) {
-    const exact = equipmentList.find(
-      (item) =>
-        item.organizationId === matchedOrgId &&
-        normalizeIdentifier(item.factoryNumber) === factoryNo &&
-        (!matchedOpoId || !item.hazardObjectId || item.hazardObjectId === matchedOpoId)
-    );
-    if (exact) {
-      return {
-        matched: exact,
-        matchType: 'exact_id',
-        candidates: [exact],
-        reason: `Совпадение оборудования по зав. № ${exact.factoryNumber} в контексте организации/ОПО`,
-      };
-    }
-  }
-
-  const candidates = equipmentList.filter(
-    (item) => normalizeIdentifier(item.factoryNumber) === factoryNo
-  );
-
-  if (candidates.length > 0) {
-    return {
-      matched: null,
-      matchType: 'candidate_only',
-      candidates,
-      reason: `Найдено оборудование с зав. № ${factoryNo}, но контекст организации/ОПО не подтверждён`,
-    };
-  }
-
-  return {
-    matched: null,
-    matchType: 'none',
-    candidates: [],
-    reason: 'Новое оборудование (совпадений по заводскому номеру в ОПО не найдено)',
-  };
-}
-
 export function matchRecognizedAgainstCrm(
   payload: RecognizedDocumentPayload,
   fileSha256: string,
@@ -975,6 +988,11 @@ export function matchRecognizedAgainstCrm(
       ? `ВНИМАНИЕ: Выбранная ЭПБ «${overrideExp.name}» принадлежит другой организации в CRM!`
       : autoExpResult.orgMismatchWarning;
 
+  const technicalDeviceMatches = (payload.technicalDevices || []).map((device, index) => ({
+    technicalDeviceIndex: index,
+    match: matchTechnicalDeviceRecord(device, hazardObject.matched),
+  }));
+
   const docNum = normalizeIdentifier(payload.document.docNumber.value);
   const docDate = normalizeDateString(payload.document.docDate.value).normalizedValue;
   const documentVersionCandidates = crm.documents.filter(
@@ -989,11 +1007,6 @@ export function matchRecognizedAgainstCrm(
           d.date === docDate))
   );
 
-  const equipmentMatches = (payload.equipment || []).map((eq, index) => ({
-    equipmentIndex: index,
-    match: matchEquipmentRecord(eq, resolvedOrgId, resolvedOpoId, crm.equipment),
-  }));
-
   return {
     documentDuplicate,
     documentVersionCandidates,
@@ -1001,7 +1014,7 @@ export function matchRecognizedAgainstCrm(
     hazardObject,
     expertise,
     expertiseOrgMismatchWarning,
-    equipmentMatches,
+    technicalDeviceMatches,
   };
 }
 
@@ -1181,7 +1194,7 @@ export type FieldDecision = 'accepted' | 'edited' | 'rejected';
 export interface IntakeFieldReviewItem {
   id: string;
   entityType: IntakeEntityType;
-  entityIndex: number; // 0 for singular entities, 0..N for equipment
+  entityIndex: number; // 0 for singular entities
   fieldKey: string;
   fieldLabel: string;
   required?: boolean;
@@ -1286,30 +1299,6 @@ function getCurrentExpFieldValue(exp: Expertise | null, key: string): string {
   }
 }
 
-function getCurrentEquipmentFieldValue(eq: EquipmentItem | null, key: string): string {
-  if (!eq) return '';
-  switch (key) {
-    case 'name':
-      return eq.name || '';
-    case 'equipmentType':
-      return eq.equipmentType || '';
-    case 'brandModel':
-      return eq.brandModel || '';
-    case 'factoryNumber':
-      return eq.factoryNumber || '';
-    case 'regNumber':
-      return eq.regNumber || '';
-    case 'manufactureYear':
-      return eq.manufactureYear || '';
-    case 'commissioningDate':
-      return eq.commissioningDate || '';
-    case 'passportCharacteristics':
-      return eq.passportCharacteristics || '';
-    default:
-      return '';
-  }
-}
-
 function buildReviewField(params: {
   entityType: IntakeEntityType;
   entityIndex?: number;
@@ -1336,12 +1325,16 @@ function buildReviewField(params: {
     decision = 'rejected';
     finalValue = current;
   } else if (!params.hasExistingRecord) {
+    // Новой записи нет — перезаписывать нечего, значение берётся из документа.
+    // Ошибка формата остаётся в level1Status/level1Message и показывается оператору,
+    // но не блокирует сохранение всей цепочки организация → ОПО → ТУ.
     conflictStatus = 'new_entity';
-    decision = l1.status === 'error' ? 'rejected' : 'accepted';
+    decision = 'accepted';
     finalValue = normalizedRec;
   } else if (!current) {
+    // Поле в CRM пустое — заполнение не является перезаписью существующих данных.
     conflictStatus = 'fill_empty';
-    decision = l1.status === 'error' ? 'rejected' : 'accepted';
+    decision = 'accepted';
     finalValue = normalizedRec;
   } else if (current.toLowerCase() === normalizedRec.toLowerCase()) {
     conflictStatus = 'matches_crm';
@@ -1501,36 +1494,6 @@ export function buildIntakeReviewItems(
     );
   });
 
-  // 5. Equipment items
-  (payload.equipment || []).forEach((eq, idx) => {
-    const matchedEq = matchReport.equipmentMatches.find((m) => m.equipmentIndex === idx)?.match.matched || null;
-    const eqFields: Array<{ key: keyof RecognizedEquipmentPayload; label: string; required?: boolean }> = [
-      { key: 'name', label: 'Наименование оборудования', required: true },
-      { key: 'equipmentType', label: 'Тип / вид ТУ' },
-      { key: 'brandModel', label: 'Марка / модель' },
-      { key: 'factoryNumber', label: 'Заводской номер', required: true },
-      { key: 'regNumber', label: 'Учётный / рег. номер' },
-      { key: 'manufactureYear', label: 'Год изготовления' },
-      { key: 'commissioningDate', label: 'Дата ввода в эксплуатацию' },
-      { key: 'passportCharacteristics', label: 'Паспортные характеристики' },
-      { key: 'exploitationHistoryNote', label: 'Запись истории эксплуатации' },
-    ];
-    eqFields.forEach(({ key, label, required }) => {
-      items.push(
-        buildReviewField({
-          entityType: 'equipment',
-          entityIndex: idx,
-          fieldKey: key,
-          fieldLabel: label,
-          required,
-          recognized: eq[key],
-          currentValue: getCurrentEquipmentFieldValue(matchedEq, key),
-          hasExistingRecord: Boolean(matchedEq),
-        })
-      );
-    });
-  });
-
   return items;
 }
 
@@ -1546,7 +1509,6 @@ export interface ApplyConfirmedIntakeDeps {
   saveHazardObject: (opo: Partial<HazardObject> & { organizationId: string; name: string }) => HazardObject;
   saveExpertise: (exp: Partial<Expertise> & { organizationId: string; name: string }) => Expertise;
   saveDocument: (doc: Partial<DocumentItem> & { organizationId: string; docType: string; fileName: string }) => DocumentItem;
-  saveEquipment: (eq: Partial<EquipmentItem> & { organizationId: string; name: string; factoryNumber: string }) => EquipmentItem;
   saveIntakeRecord: (record: Omit<IntakeAuditRecord, 'id' | 'confirmedAt'>) => IntakeAuditRecord;
 }
 
@@ -1562,13 +1524,15 @@ export interface ApplyConfirmedIntakeInput {
   matchedOrg: Organization | null;
   matchedOpo: HazardObject | null;
   matchedExpertise: Expertise | null;
-  matchedEquipmentByIndex: Record<number, EquipmentItem | null>;
+  technicalDevices?: RecognizedTechnicalDevicePayload[];
+  opoCharacterizing?: OpoCharacterizingInfo;
+  matchedTechnicalDevicesByIndex?: Record<number, OpoTechnicalDevice | null>;
   saveFlags: {
     organization: boolean;
     hazardObject: boolean;
     expertise: boolean;
     document: boolean;
-    equipmentIndexes: number[];
+    technicalDeviceIndexes?: number[];
   };
   targetTaskId?: string;
   targetProjectId?: string;
@@ -1582,7 +1546,7 @@ export interface ApplyConfirmedIntakeResult {
   savedHazardObject?: HazardObject;
   savedExpertise?: Expertise;
   savedDocument?: DocumentItem;
-  savedEquipment: EquipmentItem[];
+  savedTechnicalDevices?: OpoTechnicalDevice[];
   auditRecord: IntakeAuditRecord;
   corrections: IntakeCorrectionEntry[];
 }
@@ -1604,14 +1568,16 @@ export function applyConfirmedIntake(
   let savedOrganization: Organization | undefined = input.matchedOrg || undefined;
   let savedHazardObject: HazardObject | undefined = input.matchedOpo || undefined;
   let savedExpertise: Expertise | undefined = input.matchedExpertise || undefined;
-  const savedEquipment: EquipmentItem[] = [];
   let savedDocument: DocumentItem | undefined;
+  let savedTechnicalDevices: OpoTechnicalDevice[] | undefined;
 
   // 1. Organization
   if (input.saveFlags.organization) {
     const orgName = val('organization', 'fullName') || input.matchedOrg?.name || '';
     const orgInn = val('organization', 'inn') || input.matchedOrg?.inn || '';
-    if (orgName && orgInn) {
+    // ИНН не должен блокировать сохранение: без него обрывается вся цепочка
+    // организация → ОПО → технические устройства. Пустой ИНН виден в карточке.
+    if (orgName) {
       const bank = val('organization', 'bankName');
       const bik = val('organization', 'bik');
       const rs = val('organization', 'settlementAccount');
@@ -1667,6 +1633,28 @@ export function applyConfirmedIntake(
           ? (hClassNorm.normalizedValue as HazardClass)
           : input.matchedOpo?.hazardClass || 'III';
 
+      const incomingDevices: OpoTechnicalDevice[] = [];
+      for (const index of input.saveFlags.technicalDeviceIndexes || []) {
+        const devicePayload = input.technicalDevices?.[index];
+        if (!devicePayload) continue;
+        incomingDevices.push(
+          technicalDeviceFromPayload(
+            devicePayload,
+            input.matchedTechnicalDevicesByIndex?.[index] || null
+          )
+        );
+      }
+
+      const mergedDevices =
+        incomingDevices.length > 0
+          ? mergeTechnicalDevices(input.matchedOpo?.technicalDevices || [], incomingDevices)
+          : input.matchedOpo?.technicalDevices;
+      const mergedCharacterizing = input.opoCharacterizing
+        ? mergeOpoCharacterizingInfo(input.matchedOpo?.characterizingInfo, input.opoCharacterizing)
+        : input.matchedOpo?.characterizingInfo;
+
+      savedTechnicalDevices = incomingDevices;
+
       savedHazardObject = deps.saveHazardObject({
         ...(input.matchedOpo || {}),
         id: input.matchedOpo?.id,
@@ -1675,6 +1663,8 @@ export function applyConfirmedIntake(
         regNumber: val('hazard_object', 'regNumber') || input.matchedOpo?.regNumber || '',
         address: val('hazard_object', 'address') || input.matchedOpo?.address || '',
         hazardClass,
+        technicalDevices: mergedDevices,
+        characterizingInfo: mergedCharacterizing,
       });
     }
   }
@@ -1725,46 +1715,6 @@ export function applyConfirmedIntake(
     }
   }
 
-  // 4. Equipment items
-  for (const eqIndex of input.saveFlags.equipmentIndexes) {
-    if (!savedOrganization) break;
-    const matchedEq = input.matchedEquipmentByIndex[eqIndex] || null;
-    const eqName = val('equipment', 'name', eqIndex) || matchedEq?.name || '';
-    const factoryNumber = val('equipment', 'factoryNumber', eqIndex) || matchedEq?.factoryNumber || '';
-    if (!eqName || !factoryNumber) continue;
-
-    const historyNote = val('equipment', 'exploitationHistoryNote', eqIndex);
-    const nextHistory = [...(matchedEq?.history || [])];
-    if (historyNote) {
-      nextHistory.unshift({
-        id: `eqh-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        date: val('document', 'docDate') || new Date().toISOString().split('T')[0],
-        eventType: 'intake',
-        description: historyNote,
-        documentNumber: val('document', 'docNumber') || val('expertise', 'conclusionNumber') || undefined,
-        recordedBy: input.currentUserName,
-      });
-    }
-
-    const eqSaved = deps.saveEquipment({
-      ...(matchedEq || {}),
-      id: matchedEq?.id,
-      organizationId: savedOrganization.id,
-      hazardObjectId: savedHazardObject?.id || matchedEq?.hazardObjectId,
-      name: eqName,
-      equipmentType: val('equipment', 'equipmentType', eqIndex) || matchedEq?.equipmentType,
-      brandModel: val('equipment', 'brandModel', eqIndex) || matchedEq?.brandModel,
-      factoryNumber,
-      regNumber: val('equipment', 'regNumber', eqIndex) || matchedEq?.regNumber,
-      manufactureYear: val('equipment', 'manufactureYear', eqIndex) || matchedEq?.manufactureYear,
-      commissioningDate: val('equipment', 'commissioningDate', eqIndex) || matchedEq?.commissioningDate,
-      passportCharacteristics:
-        val('equipment', 'passportCharacteristics', eqIndex) || matchedEq?.passportCharacteristics,
-      history: nextHistory,
-    });
-    savedEquipment.push(eqSaved);
-  }
-
   // Build correction entries for Level 3 history
   const corrections: IntakeCorrectionEntry[] = input.reviewItems
     .filter((item) => item.recognizedValue || item.currentValue !== item.finalValue)
@@ -1777,8 +1727,6 @@ export function applyConfirmedIntake(
           ? savedHazardObject?.id
           : item.entityType === 'expertise'
           ? savedExpertise?.id
-          : item.entityType === 'equipment'
-          ? savedEquipment[item.entityIndex]?.id
           : undefined,
       fieldKey: item.fieldKey,
       fieldLabel: item.fieldLabel,
@@ -1844,7 +1792,7 @@ export function applyConfirmedIntake(
     savedHazardObject,
     savedExpertise,
     savedDocument,
-    savedEquipment,
+    savedTechnicalDevices,
     auditRecord,
     corrections,
   };

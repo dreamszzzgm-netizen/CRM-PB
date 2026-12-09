@@ -38,7 +38,6 @@ import {
   ExpertOrgProfile,
   ExpertOrgEmployee,
   UserNotification,
-  EquipmentItem,
   IntakeAuditRecord,
   ExpertiseType,
 } from '../types';
@@ -138,7 +137,6 @@ export const STORAGE_KEYS = {
   EXPERT_ORG_PROFILE: 'pb_expert_org_profile_v1',
   EXPERT_ORG_EMPLOYEES: 'pb_expert_org_employees_v1',
   NOTIFICATIONS: 'pb_notifications_v1',
-  EQUIPMENT: 'pb_equipment_v1',
   INTAKE_HISTORY: 'pb_intake_history_v1',
 };
 
@@ -292,9 +290,6 @@ export function initStorage() {
   }
   if (!localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS)) {
     localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify([]));
-  }
-  if (!localStorage.getItem(STORAGE_KEYS.EQUIPMENT)) {
-    localStorage.setItem(STORAGE_KEYS.EQUIPMENT, JSON.stringify([]));
   }
   if (!localStorage.getItem(STORAGE_KEYS.INTAKE_HISTORY)) {
     localStorage.setItem(STORAGE_KEYS.INTAKE_HISTORY, JSON.stringify([]));
@@ -3431,7 +3426,6 @@ export const resetToDemoData = () => {
   localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify([]));
   localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_PROFILE, JSON.stringify(DEFAULT_EXPERT_ORG_PROFILE));
   localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, JSON.stringify([]));
-  localStorage.setItem(STORAGE_KEYS.EQUIPMENT, JSON.stringify([]));
   localStorage.setItem(STORAGE_KEYS.INTAKE_HISTORY, JSON.stringify([]));
   notifyListeners();
 };
@@ -4744,82 +4738,7 @@ export const deleteExpertOrgEmployee = (id: string): void => {
   }
 };
 
-// ==================== ОБОРУДОВАНИЕ И ИСТОРИЯ РАСПОЗНАВАНИЯ ====================
-export const getEquipment = (): EquipmentItem[] => {
-  return getStored<EquipmentItem[]>(STORAGE_KEYS.EQUIPMENT, []);
-};
-
-export const getEquipmentByOrg = (orgId: string): EquipmentItem[] => {
-  return getEquipment().filter((item) => item.organizationId === orgId);
-};
-
-export const saveEquipment = (
-  eq: Partial<EquipmentItem> & { organizationId: string; name: string; factoryNumber: string }
-): EquipmentItem => {
-  const currentUser = getCurrentUser();
-  if (currentUser.role === 'viewer') {
-    throw new Error('Пользователь в режиме просмотра не может изменять реестр оборудования');
-  }
-  const list = getEquipment();
-  const isNew = !eq.id;
-  const existing = !isNew ? list.find((item) => item.id === eq.id) : undefined;
-  const nowIso = new Date().toISOString();
-
-  const item: EquipmentItem = {
-    id: eq.id || `eq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    organizationId: eq.organizationId,
-    hazardObjectId: eq.hazardObjectId !== undefined ? eq.hazardObjectId : existing?.hazardObjectId,
-    name: eq.name.trim(),
-    equipmentType: eq.equipmentType !== undefined ? eq.equipmentType.trim() || undefined : existing?.equipmentType,
-    brandModel: eq.brandModel !== undefined ? eq.brandModel.trim() || undefined : existing?.brandModel,
-    factoryNumber: eq.factoryNumber.trim(),
-    regNumber: eq.regNumber !== undefined ? eq.regNumber.trim() || undefined : existing?.regNumber,
-    manufactureYear: eq.manufactureYear !== undefined ? eq.manufactureYear.trim() || undefined : existing?.manufactureYear,
-    commissioningDate: eq.commissioningDate !== undefined ? eq.commissioningDate.trim() || undefined : existing?.commissioningDate,
-    passportCharacteristics:
-      eq.passportCharacteristics !== undefined
-        ? eq.passportCharacteristics.trim() || undefined
-        : existing?.passportCharacteristics,
-    history: Array.isArray(eq.history) ? eq.history : existing?.history || [],
-    createdAt: eq.createdAt || existing?.createdAt || nowIso,
-    updatedAt: nowIso,
-  };
-
-  const next = isNew || !existing
-    ? [item, ...list]
-    : list.map((entry) => (entry.id === item.id ? item : entry));
-
-  setStored(STORAGE_KEYS.EQUIPMENT, next);
-  logAudit({
-    userId: currentUser.id,
-    username: currentUser.username,
-    action: isNew || !existing ? 'created' : 'updated',
-    entityType: 'equipment',
-    entityId: item.id,
-    details: `${isNew || !existing ? 'Добавлено' : 'Обновлено'} оборудование «${item.name}» (зав. № ${item.factoryNumber})`,
-  });
-
-  return item;
-};
-
-export const deleteEquipment = (id: string): void => {
-  const currentUser = getCurrentUser();
-  if (currentUser.role === 'viewer') return;
-  const list = getEquipment();
-  const target = list.find((item) => item.id === id);
-  setStored(STORAGE_KEYS.EQUIPMENT, list.filter((item) => item.id !== id));
-  if (target) {
-    logAudit({
-      userId: currentUser.id,
-      username: currentUser.username,
-      action: 'deleted',
-      entityType: 'equipment',
-      entityId: id,
-      details: `Удалено оборудование «${target.name}» (зав. № ${target.factoryNumber})`,
-    });
-  }
-};
-
+// ==================== ИСТОРИЯ РАСПОЗНАВАНИЯ ====================
 export const getIntakeHistory = (): IntakeAuditRecord[] => {
   return getStored<IntakeAuditRecord[]>(STORAGE_KEYS.INTAKE_HISTORY, []);
 };

@@ -3,7 +3,6 @@ import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import type {
   DocumentItem,
-  EquipmentItem,
   Expertise,
   HazardObject,
   IntakeAuditRecord,
@@ -90,19 +89,6 @@ function makeBasePayload(
       validUntil: emptyField('15.05.2031'),
       version: emptyField('1'),
     },
-    equipment: [
-      {
-        name: emptyField('Котёл водогрейный КВ-ГМ-10'),
-        equipmentType: emptyField('Котёл'),
-        brandModel: emptyField('КВ-ГМ-10-150'),
-        factoryNumber: emptyField('SN-99012', 'Зав. № SN-99012'),
-        regNumber: emptyField('10445'),
-        manufactureYear: emptyField('2018'),
-        commissioningDate: emptyField('01.10.2018'),
-        passportCharacteristics: emptyField('Мощность 11,6 МВт, давление 1,0 МПа'),
-        exploitationHistoryNote: emptyField('Проведена ЭПБ № ЭПБ-2026-015'),
-      },
-    ],
     ...overrides,
   };
 }
@@ -252,17 +238,6 @@ describe('Level 2 CRM matching, deduplication and batch contradictions', () => {
     updatedAt: '2025-01-01T00:00:00Z',
   };
 
-  const existingEq: EquipmentItem = {
-    id: 'eq-1',
-    organizationId: 'org-1',
-    hazardObjectId: 'opo-1',
-    name: 'Котёл водогрейный КВ-ГМ-10',
-    factoryNumber: 'SN-99012',
-    history: [],
-    createdAt: '2025-01-01T00:00:00Z',
-    updatedAt: '2025-01-01T00:00:00Z',
-  };
-
   it('matches entities by exact identifiers, detects SHA-256 duplicate, and warns on org mismatch', () => {
     const payload = makeBasePayload();
     const report = matchRecognizedAgainstCrm(payload, 'abc123dup', {
@@ -270,7 +245,6 @@ describe('Level 2 CRM matching, deduplication and batch contradictions', () => {
       hazardObjects: [existingOpo],
       expertises: [existingExp],
       documents: [existingDoc],
-      equipment: [existingEq],
     });
 
     expect(report.documentDuplicate?.id).toBe('doc-1');
@@ -278,7 +252,6 @@ describe('Level 2 CRM matching, deduplication and batch contradictions', () => {
     expect(report.hazardObject.matched?.id).toBe('opo-1');
     expect(report.expertise.matched?.id).toBe('exp-1');
     expect(report.expertiseOrgMismatchWarning).toContain('другой организации');
-    expect(report.equipmentMatches[0]?.match.matched?.id).toBe('eq-1');
   });
 
   it('proposes candidates without auto-merging when INN is absent', () => {
@@ -291,7 +264,6 @@ describe('Level 2 CRM matching, deduplication and batch contradictions', () => {
       hazardObjects: [],
       expertises: [],
       documents: [],
-      equipment: [],
     });
 
     expect(report.organization.matched).toBeNull();
@@ -336,7 +308,6 @@ describe('Level 3 confirmation safety & persistence', () => {
       hazardObjects: [],
       expertises: [],
       documents: [],
-      equipment: [],
     };
     const matchReport = matchRecognizedAgainstCrm(payload, 'freshhash', crm);
     const reviewItems = buildIntakeReviewItems(payload, matchReport);
@@ -364,13 +335,11 @@ describe('Level 3 confirmation safety & persistence', () => {
         matchedOrg: existingOrg,
         matchedOpo: null,
         matchedExpertise: null,
-        matchedEquipmentByIndex: {},
         saveFlags: {
           organization: true,
           hazardObject: true,
           expertise: true,
           document: true,
-          equipmentIndexes: [0],
         },
         targetTaskId: 'task-1',
         currentUserId: 'u1',
@@ -415,13 +384,6 @@ describe('Level 3 confirmation safety & persistence', () => {
             ...doc,
           };
         },
-        saveEquipment: (eq) => ({
-          id: 'eq-new',
-          history: [],
-          createdAt: '',
-          updatedAt: '',
-          ...eq,
-        }),
         saveIntakeRecord: (rec) => {
           const entry: IntakeAuditRecord = {
             ...rec,
@@ -435,8 +397,6 @@ describe('Level 3 confirmation safety & persistence', () => {
     );
 
     expect(savedOrgs[0].director).toBe('Иванов Иван Иванович');
-    expect(result.savedEquipment).toHaveLength(1);
-    expect(result.savedEquipment[0].history).toHaveLength(1);
     expect(savedDocs[0].fileSha256).toBe('freshhash');
     expect(savedDocs[0].sourceTaskId).toBe('task-1');
     expect(savedAudit).toHaveLength(1);
@@ -482,13 +442,11 @@ describe('Level 3 confirmation safety & persistence', () => {
         matchedOrg: existingOrg,
         matchedOpo: null,
         matchedExpertise: null,
-        matchedEquipmentByIndex: {},
         saveFlags: {
           organization: false,
           hazardObject: false,
           expertise: false,
           document: true,
-          equipmentIndexes: [],
         },
         currentUserId: 'u1',
         currentUserName: 'Админ',
@@ -499,7 +457,6 @@ describe('Level 3 confirmation safety & persistence', () => {
         saveHazardObject: (o) => o as HazardObject,
         saveExpertise: (e) => e as Expertise,
         saveDocument: saveDocumentSpy,
-        saveEquipment: (eq) => eq as EquipmentItem,
         saveIntakeRecord: (r) => ({ ...r, id: 'i1', confirmedAt: '' }),
       }
     );

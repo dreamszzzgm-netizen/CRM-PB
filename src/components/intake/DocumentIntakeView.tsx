@@ -68,7 +68,7 @@ interface QueueItem {
     hazardObject: boolean;
     expertise: boolean;
     document: boolean;
-    equipmentIndexes: number[];
+    technicalDeviceIndexes: number[];
   };
   reviewItems: IntakeFieldReviewItem[];
   savedSummary?: string;
@@ -81,7 +81,6 @@ const ENTITY_LABELS: Record<IntakeEntityType, string> = {
   hazard_object: 'ОПО',
   expertise: 'Экспертиза ПБ',
   document: 'Документ',
-  equipment: 'Оборудование',
 };
 
 const ACCEPT_INTAKE_FILES =
@@ -118,7 +117,6 @@ export const DocumentIntakeView: React.FC = () => {
     hazardObjects,
     expertises,
     documents,
-    equipment,
     tasks,
     projects,
     intakeHistory,
@@ -126,7 +124,6 @@ export const DocumentIntakeView: React.FC = () => {
     createOrUpdateOpo,
     createOrUpdateExp,
     createOrUpdateDoc,
-    createOrUpdateEquipment,
     recordIntakeAudit,
     addToast,
   } = useApp();
@@ -145,9 +142,8 @@ export const DocumentIntakeView: React.FC = () => {
       hazardObjects,
       expertises,
       documents,
-      equipment,
     }),
-    [organizations, hazardObjects, expertises, documents, equipment]
+    [organizations, hazardObjects, expertises, documents]
   );
 
   const activeItem = useMemo(
@@ -240,7 +236,11 @@ export const DocumentIntakeView: React.FC = () => {
         const reviewItems = buildIntakeReviewItems(recognized, matchReport);
 
         const hasOrg = hasEntityPayloadData(recognized.organization) || Boolean(matchReport.organization.matched);
-        const hasOpo = hasEntityPayloadData(recognized.hazardObject) || Boolean(matchReport.hazardObject.matched);
+        const hasOpo =
+          hasEntityPayloadData(recognized.hazardObject) ||
+          Boolean(matchReport.hazardObject.matched) ||
+          Boolean(recognized.technicalDevices?.length) ||
+          Boolean(recognized.opoCharacterizing);
         const hasExp = hasEntityPayloadData(recognized.expertise) || Boolean(matchReport.expertise.matched);
 
         setQueue((prev) =>
@@ -258,7 +258,9 @@ export const DocumentIntakeView: React.FC = () => {
                     hazardObject: hasOpo,
                     expertise: hasExp,
                     document: !matchReport.documentDuplicate,
-                    equipmentIndexes: (recognized.equipment || []).map((_, idx) => idx),
+                    technicalDeviceIndexes: (recognized.technicalDevices || []).map(
+                      (_, index) => index
+                    ),
                   },
                   reviewItems,
                 }
@@ -330,7 +332,7 @@ export const DocumentIntakeView: React.FC = () => {
             hazardObject: false,
             expertise: false,
             document: true,
-            equipmentIndexes: [],
+            technicalDeviceIndexes: [],
           },
           reviewItems: [],
         };
@@ -449,8 +451,13 @@ export const DocumentIntakeView: React.FC = () => {
         matchedOrg: activeMatchReport.organization.matched,
         matchedOpo: activeMatchReport.hazardObject.matched,
         matchedExpertise: activeMatchReport.expertise.matched,
-        matchedEquipmentByIndex: Object.fromEntries(
-          activeMatchReport.equipmentMatches.map((m) => [m.equipmentIndex, m.match.matched])
+        technicalDevices: item.recognized.technicalDevices,
+        opoCharacterizing: item.recognized.opoCharacterizing,
+        matchedTechnicalDevicesByIndex: Object.fromEntries(
+          activeMatchReport.technicalDeviceMatches.map((entry) => [
+            entry.technicalDeviceIndex,
+            entry.match.matched,
+          ])
         ),
         saveFlags: item.saveFlags,
         targetTaskId: item.selectedTaskId || undefined,
@@ -464,7 +471,6 @@ export const DocumentIntakeView: React.FC = () => {
         saveHazardObject: createOrUpdateOpo,
         saveExpertise: createOrUpdateExp,
         saveDocument: createOrUpdateDoc,
-        saveEquipment: createOrUpdateEquipment,
         saveIntakeRecord: recordIntakeAudit,
       }
     );
@@ -473,7 +479,9 @@ export const DocumentIntakeView: React.FC = () => {
       result.savedOrganization ? `Организация: ${result.savedOrganization.name}` : null,
       result.savedHazardObject ? `ОПО: ${result.savedHazardObject.name}` : null,
       result.savedExpertise ? `ЭПБ: ${result.savedExpertise.name}` : null,
-      result.savedEquipment.length > 0 ? `Оборудование: ${result.savedEquipment.length} ед.` : null,
+      result.savedTechnicalDevices && result.savedTechnicalDevices.length > 0
+        ? `Технические устройства: ${result.savedTechnicalDevices.length}`
+        : null,
       result.savedDocument ? `Архив: ${result.savedDocument.fileName}` : null,
     ].filter(Boolean);
 
@@ -529,7 +537,7 @@ export const DocumentIntakeView: React.FC = () => {
                   Интеллектуальная загрузка и распознавание документов
                 </h1>
                 <p className="text-[13px] text-[#345064] dark:text-slate-400">
-                  Автоматическое извлечение реквизитов организаций, ОПО, ЭПБ и оборудования с 3-уровневой проверкой и защитой от дублей.
+                  Автоматическое извлечение реквизитов организаций, ОПО, ЭПБ и технических устройств с 3-уровневой проверкой и защитой от дублей.
                 </p>
               </div>
             </div>
@@ -1008,7 +1016,7 @@ export const DocumentIntakeView: React.FC = () => {
                               Сохранить / обновить ОПО
                             </label>
                             <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[#345064] dark:text-slate-300">
-                              {activeMatchReport.hazardObject.matched ? 'Найден по рег. №' : 'Новый / выбор'}
+                              {activeMatchReport.hazardObject.matched ? 'Найден в CRM' : 'Новый / выбор'}
                             </span>
                           </div>
                           <select
@@ -1038,6 +1046,88 @@ export const DocumentIntakeView: React.FC = () => {
                             {activeMatchReport.hazardObject.reason}
                           </div>
                         </div>
+
+                        {/* Technical devices extracted from OPO composition */}
+                        {activeItem.recognized.technicalDevices &&
+                          activeItem.recognized.technicalDevices.length > 0 && (
+                            <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 space-y-2">
+                              <div className="flex items-center gap-2 text-xs font-bold text-[#15324B] dark:text-slate-100">
+                                <Cpu className="w-3.5 h-3.5 text-[#0358A1]" />
+                                <span>
+                                  Технические устройства (
+                                  {activeItem.recognized.technicalDevices.length})
+                                </span>
+                              </div>
+                              <div className="space-y-1.5">
+                                {activeItem.recognized.technicalDevices.map((device, index) => {
+                                  const checked =
+                                    activeItem.saveFlags.technicalDeviceIndexes.includes(index);
+                                  const deviceMatch =
+                                    activeMatchReport.technicalDeviceMatches.find(
+                                      (entry) => entry.technicalDeviceIndex === index
+                                    )?.match;
+                                  return (
+                                    <label
+                                      key={`${device.name.value}-${index}`}
+                                      className="flex items-start gap-2 px-2.5 py-1.5 rounded-lg border border-[#DFE6ED] dark:border-slate-700 text-xs cursor-pointer bg-slate-50 dark:bg-slate-800/60"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={(e) =>
+                                          setQueue((prev) =>
+                                            prev.map((q) => {
+                                              if (q.id !== activeItem.id) return q;
+                                              const current =
+                                                q.saveFlags.technicalDeviceIndexes || [];
+                                              const next = e.target.checked
+                                                ? Array.from(new Set([...current, index]))
+                                                : current.filter((value) => value !== index);
+                                              return {
+                                                ...q,
+                                                saveFlags: {
+                                                  ...q.saveFlags,
+                                                  technicalDeviceIndexes: next,
+                                                },
+                                              };
+                                            })
+                                          )
+                                        }
+                                        className="mt-0.5 rounded border-slate-300"
+                                      />
+                                      <span className="min-w-0">
+                                        <span className="font-semibold text-[#15324B] dark:text-slate-100">
+                                          {device.name.value || `Устройство #${index + 1}`}
+                                        </span>
+                                        {device.numberValue.value && (
+                                          <span className="ml-2 font-mono text-[#345064] dark:text-slate-400">
+                                            № {device.numberValue.value}
+                                          </span>
+                                        )}
+                                        <span className="ml-2 text-[11px] text-[#345064] dark:text-slate-400">
+                                          {deviceMatch?.matched
+                                            ? 'будет обновлено'
+                                            : 'будет добавлено'}
+                                        </span>
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                              {activeItem.recognized.opoCharacterizing && (
+                                <div className="text-[11px] text-[#345064] dark:text-slate-400">
+                                  Сведения, характеризующие ОПО: состав —{' '}
+                                  {activeItem.recognized.opoCharacterizing.compositionRows.length} строк,
+                                  процессов отмечено:{' '}
+                                  {
+                                    Object.values(
+                                      activeItem.recognized.opoCharacterizing.processes
+                                    ).filter(Boolean).length
+                                  }
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                         {/* Expertise Linker */}
                         <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 space-y-2">
@@ -1161,63 +1251,6 @@ export const DocumentIntakeView: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Equipment selection if extracted */}
-                      {activeItem.recognized.equipment.length > 0 && (
-                        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 space-y-2">
-                          <div className="flex items-center gap-2 text-xs font-bold text-[#15324B] dark:text-slate-100">
-                            <Cpu className="w-3.5 h-3.5 text-[#0358A1]" />
-                            <span>Распознанное оборудование ({activeItem.recognized.equipment.length})</span>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            {activeItem.recognized.equipment.map((eq, idx) => {
-                              const checked = activeItem.saveFlags.equipmentIndexes.includes(idx);
-                              const eqMatch = activeMatchReport.equipmentMatches.find(
-                                (m) => m.equipmentIndex === idx
-                              )?.match;
-                              return (
-                                <label
-                                  key={idx}
-                                  className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-[#DFE6ED] dark:border-slate-700 text-xs cursor-pointer bg-slate-50 dark:bg-slate-800/60"
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={(e) =>
-                                      setQueue((prev) =>
-                                        prev.map((q) => {
-                                          if (q.id !== activeItem.id) return q;
-                                          const currentIdx = q.saveFlags.equipmentIndexes;
-                                          const nextIdx = e.target.checked
-                                            ? Array.from(new Set([...currentIdx, idx]))
-                                            : currentIdx.filter((x) => x !== idx);
-                                          return {
-                                            ...q,
-                                            saveFlags: { ...q.saveFlags, equipmentIndexes: nextIdx },
-                                          };
-                                        })
-                                      )
-                                    }
-                                    className="rounded border-slate-300"
-                                  />
-                                  <span className="font-semibold text-[#15324B] dark:text-slate-100">
-                                    {eq.name.value || `Оборудование #${idx + 1}`}
-                                  </span>
-                                  {eq.factoryNumber.value && (
-                                    <span className="font-mono text-[#345064] dark:text-slate-400">
-                                      зав. № {eq.factoryNumber.value}
-                                    </span>
-                                  )}
-                                  {eqMatch?.matched && (
-                                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                                      (найдено в ОПО)
-                                    </span>
-                                  )}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
                     </div>
 
                     {/* Level 3: Field Review Filter Bar */}
@@ -1230,7 +1263,6 @@ export const DocumentIntakeView: React.FC = () => {
                             ['hazard_object', 'ОПО'],
                             ['expertise', 'ЭПБ'],
                             ['document', 'Документ'],
-                            ['equipment', 'Оборудование'],
                           ] as [ReviewEntityFilter, string][]
                         ).map(([key, label]) => (
                           <button
@@ -1297,7 +1329,6 @@ export const DocumentIntakeView: React.FC = () => {
                                   </div>
                                   <div className="text-[11px] text-[#345064] dark:text-slate-400">
                                     {ENTITY_LABELS[rf.entityType]}
-                                    {rf.entityType === 'equipment' ? ` #${rf.entityIndex + 1}` : ''}
                                   </div>
                                 </td>
 

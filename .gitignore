@@ -6,3 +6,11 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Языковые модели Tesseract OCR (~10 МБ) поставляются артефактом деплоя,
+# а не через git. Локально: npm run ocr:data
+tesseract-data/
+
+# Служебные каталоги локальных инструментов
+.workbuddy-ai/
+.playwright-cli/

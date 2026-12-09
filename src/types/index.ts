@@ -1006,35 +1006,8 @@ export interface EmailTemplate {
   authorName: string;
 }
 
-// ==================== ОБОРУДОВАНИЕ (ТЕХНИЧЕСКИЕ УСТРОЙСТВА С ПАСПОРТОМ И ИСТОРИЕЙ) ====================
-export interface EquipmentHistoryEntry {
-  id: string;
-  date: string;
-  eventType: 'commissioning' | 'epb' | 'repair' | 'inspection' | 'intake' | 'other';
-  description: string;
-  documentNumber?: string;
-  recordedBy?: string;
-}
-
-export interface EquipmentItem {
-  id: string;
-  organizationId: string;
-  hazardObjectId?: string;
-  name: string;
-  equipmentType?: string;
-  brandModel?: string;
-  factoryNumber: string;
-  regNumber?: string;
-  manufactureYear?: string;
-  commissioningDate?: string;
-  passportCharacteristics?: string;
-  history: EquipmentHistoryEntry[];
-  createdAt: string;
-  updatedAt: string;
-}
-
 // ==================== ПОТОК РАСПОЗНАВАНИЯ ДОКУМЕНТОВ И ИСТОРИЯ ПРАВОК ====================
-export type IntakeEntityType = 'organization' | 'hazard_object' | 'expertise' | 'document' | 'equipment';
+export type IntakeEntityType = 'organization' | 'hazard_object' | 'expertise' | 'document';
 
 export interface IntakeCorrectionEntry {
   entityType: IntakeEntityType;

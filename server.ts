@@ -4,9 +4,13 @@ import type { Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { createCanvas } from '@napi-rs/canvas';
+import { createWorker, type Worker } from 'tesseract.js';
+import { parseOpoCharacterizingDocument } from './src/lib/opo-characterizing-import';
+import { recognizeDocumentFromText } from './src/lib/document-text-recognition';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,6 +18,9 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
 const MAX_EXTRACTED_CHARS = 180_000;
+const MAX_OCR_PAGES = 8;
+const OCR_RENDER_SCALE = 2;
+const MIN_TEXT_LAYER_CHARS = 40;
 
 const ALLOWED_EXTENSIONS = new Set([
   'pdf',
@@ -26,6 +33,8 @@ const ALLOWED_EXTENSIONS = new Set([
   'webp',
 ]);
 
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp']);
+
 const MIME_BY_EXTENSION: Record<string, string> = {
   pdf: 'application/pdf',
   jpg: 'image/jpeg',
@@ -37,12 +46,53 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   xls: 'application/vnd.ms-excel',
 };
 
-const MULTIMODAL_MIME_TYPES = new Set([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-]);
+/**
+ * Локальный контур распознавания. Документы с персональными данными
+ * не покидают сервер: текст извлекается парсерами, сканы — локальным OCR.
+ * Языковые модели поставляются артефактом деплоя (npm run ocr:data), не через git.
+ */
+const TESSERACT_DATA_DIR = process.env.TESSERACT_DATA_DIR
+  ? path.resolve(process.env.TESSERACT_DATA_DIR)
+  : path.resolve(__dirname, 'tesseract-data');
+const OCR_LANGUAGES = ['rus', 'eng'];
+const MIN_MODEL_BYTES = 1_000_000;
+
+/** Языки, для которых нет пригодного файла модели. Пустой массив — OCR готов. */
+function missingOcrModels(): string[] {
+  return OCR_LANGUAGES.filter((lang) => {
+    try {
+      return fs.statSync(path.join(TESSERACT_DATA_DIR, `${lang}.traineddata`)).size < MIN_MODEL_BYTES;
+    } catch {
+      return true;
+    }
+  });
+}
+
+const OCR_SETUP_HINT = `Выполните «npm run ocr:data» (каталог моделей: ${TESSERACT_DATA_DIR})`;
+
+let ocrWorkerPromise: Promise<Worker> | null = null;
+
+function getOcrWorker(): Promise<Worker> {
+  if (!ocrWorkerPromise) {
+    ocrWorkerPromise = createWorker(OCR_LANGUAGES, 1, {
+      langPath: TESSERACT_DATA_DIR,
+      cachePath: TESSERACT_DATA_DIR,
+      gzip: false,
+      cacheMethod: 'none',
+      logger: () => {},
+    }).catch((error) => {
+      ocrWorkerPromise = null;
+      throw error;
+    });
+  }
+  return ocrWorkerPromise;
+}
+
+async function ocrImage(buffer: Buffer): Promise<string> {
+  const worker = await getOcrWorker();
+  const { data } = await worker.recognize(buffer);
+  return data.text || '';
+}
 
 function decodeXmlEntities(text: string): string {
   return text
@@ -137,208 +187,104 @@ function extractSpreadsheetText(buffer: Buffer): string {
   return sections.join('\n\n').slice(0, MAX_EXTRACTED_CHARS);
 }
 
-const fieldSchema = () => ({
-  type: Type.OBJECT,
-  properties: {
-    value: {
-      type: Type.STRING,
-      description: 'Извлечённое значение (строкой, без домысливания; пустая строка если отсутствует в документе)',
-    },
-    sourceExcerpt: {
-      type: Type.STRING,
-      description: 'Точный фрагмент текста/таблицы из исходного документа, откуда взято значение',
-    },
-  },
-  required: ['value', 'sourceExcerpt'],
-});
+type PageLayoutItem = { str: string; x: number; y: number; page: number };
 
-const RECOGNITION_RESPONSE_SCHEMA = {
-  type: Type.OBJECT,
-  properties: {
-    detectedDocKind: {
-      type: Type.STRING,
-      description: 'Предполагаемый вид документа (например: Заключение ЭПБ, Свидетельство ОПО, Карта партнёра, Паспорт оборудования, Договор)',
-    },
-    summary: {
-      type: Type.STRING,
-      description: 'Краткое описание содержания документа (1–2 предложения)',
-    },
-    isScanOrImage: {
-      type: Type.BOOLEAN,
-      description: 'Признак того, что исходник является сканом или изображением',
-    },
-    organization: {
-      type: Type.OBJECT,
-      properties: {
-        fullName: fieldSchema(),
-        shortName: fieldSchema(),
-        inn: fieldSchema(),
-        kpp: fieldSchema(),
-        ogrn: fieldSchema(),
-        legalAddress: fieldSchema(),
-        actualAddress: fieldSchema(),
-        director: fieldSchema(),
-        directorPosition: fieldSchema(),
-        phone: fieldSchema(),
-        email: fieldSchema(),
-        contactPerson: fieldSchema(),
-        bankName: fieldSchema(),
-        bik: fieldSchema(),
-        settlementAccount: fieldSchema(),
-        correspondentAccount: fieldSchema(),
-      },
-      required: [
-        'fullName',
-        'shortName',
-        'inn',
-        'kpp',
-        'ogrn',
-        'legalAddress',
-        'actualAddress',
-        'director',
-        'directorPosition',
-        'phone',
-        'email',
-        'contactPerson',
-        'bankName',
-        'bik',
-        'settlementAccount',
-        'correspondentAccount',
-      ],
-    },
-    hazardObject: {
-      type: Type.OBJECT,
-      properties: {
-        name: fieldSchema(),
-        regNumber: fieldSchema(),
-        hazardClass: fieldSchema(),
-        address: fieldSchema(),
-        operatingOrgName: fieldSchema(),
-        operatingOrgInn: fieldSchema(),
-        additionalCharacteristics: fieldSchema(),
-      },
-      required: [
-        'name',
-        'regNumber',
-        'hazardClass',
-        'address',
-        'operatingOrgName',
-        'operatingOrgInn',
-        'additionalCharacteristics',
-      ],
-    },
-    expertise: {
-      type: Type.OBJECT,
-      properties: {
-        objectType: fieldSchema(),
-        objectName: fieldSchema(),
-        conclusionTitle: fieldSchema(),
-        conclusionNumber: fieldSchema(),
-        conclusionDate: fieldSchema(),
-        validUntil: fieldSchema(),
-        expertOrgName: fieldSchema(),
-        expertOrgInn: fieldSchema(),
-        experts: fieldSchema(),
-        regNumber: fieldSchema(),
-        regDate: fieldSchema(),
-        verdict: fieldSchema(),
-      },
-      required: [
-        'objectType',
-        'objectName',
-        'conclusionTitle',
-        'conclusionNumber',
-        'conclusionDate',
-        'validUntil',
-        'expertOrgName',
-        'expertOrgInn',
-        'experts',
-        'regNumber',
-        'regDate',
-        'verdict',
-      ],
-    },
-    document: {
-      type: Type.OBJECT,
-      properties: {
-        docType: fieldSchema(),
-        title: fieldSchema(),
-        docNumber: fieldSchema(),
-        docDate: fieldSchema(),
-        organizationName: fieldSchema(),
-        opoRef: fieldSchema(),
-        taskOrProjectHint: fieldSchema(),
-        validUntil: fieldSchema(),
-        version: fieldSchema(),
-      },
-      required: [
-        'docType',
-        'title',
-        'docNumber',
-        'docDate',
-        'organizationName',
-        'opoRef',
-        'taskOrProjectHint',
-        'validUntil',
-        'version',
-      ],
-    },
-    equipment: {
-      type: Type.ARRAY,
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          name: fieldSchema(),
-          equipmentType: fieldSchema(),
-          brandModel: fieldSchema(),
-          factoryNumber: fieldSchema(),
-          regNumber: fieldSchema(),
-          manufactureYear: fieldSchema(),
-          commissioningDate: fieldSchema(),
-          passportCharacteristics: fieldSchema(),
-          exploitationHistoryNote: fieldSchema(),
-        },
-        required: [
-          'name',
-          'equipmentType',
-          'brandModel',
-          'factoryNumber',
-          'regNumber',
-          'manufactureYear',
-          'commissioningDate',
-          'passportCharacteristics',
-          'exploitationHistoryNote',
-        ],
-      },
-    },
-  },
-  required: [
-    'detectedDocKind',
-    'summary',
-    'isScanOrImage',
-    'organization',
-    'hazardObject',
-    'expertise',
-    'document',
-    'equipment',
-  ],
-};
+async function extractPdfLayout(buffer: Buffer): Promise<PageLayoutItem[][]> {
+  const data = new Uint8Array(buffer);
+  const document = await getDocument({ data, useSystemFonts: true }).promise;
+  const pages: PageLayoutItem[][] = [];
 
-function buildRecognitionPrompt(safeFileName: string, extension: string): string {
-  return [
-    'Ты — система интеллектуального разбора юридически значимых документов для CRM в сфере промышленной безопасности РФ (116-ФЗ, ОПО, ЭПБ).',
-    `Проанализируй приложенный документ «${safeFileName}» (формат: ${extension.toUpperCase()}).`,
-    '',
-    'КРИТИЧЕСКИЕ ПРАВИЛА:',
-    '1. НЕ ВЫДУМЫВАЙ и не дописывай никакие сведения: номера заключений, регистрационные номера, даты, ИНН, КПП, ОГРН, БИК, счета, классы опасности, заводские номера или ФИО экспертов.',
-    '2. Если реквизит явно отсутствует в документе, верни пустые строки {"value": "", "sourceExcerpt": ""}.',
-    '3. Сохраняй все ведущие нули в ИНН, КПП, ОГРН, БИК, расчётных/корреспондентских счетах и регистрационных номерах.',
-    '4. Даты нормализуй в формат YYYY-MM-DD, если они однозначно указаны в документе (иначе оставь исходную дату строкой).',
-    '5. Для expertise.objectType используй один из кодов, если определим: ТУ (технические устройства), ЗС (здания и сооружения), ТП (документация на техперевооружение/консервацию/ликвидацию), ДК (декларация ПБ), ДЛ (прочее / ОПЛ).',
-    '6. Для hazardObject.hazardClass используй римскую цифру I, II, III или IV, если указана.',
-    '7. Для КАЖДОГО заполненного поля в sourceExcerpt приведи краткую точную цитату/строку из документа, подтверждающую это значение.',
-    '8. Если документ — карта партнёра, договор, свидетельство ОПО, заключение ЭПБ, паспорт оборудования или выписка — извлеки все относящиеся к нему сущности (организацию, ОПО, экспертизу, реквизиты самого документа и список оборудования, если есть).',
-  ].join('\n');
+  for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
+    const page = await document.getPage(pageNumber);
+    const content = await page.getTextContent();
+    pages.push(
+      content.items
+        .filter((item): item is typeof item & { str: string } => 'str' in item && Boolean(item.str.trim()))
+        .map((item) => {
+          const textItem = item as { str: string; transform: number[] };
+          return {
+            str: textItem.str,
+            x: textItem.transform[4],
+            y: textItem.transform[5],
+            page: pageNumber,
+          };
+        })
+    );
+  }
+
+  return pages;
+}
+
+/** Восстановление читаемого текста из координатной раскладки PDF. */
+function layoutToText(pages: PageLayoutItem[][]): string {
+  const blocks: string[] = [];
+
+  for (const items of pages) {
+    const rows = new Map<number, PageLayoutItem[]>();
+    for (const item of items) {
+      const key = Math.round(item.y / 4);
+      const row = rows.get(key);
+      if (row) row.push(item);
+      else rows.set(key, [item]);
+    }
+
+    const lines = Array.from(rows.entries())
+      .sort((a, b) => b[0] - a[0])
+      .map(([, cells]) =>
+        cells
+          .sort((a, b) => a.x - b.x)
+          .map((cell) => cell.str)
+          .join(' ')
+          .replace(/\s{2,}/g, ' ')
+          .trim()
+      )
+      .filter(Boolean);
+
+    if (lines.length > 0) blocks.push(lines.join('\n'));
+  }
+
+  return blocks.join('\n\n').slice(0, MAX_EXTRACTED_CHARS);
+}
+
+/** Рендер страниц PDF в PNG для OCR (сканы без текстового слоя). */
+async function renderPdfPages(buffer: Buffer, maxPages: number): Promise<Buffer[]> {
+  const data = new Uint8Array(buffer);
+  const document = await getDocument({ data, useSystemFonts: true, disableFontFace: true }).promise;
+  const images: Buffer[] = [];
+  const pageCount = Math.min(document.numPages, maxPages);
+
+  for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+    const page = await document.getPage(pageNumber);
+    const viewport = page.getViewport({ scale: OCR_RENDER_SCALE });
+    const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+    const context = canvas.getContext('2d');
+    await page.render({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      canvasContext: context as any,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      canvas: canvas as any,
+      viewport,
+    }).promise;
+    images.push(canvas.toBuffer('image/png'));
+  }
+
+  return images;
+}
+
+async function ocrPdf(buffer: Buffer): Promise<string> {
+  const images = await renderPdfPages(buffer, MAX_OCR_PAGES);
+  const parts: string[] = [];
+  let totalLength = 0;
+
+  for (const image of images) {
+    const text = await ocrImage(image);
+    if (!text.trim()) continue;
+    parts.push(text);
+    totalLength += text.length;
+    if (totalLength >= MAX_EXTRACTED_CHARS) break;
+  }
+
+  return parts.join('\n\n').slice(0, MAX_EXTRACTED_CHARS);
 }
 
 function sanitizeFileName(rawName: unknown): string {
@@ -352,9 +298,8 @@ function getExtension(fileName: string): string {
   return parts.length > 1 ? parts.pop()!.toLowerCase() : '';
 }
 
-function isGeminiApiKeyConfigured(): boolean {
-  const key = (process.env.GEMINI_API_KEY || '').trim();
-  return Boolean(key && key !== 'MY_GEMINI_API_KEY');
+function countMeaningfulChars(text: string): number {
+  return text.replace(/\s/g, '').length;
 }
 
 async function handleRecognize(req: Request, res: Response) {
@@ -412,83 +357,143 @@ async function handleRecognize(req: Request, res: Response) {
       return;
     }
 
-    if (!isGeminiApiKeyConfigured()) {
-      res.status(503).json({
-        code: 'MISSING_API_KEY',
-        error: 'Сервер распознавания не настроен: отсутствует серверный ключ GEMINI_API_KEY.',
-      });
-      return;
-    }
-
-    const expectedMime = MIME_BY_EXTENSION[ext];
-    const requestedMime = typeof body.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
-    const effectiveMime =
-      MULTIMODAL_MIME_TYPES.has(requestedMime) ? requestedMime : expectedMime;
-
-    let textContent =
+    const clientText =
       typeof body.extractedText === 'string' && body.extractedText.trim()
         ? body.extractedText.trim().slice(0, MAX_EXTRACTED_CHARS)
         : '';
 
-    if (!MULTIMODAL_MIME_TYPES.has(effectiveMime)) {
-      if (!textContent) {
-        if (ext === 'docx') {
-          textContent = await extractDocxText(buffer);
-        } else if (ext === 'xlsx' || ext === 'xls') {
-          textContent = extractSpreadsheetText(buffer);
+    const missingModels = missingOcrModels();
+
+    // 1. PDF: сначала специализированный парсер формы ОПО, затем текстовый слой, затем OCR.
+    if (ext === 'pdf') {
+      let layout: PageLayoutItem[][] | null = null;
+      try {
+        layout = await extractPdfLayout(buffer);
+      } catch (error) {
+        console.warn('PDF text layer extraction failed:', error);
+      }
+
+      if (layout) {
+        const structured = parseOpoCharacterizingDocument(layout);
+        if (structured) {
+          res.json({
+            fileName: safeFileName,
+            format: ext.toUpperCase(),
+            parser: 'opo-characterizing',
+            recognized: structured,
+          });
+          return;
         }
       }
 
-      if (!textContent) {
+      let text = layout ? layoutToText(layout) : '';
+      let usedOcr = false;
+
+      if (countMeaningfulChars(text) < MIN_TEXT_LAYER_CHARS) {
+        if (missingModels.length > 0) {
+          res.status(503).json({
+            code: 'OCR_DATA_MISSING',
+            error: `PDF не содержит текстового слоя, а модели OCR не установлены (${missingModels.join(', ')}). ${OCR_SETUP_HINT}`,
+          });
+          return;
+        }
+        try {
+          const ocrText = await ocrPdf(buffer);
+          if (countMeaningfulChars(ocrText) > countMeaningfulChars(text)) {
+            text = ocrText;
+            usedOcr = true;
+          }
+        } catch (error) {
+          console.error('PDF OCR failed:', error);
+        }
+      }
+
+      if (!text.trim()) {
         res.status(422).json({
-          error: `Не удалось извлечь текст из файла «${safeFileName}». Проверьте, что документ не пустой и не защищён паролем.`,
+          error: `Не удалось извлечь текст из файла «${safeFileName}». Документ пуст, защищён паролем или скан нечитаемого качества.`,
         });
         return;
       }
-    }
 
-    const ai = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+      const recognized = recognizeDocumentFromText(text, safeFileName);
+      recognized.isScanOrImage = usedOcr;
 
-    const promptText = buildRecognitionPrompt(safeFileName, ext);
-    const contents = MULTIMODAL_MIME_TYPES.has(effectiveMime)
-      ? [
-          {
-            inlineData: {
-              data: cleanBase64,
-              mimeType: effectiveMime,
-            },
-          },
-          promptText,
-        ]
-      : `${promptText}\n\n=== ИЗВЛЕЧЁННОЕ СОДЕРЖИМОЕ ДОКУМЕНТА ===\n${textContent}`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: RECOGNITION_RESPONSE_SCHEMA,
-        temperature: 0.1,
-      },
-    });
-
-    const rawJson = response.text;
-    if (!rawJson) {
-      res.status(502).json({
-        error: 'Модель распознавания вернула пустой ответ. Повторите попытку.',
+      res.json({
+        fileName: safeFileName,
+        format: ext.toUpperCase(),
+        parser: usedOcr ? 'local-ocr' : 'local-text',
+        extractedTextPreview: text.slice(0, 4000),
+        recognized,
       });
       return;
     }
 
-    const parsed = JSON.parse(rawJson);
+    // 2. Изображения: только локальный OCR.
+    if (IMAGE_EXTENSIONS.has(ext)) {
+      if (missingModels.length > 0) {
+        res.status(503).json({
+          code: 'OCR_DATA_MISSING',
+          error: `Распознавание изображений недоступно: не установлены модели OCR (${missingModels.join(', ')}). ${OCR_SETUP_HINT}`,
+        });
+        return;
+      }
+
+      let text = '';
+      try {
+        text = await ocrImage(buffer);
+      } catch (error) {
+        console.error('Image OCR failed:', error);
+        res.status(500).json({
+          error: 'Локальное распознавание изображения не удалось. Проверьте, что файл не повреждён.',
+        });
+        return;
+      }
+
+      if (countMeaningfulChars(text) < MIN_TEXT_LAYER_CHARS) {
+        res.status(422).json({
+          error: `На изображении «${safeFileName}» не найден читаемый текст. Загрузите скан лучшего качества или PDF с текстовым слоем.`,
+        });
+        return;
+      }
+
+      const recognized = recognizeDocumentFromText(text, safeFileName);
+      recognized.isScanOrImage = true;
+
+      res.json({
+        fileName: safeFileName,
+        format: ext.toUpperCase(),
+        parser: 'local-ocr',
+        extractedTextPreview: text.slice(0, 4000),
+        recognized,
+      });
+      return;
+    }
+
+    // 3. DOCX / XLSX / XLS: текст извлекается локально.
+    let text = clientText;
+    if (!text) {
+      if (ext === 'docx') {
+        text = await extractDocxText(buffer);
+      } else if (ext === 'xlsx' || ext === 'xls') {
+        text = extractSpreadsheetText(buffer);
+      }
+    }
+
+    if (!text.trim()) {
+      res.status(422).json({
+        error: `Не удалось извлечь текст из файла «${safeFileName}». Проверьте, что документ не пустой и не защищён паролем.`,
+      });
+      return;
+    }
+
+    const recognized = recognizeDocumentFromText(text, safeFileName);
+
     res.json({
       fileName: safeFileName,
       format: ext.toUpperCase(),
-      extractedTextPreview: textContent ? textContent.slice(0, 4000) : undefined,
-      recognized: parsed,
+      parser: 'local-text',
+      extractedTextPreview: text.slice(0, 4000),
+      recognized,
     });
   } catch (error) {
     console.error('Document recognition error:', error);
@@ -507,9 +512,15 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const missing = missingOcrModels();
     res.json({
       ok: true,
-      recognitionConfigured: isGeminiApiKeyConfigured(),
+      recognitionConfigured: true,
+      recognitionEngine: 'local',
+      ocrLanguages: OCR_LANGUAGES,
+      ocrReady: missing.length === 0,
+      ocrDataDir: TESSERACT_DATA_DIR,
+      externalServicesUsed: false,
       supportedFormats: Array.from(ALLOWED_EXTENSIONS),
       upcomingConnectors: ['zip_archives', 'external_api'],
     });
@@ -553,6 +564,16 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`CRM-PB server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Recognition: local only (text parsers + Tesseract OCR ${OCR_LANGUAGES.join('+')})`);
+
+    const missing = missingOcrModels();
+    if (missing.length > 0) {
+      console.warn(
+        `OCR: нет моделей ${missing.join(', ')} в ${TESSERACT_DATA_DIR}. Сканы и изображения распознаваться не будут. ${OCR_SETUP_HINT}`
+      );
+    } else {
+      console.log(`OCR: модели ${OCR_LANGUAGES.join('+')} найдены в ${TESSERACT_DATA_DIR}`);
+    }
   });
 }
 

@@ -30,7 +30,6 @@ import {
   ExpertOrgProfile,
   ExpertOrgEmployee,
   UserNotification,
-  EquipmentItem,
   IntakeAuditRecord,
 } from '../types';
 import {
@@ -132,9 +131,6 @@ import {
   getExpertOrgEmployees,
   saveExpertOrgEmployee as saveStorageExpertOrgEmployee,
   deleteExpertOrgEmployee as deleteStorageExpertOrgEmployee,
-  getEquipment,
-  saveEquipment as saveStorageEquipment,
-  deleteEquipment as deleteStorageEquipment,
   getIntakeHistory,
   saveIntakeAuditRecord as saveStorageIntakeAuditRecord,
   resetToDemoData as resetStorageDemoData,
@@ -154,7 +150,6 @@ export type ActiveTab = SectionId;
 export type OrgDetailSubTab =
   | 'overview'
   | 'opos'
-  | 'equipment'
   | 'expertises'
   | 'tasks'
   | 'documents'
@@ -216,7 +211,6 @@ interface AppContextType {
   documentLibrary: DocumentLibraryItem[];
   expertOrgProfile: ExpertOrgProfile;
   expertOrgEmployees: ExpertOrgEmployee[];
-  equipment: EquipmentItem[];
   intakeHistory: IntakeAuditRecord[];
   
   // Selected items for modals
@@ -377,10 +371,6 @@ interface AppContextType {
     employee: Partial<ExpertOrgEmployee> & { fullName: string; position: string }
   ) => ExpertOrgEmployee;
   deleteExpertOrgEmployee: (id: string) => void;
-  createOrUpdateEquipment: (
-    eq: Partial<EquipmentItem> & { organizationId: string; name: string; factoryNumber: string }
-  ) => EquipmentItem;
-  deleteEquipmentItem: (id: string) => void;
   recordIntakeAudit: (record: Omit<IntakeAuditRecord, 'id' | 'confirmedAt'>) => IntakeAuditRecord;
   resetData: () => void;
 }
@@ -415,7 +405,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [documentLibrary, setDocumentLibrary] = useState<DocumentLibraryItem[]>([]);
   const [expertOrgProfile, setExpertOrgProfile] = useState<ExpertOrgProfile>(() => getExpertOrgProfile());
   const [expertOrgEmployees, setExpertOrgEmployees] = useState<ExpertOrgEmployee[]>(() => getExpertOrgEmployees());
-  const [equipment, setEquipment] = useState<EquipmentItem[]>(() => getEquipment());
   const [intakeHistory, setIntakeHistory] = useState<IntakeAuditRecord[]>(() => getIntakeHistory());
   const [userNotifications, setUserNotifications] = useState<UserNotification[]>(() => getUserNotifications());
 
@@ -507,7 +496,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDocumentLibrary(getDocumentLibrary());
     setExpertOrgProfile(getExpertOrgProfile());
     setExpertOrgEmployees(getExpertOrgEmployees());
-    setEquipment(getEquipment());
     setIntakeHistory(getIntakeHistory());
     const activeUser = getCurrentUser();
     setCurUser(activeUser);
@@ -1225,27 +1213,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const createOrUpdateEquipment = (
-    eq: Partial<EquipmentItem> & { organizationId: string; name: string; factoryNumber: string }
-  ) => {
-    const isNew = !eq.id;
-    const saved = saveStorageEquipment(eq);
-    addToast({
-      type: 'success',
-      title: isNew ? 'Оборудование добавлено' : 'Карточка оборудования обновлена',
-      message: `${saved.name} (зав. № ${saved.factoryNumber})`,
-    });
-    return saved;
-  };
-
-  const deleteEquipmentItem = (id: string) => {
-    deleteStorageEquipment(id);
-    addToast({
-      type: 'info',
-      title: 'Оборудование удалено',
-    });
-  };
-
   const recordIntakeAudit = (record: Omit<IntakeAuditRecord, 'id' | 'confirmedAt'>) => {
     return saveStorageIntakeAuditRecord(record);
   };
@@ -1385,13 +1352,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncLibraryDocumentTemplates,
         expertOrgProfile,
         expertOrgEmployees,
-        equipment,
         intakeHistory,
         updateExpertOrgProfile,
         createOrUpdateExpertOrgEmployee,
         deleteExpertOrgEmployee,
-        createOrUpdateEquipment,
-        deleteEquipmentItem,
         recordIntakeAudit,
         resetData,
       }}
