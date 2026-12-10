@@ -327,7 +327,7 @@ export function filterExpertiseUnifiedRows(
   const source = options.source ?? 'all';
   const status = options.status ?? 'all';
   const needle = normalizeUnifiedSearch(options.query);
-  const compactNeedle = needle.replace(/\s+/g, '');
+  const compactNeedle = needle.replace(/[\s-]+/g, '');
 
   return rows.filter((row) => {
     if (source === 'own' && row.source === 'imported') return false;
@@ -343,7 +343,7 @@ export function filterExpertiseUnifiedRows(
 
     if (needle) {
       const haystack = normalizeUnifiedSearch(getExpertiseUnifiedSearchText(row));
-      const compactHaystack = haystack.replace(/\s+/g, '');
+      const compactHaystack = haystack.replace(/[\s-]+/g, '');
       const matched =
         haystack.includes(needle) ||
         (compactNeedle.length > 0 && compactHaystack.includes(compactNeedle));
@@ -602,4 +602,184 @@ export function countUnifiedStatusBreakdown(
   }
 
   return counts;
+}
+
+export interface DeadlineRelativeCaption {
+  label: string;
+  tone: 'red' | 'amber' | 'muted';
+}
+
+/**
+ * Человекочитаемая относительная подпись срока («сегодня», «через N дн.», «просрочено на N дн.»).
+ */
+export function formatDeadlineRelativeCaption(
+  termUntil?: string,
+  statusTone?: ExpertiseUnifiedStatusTone,
+  now: Date = new Date()
+): DeadlineRelativeCaption | null {
+  if (statusTone === 'rejected' || statusTone === 'excluded') {
+    return null;
+  }
+
+  const indicator = resolveExpertiseDeadlineIndicator(termUntil, statusTone, now);
+  if (indicator.state === 'unlimited') {
+    return { label: 'Бессрочно', tone: 'muted' };
+  }
+  if (indicator.state === 'none') {
+    return null;
+  }
+  if (indicator.state === 'expired') {
+    if (indicator.daysRemaining !== null && indicator.daysRemaining < 0) {
+      return {
+        label: `просрочено на ${Math.abs(indicator.daysRemaining)} дн.`,
+        tone: 'red',
+      };
+    }
+    return { label: 'просрочено', tone: 'red' };
+  }
+  if (indicator.state === 'expiring') {
+    if (indicator.daysRemaining === 0) {
+      return { label: 'сегодня', tone: 'amber' };
+    }
+    return {
+      label: `через ${indicator.daysRemaining} дн.`,
+      tone: 'amber',
+    };
+  }
+  if (indicator.daysRemaining !== null) {
+    return {
+      label: `через ${indicator.daysRemaining} дн.`,
+      tone: 'muted',
+    };
+  }
+  return null;
+}
+
+export type ExpertiseSortKey =
+  | 'urgency'
+  | 'status'
+  | 'conclusionNumber'
+  | 'applicantName'
+  | 'expertiseObject'
+  | 'signingDate'
+  | 'termUntil'
+  | 'regNumber'
+  | 'regDate';
+
+export type ExpertiseSortDirection = 'asc' | 'desc';
+
+const STATUS_SORT_PRIORITY: Record<ExpertiseUnifiedStatusTone, number> = {
+  expired: 0,
+  in_progress: 1,
+  approved: 2,
+  registered: 3,
+  registry: 3,
+  rejected: 4,
+  excluded: 5,
+};
+
+function compareText(a?: string, b?: string): number {
+  const va = text(a);
+  const vb = text(b);
+  if (!va && !vb) return 0;
+  if (!va) return 1;
+  if (!vb) return -1;
+  return va.localeCompare(vb, 'ru', { numeric: true, sensitivity: 'base' });
+}
+
+function compareDates(a?: string, b?: string): number {
+  const ta = isZepbUnlimitedDate(a) ? Number.MAX_SAFE_INTEGER - 1 : parseDateOnlyUtc(a);
+  const tb = isZepbUnlimitedDate(b) ? Number.MAX_SAFE_INTEGER - 1 : parseDateOnlyUtc(b);
+  if (ta === null && tb === null) return 0;
+  if (ta === null) return 1;
+  if (tb === null) return -1;
+  return ta - tb;
+}
+
+function getUrgencyTuple(
+  row: ExpertiseUnifiedRow,
+  now: Date
+): [group: number, rankValue: number] {
+  if (row.status.tone === 'rejected' || row.status.tone === 'excluded') {
+    return [4, STATUS_SORT_PRIORITY[row.status.tone]];
+  }
+  const indicator = resolveExpertiseDeadlineIndicator(
+    row.fields.termUntil,
+    row.status.tone,
+    now
+  );
+  if (indicator.state === 'expired') {
+    return [0, indicator.daysRemaining ?? -99999];
+  }
+  if (indicator.state === 'expiring') {
+    return [1, indicator.daysRemaining ?? 0];
+  }
+  if (indicator.state === 'ok') {
+    return [2, indicator.daysRemaining ?? 99999];
+  }
+  if (indicator.state === 'unlimited') {
+    return [3, 0];
+  }
+  return [3, 1];
+}
+
+/**
+ * Сортирует единый список экспертиз. По умолчанию (`urgency` / `asc`)
+ * первыми идут просроченные и истекающие в ближайшие 60 дней.
+ */
+export function sortExpertiseUnifiedRows(
+  rows: ExpertiseUnifiedRow[],
+  sortKey: ExpertiseSortKey = 'urgency',
+  sortDir: ExpertiseSortDirection = 'asc',
+  now: Date = new Date()
+): ExpertiseUnifiedRow[] {
+  const factor = sortDir === 'desc' ? -1 : 1;
+
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      let cmp = 0;
+
+      switch (sortKey) {
+        case 'urgency': {
+          const [ga, ra] = getUrgencyTuple(a.row, now);
+          const [gb, rb] = getUrgencyTuple(b.row, now);
+          cmp = ga !== gb ? ga - gb : ra - rb;
+          break;
+        }
+        case 'status': {
+          const pa = STATUS_SORT_PRIORITY[a.row.status.tone] ?? 99;
+          const pb = STATUS_SORT_PRIORITY[b.row.status.tone] ?? 99;
+          cmp = pa !== pb ? pa - pb : compareText(a.row.status.label, b.row.status.label);
+          break;
+        }
+        case 'conclusionNumber':
+          cmp = compareText(a.row.fields.conclusionNumber, b.row.fields.conclusionNumber);
+          break;
+        case 'applicantName':
+          cmp = compareText(a.row.fields.applicantName, b.row.fields.applicantName);
+          break;
+        case 'expertiseObject':
+          cmp = compareText(a.row.fields.expertiseObject, b.row.fields.expertiseObject);
+          break;
+        case 'signingDate':
+          cmp = compareDates(a.row.fields.signingDate, b.row.fields.signingDate);
+          break;
+        case 'termUntil':
+          cmp = compareDates(a.row.fields.termUntil, b.row.fields.termUntil);
+          break;
+        case 'regNumber':
+          cmp = compareText(a.row.fields.regNumber, b.row.fields.regNumber);
+          break;
+        case 'regDate':
+          cmp = compareDates(a.row.fields.regDate, b.row.fields.regDate);
+          break;
+      }
+
+      if (cmp === 0) {
+        return a.index - b.index;
+      }
+      return cmp * factor;
+    })
+    .map((entry) => entry.row);
 }

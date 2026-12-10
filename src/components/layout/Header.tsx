@@ -3,6 +3,10 @@ import { useApp, ActiveTab } from '../../context/AppContext';
 import { SectionId, UserRole } from '../../types';
 import { getVisibleConfigItems } from '../../lib/ui-config';
 import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
+import {
+  buildExpertiseUnifiedRows,
+  resolveExpertiseDeadlineIndicator,
+} from '../../lib/expertise-unified';
 import { PearlButton } from '@/components/ui/pearl-button';
 import { OPEN_SPOTLIGHT_EVENT } from './GlobalSearch';
 import { ThemeToggle } from '../common/ThemeToggle';
@@ -26,13 +30,50 @@ import {
   FilePlus2,
   FolderKanban,
   Sparkles,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
+
+const SIDEBAR_COLLAPSE_STORAGE_KEY = 'pb_sidebar_collapsed_v1';
 
 const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'Администратор',
   operator: 'Оператор',
   viewer: 'Наблюдатель',
 };
+
+interface NavGroupConfig {
+  id: string;
+  label: string;
+  sectionIds: SectionId[];
+}
+
+const NAV_GROUPS: NavGroupConfig[] = [
+  {
+    id: 'crm',
+    label: 'CRM',
+    sectionIds: ['organizations', 'tasks', 'projects', 'calendar'],
+  },
+  {
+    id: 'safety',
+    label: 'Промбезопасность',
+    sectionIds: ['expertises', 'npa', 'intake'],
+  },
+  {
+    id: 'analytics',
+    label: 'Аналитика',
+    sectionIds: ['reports'],
+  },
+];
+
+function readInitialCollapsed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export const Header: React.FC = () => {
   const {
@@ -42,23 +83,37 @@ export const Header: React.FC = () => {
     setCurrentUser,
     users,
     organizations,
+    hazardObjects,
+    expertises,
+    zepbRegistry,
     tasks,
     uiConfig,
     selectedOrgId,
     openOrganizationDetail,
     openNewTaskDialog,
+    openNewExpertiseDialog,
     setIsNewOrgOpen,
     setIsProjectTemplateOpen,
     resetData,
-    addToast,
   } = useApp();
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(readInitialCollapsed);
 
-  // Мобильное меню ведёт себя как модальное окно: фокус внутрь, Escape — закрыть,
-  // фокус возвращается на кнопку-гамбургер.
+  const toggleSidebarCollapsed = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSE_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const { containerRef: mobileMenuRef } = useDialogA11y<HTMLElement>({
     isOpen: isMobileMenuOpen,
     onClose: () => setIsMobileMenuOpen(false),
@@ -71,7 +126,23 @@ export const Header: React.FC = () => {
     ).length;
   }, [tasks]);
 
-  // Escape закрывает выпадающие меню сайдбара (быстрое создание и профиль).
+  const expiredExpertisesCount = useMemo(() => {
+    const unified = buildExpertiseUnifiedRows({
+      expertises,
+      zepbRegistry,
+      organizations,
+      hazardObjects,
+    });
+    const now = new Date();
+    return unified.filter((row) => {
+      if (row.status.tone === 'rejected' || row.status.tone === 'excluded') {
+        return false;
+      }
+      if (row.status.tone === 'expired') return true;
+      return resolveExpertiseDeadlineIndicator(row.fields.termUntil, row.status.tone, now).state === 'expired';
+    }).length;
+  }, [expertises, zepbRegistry, organizations, hazardObjects]);
+
   useEffect(() => {
     if (!isQuickAddOpen && !isUserMenuOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -85,7 +156,12 @@ export const Header: React.FC = () => {
 
   const navItemsById: Record<
     SectionId,
-    { id: ActiveTab; label: string; icon: React.ReactNode; alertBadge?: number }
+    {
+      id: ActiveTab;
+      label: string;
+      icon: React.ReactNode;
+      badge?: { text: string; title: string; tone: 'neutral' | 'danger' };
+    }
   > = {
     organizations: {
       id: 'organizations',
@@ -96,7 +172,14 @@ export const Header: React.FC = () => {
       id: 'tasks',
       label: 'Задачи',
       icon: <CheckSquare className="w-4 h-4 shrink-0" />,
-      alertBadge: overdueTasksCount > 0 ? overdueTasksCount : undefined,
+      badge:
+        overdueTasksCount > 0
+          ? {
+              text: String(overdueTasksCount),
+              title: `Задачи с истёкшим сроком: ${overdueTasksCount}`,
+              tone: 'neutral',
+            }
+          : undefined,
     },
     projects: {
       id: 'projects',
@@ -107,6 +190,14 @@ export const Header: React.FC = () => {
       id: 'expertises',
       label: 'Экспертизы ПБ',
       icon: <FileCheck2 className="w-4 h-4 shrink-0" />,
+      badge:
+        expiredExpertisesCount > 0
+          ? {
+              text: `Просрочено: ${expiredExpertisesCount}`,
+              title: `Просроченные экспертизы ПБ: ${expiredExpertisesCount}`,
+              tone: 'danger',
+            }
+          : undefined,
     },
     intake: {
       id: 'intake',
@@ -135,12 +226,37 @@ export const Header: React.FC = () => {
     },
   };
 
-  const navItems = useMemo(() => {
+  const { groupedNav, settingsItem } = useMemo(() => {
     const visible = getVisibleConfigItems(uiConfig.sections, currentUser.role, {
       protectAdminSettingsId: 'settings',
     });
-    return visible.map((cfg) => navItemsById[cfg.id]).filter(Boolean);
-  }, [uiConfig.sections, currentUser.role, overdueTasksCount]);
+    const visibleSet = new Set<SectionId>(visible.map((v) => v.id));
+
+    const usedInGroups = new Set<SectionId>();
+    const groups = NAV_GROUPS.map((group) => {
+      const items = group.sectionIds
+        .filter((id) => visibleSet.has(id))
+        .map((id) => {
+          usedInGroups.add(id);
+          return navItemsById[id];
+        });
+      return { ...group, items };
+    }).filter((g) => g.items.length > 0);
+
+    const settings = visibleSet.has('settings') ? navItemsById.settings : null;
+
+    // Fallback for any custom/extra visible sections not in groups or settings
+    const leftovers = visible
+      .filter((cfg) => cfg.id !== 'settings' && !usedInGroups.has(cfg.id))
+      .map((cfg) => navItemsById[cfg.id])
+      .filter(Boolean);
+
+    if (leftovers.length > 0 && groups.length > 0) {
+      groups[0].items.push(...leftovers);
+    }
+
+    return { groupedNav: groups, settingsItem: settings };
+  }, [uiConfig.sections, currentUser.role, overdueTasksCount, expiredExpertisesCount]);
 
   const handleSelectTab = (tabId: ActiveTab) => {
     setActiveTab(tabId);
@@ -170,18 +286,7 @@ export const Header: React.FC = () => {
     }
 
     if (action === 'exp') {
-      const targetOrgId = selectedOrgId || organizations.find((o) => !o.archived)?.id;
-      if (targetOrgId) {
-        setActiveTab('organizations');
-        openOrganizationDetail(targetOrgId, 'expertises');
-      } else {
-        setActiveTab('expertises');
-        addToast({
-          type: 'info',
-          title: 'Сначала добавьте организацию',
-          message: 'Экспертиза ПБ привязывается к организации-заказчику',
-        });
-      }
+      openNewExpertiseDialog();
       return;
     }
 
@@ -213,10 +318,10 @@ export const Header: React.FC = () => {
     label: string;
     icon: React.ReactNode;
   }> = [
-    { action: 'org', label: 'Организацию', icon: <Building2 className="w-4 h-4 text-sky-400 shrink-0" /> },
     { action: 'task', label: 'Задачу', icon: <CheckSquare className="w-4 h-4 text-sky-400 shrink-0" /> },
-    { action: 'project', label: 'Проект', icon: <FolderKanban className="w-4 h-4 text-sky-400 shrink-0" /> },
     { action: 'exp', label: 'Экспертизу ПБ', icon: <FileCheck2 className="w-4 h-4 text-sky-400 shrink-0" /> },
+    { action: 'org', label: 'Организацию', icon: <Building2 className="w-4 h-4 text-sky-400 shrink-0" /> },
+    { action: 'project', label: 'Проект', icon: <FolderKanban className="w-4 h-4 text-sky-400 shrink-0" /> },
     { action: 'opo', label: 'Объект ОПО', icon: <ShieldAlert className="w-4 h-4 text-sky-400 shrink-0" /> },
     { action: 'doc', label: 'Документ', icon: <FilePlus2 className="w-4 h-4 text-sky-400 shrink-0" /> },
   ];
@@ -245,202 +350,277 @@ export const Header: React.FC = () => {
     </>
   );
 
-  const renderSidebarBody = (isMobile = false) => (
-    <>
-      {/* Logo */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-slate-800/80 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 bg-[#0358A1] rounded-lg flex items-center justify-center shrink-0">
-            <span className="text-white font-bold text-xs tracking-tight">ПБ</span>
-          </div>
-          <div className="min-w-0">
-            <div className="text-white font-semibold text-sm tracking-tight truncate">
-              ПБ-Эксперт CRM
-            </div>
-            <div className="text-[11px] text-slate-400 truncate">
-              Промышленная безопасность
-            </div>
-          </div>
-        </div>
-        {isMobile && (
-          <button
-            type="button"
-            onClick={() => setIsMobileMenuOpen(false)}
-            className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800"
-            aria-label="Закрыть меню"
+  const renderNavItem = (
+    tab: {
+      id: ActiveTab;
+      label: string;
+      icon: React.ReactNode;
+      badge?: { text: string; title: string; tone: 'neutral' | 'danger' };
+    },
+    isMobile: boolean,
+    compact: boolean
+  ) => {
+    const isActive = activeTab === tab.id;
+
+    return (
+      <button
+        key={tab.id}
+        type="button"
+        onClick={() => handleSelectTab(tab.id)}
+        id={isMobile ? undefined : `tab-${tab.id}`}
+        title={
+          compact
+            ? tab.badge
+              ? `${tab.label} (${tab.badge.title})`
+              : tab.label
+            : undefined
+        }
+        aria-current={isActive ? 'page' : undefined}
+        className={`relative w-full flex items-center ${
+          compact ? 'justify-center px-2' : 'justify-between px-3'
+        } gap-2 py-2 rounded-lg text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+          isActive
+            ? 'bg-[#0358A1]/30 text-white before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r before:bg-[#38BDF8]'
+            : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+        }`}
+      >
+        <span className={`flex items-center ${compact ? 'justify-center' : 'gap-2.5 min-w-0'}`}>
+          <span className={isActive ? 'text-[#7DD3FC]' : 'text-slate-400'}>{tab.icon}</span>
+          {!compact && <span className="truncate">{tab.label}</span>}
+        </span>
+
+        {!compact && tab.badge && (
+          <span
+            title={tab.badge.title}
+            className={`text-[11px] font-medium tabular-nums px-1.5 py-0.5 rounded-md leading-none shrink-0 ${
+              tab.badge.tone === 'danger'
+                ? 'bg-red-500/15 text-red-300 border border-red-500/30'
+                : 'bg-slate-800 text-slate-200 border border-slate-700'
+            }`}
           >
-            <X className="w-5 h-5" />
-          </button>
+            {tab.badge.text}
+          </span>
         )}
-      </div>
 
-      {/* Quick Create */}
-      {currentUser.role !== 'viewer' && (
-        <div className="p-3 border-b border-slate-800/80 shrink-0">
-          <div className="relative">
-            <PearlButton
-              variant="primary"
-              size="sm"
-              fullWidth
-              onClick={() => setIsQuickAddOpen(!isQuickAddOpen)}
-              id={isMobile ? undefined : 'btn-quick-add'}
-              aria-haspopup="menu"
-              aria-expanded={isQuickAddOpen}
-              icon={<Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />}
-              trailingIcon={
-                <ChevronDown
-                  className={`w-3.5 h-3.5 opacity-80 transition-transform ${
-                    isQuickAddOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              }
-            >
-              Создать
-            </PearlButton>
-
-            {isQuickAddOpen && renderQuickAddMenu('absolute left-0 right-0')}
-          </div>
-        </div>
-      )}
-
-      {/* Vertical Navigation */}
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-0.5" aria-label="Основная навигация">
-        {navItems.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleSelectTab(tab.id)}
-              id={isMobile ? undefined : `tab-${tab.id}`}
-              className={`relative w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'bg-[#0358A1]/25 text-white before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r before:bg-[#38BDF8]'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800/55'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <span className={isActive ? 'text-[#7DD3FC]' : 'text-slate-400'}>{tab.icon}</span>
-                <span className="truncate">{tab.label}</span>
-              </span>
-              {tab.alertBadge !== undefined && (
-                <span
-                  title={`Просрочено задач: ${tab.alertBadge}`}
-                  className="text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded bg-[#BA2138] text-white leading-none shrink-0"
-                >
-                  {tab.alertBadge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Bottom User Profile Switcher */}
-      <div className="p-3 border-t border-slate-800/80 shrink-0 relative">
-        <button
-          type="button"
-          onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-          className="w-full flex items-center justify-between gap-2.5 text-slate-300 hover:text-white p-1.5 rounded-md hover:bg-slate-800/60 transition-colors cursor-pointer text-left"
-          id={isMobile ? undefined : 'btn-user-profile'}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700 font-semibold text-slate-200 text-xs overflow-hidden shrink-0">
-              {currentUser.avatar ? (
-                <img
-                  src={currentUser.avatar}
-                  alt={currentUser.fullName}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span>{currentUser.fullName.charAt(0)}</span>
-              )}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-white leading-tight truncate">
-                {currentUser.fullName.split(' ')[0]} {currentUser.fullName.split(' ')[1]?.[0] || ''}.
-              </p>
-              <p className="text-[11px] text-slate-400 leading-tight truncate mt-0.5">
-                {ROLE_LABELS[currentUser.role]}
-              </p>
-            </div>
-          </div>
-          <ChevronDown
-            className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
-              isUserMenuOpen ? 'rotate-180' : ''
+        {compact && tab.badge && (
+          <span
+            aria-hidden="true"
+            className={`absolute top-1.5 right-2 w-2 h-2 rounded-full ${
+              tab.badge.tone === 'danger' ? 'bg-red-400' : 'bg-slate-400'
             }`}
           />
-        </button>
+        )}
+      </button>
+    );
+  };
 
-        {isUserMenuOpen && (
-          <>
-            <div className="fixed inset-0 z-20" onClick={() => setIsUserMenuOpen(false)} />
-            <div className="absolute bottom-full left-3 right-3 mb-2 bg-slate-900 border border-slate-700 rounded-lg shadow-xl py-2 z-30">
-              <div className="px-3.5 py-2 border-b border-slate-800">
-                <div className="text-[11px] text-slate-400 font-medium">
-                  Аккаунт
-                </div>
-                <div className="font-semibold text-xs text-white mt-0.5 truncate">
-                  {currentUser.fullName}
-                </div>
-                <div className="text-[11px] text-slate-400 truncate">
-                  {currentUser.specialization || currentUser.email}
-                </div>
-              </div>
+  const renderSidebarBody = (isMobile = false) => {
+    const compact = !isMobile && isSidebarCollapsed;
 
-              <div className="px-3.5 py-1.5 text-[11px] font-medium text-slate-400">
-                Переключить профиль
+    return (
+      <>
+        {/* Logo + Collapse Toggle */}
+        <div
+          className={`h-14 ${
+            compact ? 'px-2 justify-center' : 'px-3.5 justify-between'
+          } flex items-center border-b border-slate-800/80 shrink-0 gap-2`}
+        >
+          {!compact && (
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 bg-[#0358A1] rounded-lg flex items-center justify-center shrink-0">
+                <span className="text-white font-bold text-xs tracking-tight">ПБ</span>
               </div>
-              <div className="max-h-48 overflow-y-auto">
-                {users.map((u) => (
+              <div className="text-white font-semibold text-sm tracking-tight truncate">
+                ПБ-Эксперт CRM
+              </div>
+            </div>
+          )}
+
+          {isMobile ? (
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(false)}
+              className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800 cursor-pointer"
+              aria-label="Закрыть меню"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title={compact ? 'Развернуть боковую панель' : 'Свернуть боковую панель'}
+              aria-label={compact ? 'Развернуть боковую панель' : 'Свернуть боковую панель'}
+              aria-expanded={!compact}
+              className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
+            >
+              {compact ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Grouped Navigation */}
+        <nav
+          className="flex-1 overflow-y-auto px-2 py-3 space-y-3"
+          aria-label="Основная навигация"
+        >
+          {groupedNav.map((group, groupIndex) => (
+            <div key={group.id} className="space-y-0.5">
+              {!compact ? (
+                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400/85">
+                  {group.label}
+                </div>
+              ) : (
+                groupIndex > 0 && <div className="mx-2 my-1.5 border-t border-slate-800/80" />
+              )}
+              {group.items.map((tab) => renderNavItem(tab, isMobile, compact))}
+            </div>
+          ))}
+        </nav>
+
+        {/* Settings + Bottom User Profile Switcher */}
+        <div className="border-t border-slate-800/80 shrink-0">
+          {settingsItem && (
+            <div className="px-2 pt-2 pb-1">
+              {renderNavItem(settingsItem, isMobile, compact)}
+            </div>
+          )}
+
+          <div className={`${compact ? 'p-2' : 'p-3'} relative`}>
+            <button
+              type="button"
+              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+              title={compact ? `${currentUser.fullName} (${ROLE_LABELS[currentUser.role]})` : undefined}
+              className={`w-full flex items-center ${
+                compact ? 'justify-center p-1.5' : 'justify-between gap-2.5 p-1.5'
+              } text-slate-300 hover:text-white rounded-lg hover:bg-slate-800/60 transition-colors cursor-pointer text-left`}
+              id={isMobile ? undefined : 'btn-user-profile'}
+              aria-expanded={isUserMenuOpen}
+            >
+              <div className={`flex items-center ${compact ? '' : 'gap-2.5 min-w-0'}`}>
+                <div className="w-8 h-8 bg-slate-800 rounded-full flex items-center justify-center border border-slate-700 font-semibold text-slate-200 text-xs overflow-hidden shrink-0">
+                  {currentUser.avatar ? (
+                    <img
+                      src={currentUser.avatar}
+                      alt={currentUser.fullName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{currentUser.fullName.charAt(0)}</span>
+                  )}
+                </div>
+                {!compact && (
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white leading-tight truncate">
+                      {currentUser.fullName.split(' ')[0]} {currentUser.fullName.split(' ')[1]?.[0] || ''}.
+                    </p>
+                    <p className="text-[11px] text-slate-400 leading-tight truncate mt-0.5">
+                      {ROLE_LABELS[currentUser.role]}
+                    </p>
+                  </div>
+                )}
+              </div>
+              {!compact && (
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+                    isUserMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              )}
+            </button>
+
+            {isUserMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setIsUserMenuOpen(false)} />
+                <div
+                  className={`absolute bottom-full mb-2 bg-slate-900 border border-slate-700 rounded-xl shadow-xl py-2 z-30 ${
+                    compact ? 'left-2 w-60' : 'left-3 right-3'
+                  }`}
+                >
+                  <div className="px-3.5 py-2 border-b border-slate-800">
+                    <div className="text-[11px] text-slate-400 font-medium">
+                      Аккаунт
+                    </div>
+                    <div className="font-semibold text-xs text-white mt-0.5 truncate">
+                      {currentUser.fullName}
+                    </div>
+                    <div className="text-[11px] text-slate-400 truncate">
+                      {currentUser.specialization || currentUser.email}
+                    </div>
+                  </div>
+
+                  <div className="px-3.5 py-1.5 text-[11px] font-medium text-slate-400">
+                    Переключить профиль
+                  </div>
+                  <div className="max-h-44 overflow-y-auto">
+                    {users.map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => {
+                          setCurrentUser(u);
+                          setIsUserMenuOpen(false);
+                        }}
+                        className={`w-full px-3.5 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-800 transition-colors cursor-pointer ${
+                          u.id === currentUser.id
+                            ? 'bg-[#0358A1]/20 font-semibold text-sky-300'
+                            : 'text-slate-300'
+                        }`}
+                      >
+                        <div className="min-w-0 pr-2">
+                          <div className="truncate">{u.fullName}</div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {ROLE_LABELS[u.role]}
+                          </div>
+                        </div>
+                        {u.id === currentUser.id && (
+                          <span className="text-[11px] font-semibold text-sky-400 shrink-0">
+                            Активен
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="my-1.5 border-t border-slate-800" />
+                  <ThemeToggle
+                    variant="menu-item"
+                    surface="dark"
+                    onAfterToggle={() => setIsUserMenuOpen(false)}
+                  />
                   <button
-                    key={u.id}
                     type="button"
                     onClick={() => {
-                      setCurrentUser(u);
+                      resetData();
                       setIsUserMenuOpen(false);
                     }}
-                    className={`w-full px-3.5 py-1.5 text-left text-xs flex items-center justify-between hover:bg-slate-800 transition-colors cursor-pointer ${
-                      u.id === currentUser.id ? 'bg-[#0358A1]/20 font-semibold text-sky-300' : 'text-slate-300'
-                    }`}
+                    className="w-full px-3.5 py-2 text-left text-xs text-amber-300 hover:bg-slate-800 flex items-center gap-2 transition-colors cursor-pointer"
                   >
-                    <div className="min-w-0 pr-2">
-                      <div className="truncate">{u.fullName}</div>
-                      <div className="text-[11px] text-slate-400 truncate">
-                        {ROLE_LABELS[u.role]}
-                      </div>
-                    </div>
-                    {u.id === currentUser.id && (
-                      <span className="text-[11px] font-semibold text-sky-400 shrink-0">Активен</span>
-                    )}
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Восстановить демо-базу</span>
                   </button>
-                ))}
-              </div>
-
-              <div className="my-1.5 border-t border-slate-800" />
-              <button
-                type="button"
-                onClick={() => {
-                  resetData();
-                  setIsUserMenuOpen(false);
-                }}
-                className="w-full px-3.5 py-2 text-left text-xs text-amber-300 hover:bg-slate-800 flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span>Восстановить демо-базу</span>
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </>
-  );
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  };
 
   return (
     <>
       {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex md:flex-col md:w-64 md:shrink-0 md:sticky md:top-0 md:h-screen bg-[#0F1E2E] border-r border-slate-800/90 text-slate-100 z-40">
+      <aside
+        className={`hidden md:flex md:flex-col ${
+          isSidebarCollapsed ? 'md:w-[68px]' : 'md:w-64'
+        } md:shrink-0 md:sticky md:top-0 md:h-screen bg-[#0F1E2E] border-r border-slate-800/90 text-slate-100 z-40 transition-[width] duration-200 motion-reduce:transition-none`}
+      >
         {renderSidebarBody(false)}
       </aside>
 
@@ -468,11 +648,10 @@ export const Header: React.FC = () => {
 
           <div className="flex items-center gap-2 shrink-0">
             <NotificationsBell surface="dark" />
-            <ThemeToggle surface="dark" />
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent(OPEN_SPOTLIGHT_EVENT))}
-              aria-label="Открыть быстрый поиск (Spotlight)"
+              aria-label="Открыть быстрый поиск"
               className="p-2 text-slate-300 hover:text-white rounded-md hover:bg-slate-800 transition-colors"
             >
               <Search className="w-4 h-4" />

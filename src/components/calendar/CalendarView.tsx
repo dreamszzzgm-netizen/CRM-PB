@@ -306,7 +306,7 @@ export const CalendarView: React.FC = () => {
   }, [filteredEvents, getEventColorStyle]);
 
   // Map CRM events to MagicCalendar moments
-  const magicMoments = useMemo<CalendarMoment[]>(() => {
+  const magicMoments = useMemo(() => {
     const effectByType: Record<CalendarEvent['type'], CalendarEffect> = {
       custom: 'confetti',
       visit: 'kites',
@@ -329,9 +329,9 @@ export const CalendarView: React.FC = () => {
           title: ev.title,
           effect: effectByType[ev.type] || 'confetti',
           color: getEventColorStyle(ev).dotHex,
-        } satisfies CalendarMoment;
+        };
       })
-      .filter((item): item is CalendarMoment => item !== null);
+      .filter((item): item is NonNullable<typeof item> => item !== null);
   }, [filteredEvents, getEventColorStyle]);
 
   // Task types currently appearing in events (for compact legend display)

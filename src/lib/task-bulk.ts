@@ -150,3 +150,56 @@ export function partitionBulkStatusTargets(params: {
 
   return { allowed, blocked };
 }
+
+export interface TaskBulkEmailTargetResult {
+  key: string;
+  label: string;
+  expertise: Expertise | null;
+  organization: Organization | null;
+  opo: HazardObject | null;
+  applicantName?: string;
+}
+
+export function buildTaskBulkEmailTargets(params: {
+  selectedTaskIds: string[];
+  tasks: Task[];
+  organizations: Organization[];
+  expertises: Expertise[];
+  hazardObjects: HazardObject[];
+}): TaskBulkEmailTargetResult[] {
+  const { selectedTaskIds, tasks, organizations, expertises, hazardObjects } = params;
+  if (selectedTaskIds.length === 0) return [];
+
+  const taskById = new Map(tasks.map((t) => [t.id, t] as const));
+  const orgById = new Map(organizations.map((o) => [o.id, o] as const));
+  const expById = new Map(expertises.map((e) => [e.id, e] as const));
+  const opoById = new Map(hazardObjects.map((h) => [h.id, h] as const));
+
+  const targets: TaskBulkEmailTargetResult[] = [];
+  for (const taskId of selectedTaskIds) {
+    const task = taskById.get(taskId);
+    if (!task) continue;
+    const organization = task.organizationId
+      ? orgById.get(task.organizationId) || null
+      : null;
+    const expertise = task.expertiseId
+      ? expById.get(task.expertiseId) || null
+      : null;
+    const linkedOpoId = task.opoLinks?.[0]?.opoId || expertise?.hazardObjectId;
+    const opo = linkedOpoId ? opoById.get(linkedOpoId) || null : null;
+    const label = task.expertiseNumber?.trim()
+      ? `${task.expertiseNumber.trim()} — ${task.title}`
+      : task.title;
+
+    targets.push({
+      key: `task:${task.id}`,
+      label,
+      expertise,
+      organization,
+      opo,
+      applicantName: organization?.name,
+    });
+  }
+
+  return targets;
+}

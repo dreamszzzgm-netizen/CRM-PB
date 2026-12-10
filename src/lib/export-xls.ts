@@ -145,6 +145,32 @@ export interface ExportExpertisesResult {
   fileName: string;
 }
 
+export function resolveExpertiseExportSelection(params: {
+  scope: ExpertiseExportScope;
+  filteredRows: ExpertiseUnifiedRow[];
+  selectedRows: ExpertiseUnifiedRow[];
+  allRows: ExpertiseUnifiedRow[];
+  hasActiveFilters?: boolean;
+}): { rows: ExpertiseUnifiedRow[]; scopeLabel?: string } {
+  const { scope, filteredRows, selectedRows, allRows, hasActiveFilters = false } = params;
+  if (scope === 'selected') {
+    return {
+      rows: selectedRows,
+      scopeLabel: 'выбранные',
+    };
+  }
+  if (scope === 'filtered') {
+    return {
+      rows: filteredRows,
+      scopeLabel: hasActiveFilters ? 'фильтр' : undefined,
+    };
+  }
+  return {
+    rows: allRows,
+    scopeLabel: undefined,
+  };
+}
+
 function sanitizeFileSuffix(value?: string): string {
   if (!value) return '';
   const cleaned = value
@@ -162,14 +188,16 @@ export function buildExpertisesExportRows(
 ): Record<string, string | number>[] {
   const { columnsMode = 'full', visibleColumnIds } = options;
 
-  const allowedHeaders =
+  const orderedHeaders =
     columnsMode === 'visible' && visibleColumnIds && visibleColumnIds.length > 0
-      ? new Set<string>([
-          '№ п/п',
-          ...visibleColumnIds
-            .map((id) => COLUMN_ID_TO_HEADER[id])
-            .filter((header): header is string => Boolean(header)),
-        ])
+      ? Array.from(
+          new Set<string>([
+            '№ п/п',
+            ...visibleColumnIds
+              .map((id) => COLUMN_ID_TO_HEADER[id])
+              .filter((header): header is string => Boolean(header)),
+          ])
+        )
       : null;
 
   return rows.map((row, index) => {
@@ -206,14 +234,14 @@ export function buildExpertisesExportRows(
       'Привязано записей ЗЭПБ': row.registryRecords.length,
     };
 
-    if (!allowedHeaders || allowedHeaders.size <= 1) {
+    if (!orderedHeaders || orderedHeaders.length <= 1) {
       return fullRow;
     }
 
     const filteredRow: Record<string, string | number> = {};
-    for (const [key, val] of Object.entries(fullRow)) {
-      if (allowedHeaders.has(key)) {
-        filteredRow[key] = val;
+    for (const key of orderedHeaders) {
+      if (key in fullRow) {
+        filteredRow[key] = fullRow[key];
       }
     }
     return filteredRow;
@@ -261,18 +289,32 @@ export function buildExpertisesWorkbook(
   ).length;
   const expiredCount = rows.filter((r) => r.status.tone === 'expired').length;
 
-  const summarySheet = XLSX.utils.json_to_sheet([
-    { 'Показатель': 'Всего строк в выгрузке', 'Значение': rows.length },
-    { 'Показатель': 'Свои экспертизы (CRM)', 'Значение': ownCount },
-    { 'Показатель': 'Склеено (CRM + реестр ЗЭПБ)', 'Значение': mergedCount },
-    { 'Показатель': 'Импортированные записи (ЗЭПБ)', 'Значение': importedCount },
-    { 'Показатель': 'С регистрационным номером РТН', 'Значение': registeredCount },
-    { 'Показатель': 'С истёкшим сроком действия', 'Значение': expiredCount },
+  const summaryRows: Array<{ Показатель: string; Значение: string | number }> = [
+    { Показатель: 'Всего строк в выгрузке', Значение: rows.length },
+    ...(options.scopeLabel
+      ? [
+          {
+            Показатель: 'Область выгрузки',
+            Значение:
+              options.scopeLabel === 'выбранные'
+                ? 'Выбранные записи'
+                : options.scopeLabel === 'фильтр'
+                ? 'Отфильтрованный список'
+                : options.scopeLabel,
+          },
+        ]
+      : []),
+    { Показатель: 'Свои экспертизы (CRM)', Значение: ownCount },
+    { Показатель: 'Склеено (CRM + реестр ЗЭПБ)', Значение: mergedCount },
+    { Показатель: 'Импортированные записи (ЗЭПБ)', Значение: importedCount },
+    { Показатель: 'С регистрационным номером РТН', Значение: registeredCount },
+    { Показатель: 'С истёкшим сроком действия', Значение: expiredCount },
     {
-      'Показатель': 'Дата и время выгрузки',
-      'Значение': new Date().toLocaleString('ru-RU'),
+      Показатель: 'Дата и время выгрузки',
+      Значение: new Date().toLocaleString('ru-RU'),
     },
-  ]);
+  ];
+  const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
   summarySheet['!cols'] = [{ wch: 36 }, { wch: 24 }];
   XLSX.utils.book_append_sheet(workbook, summarySheet, 'Сводка');
 

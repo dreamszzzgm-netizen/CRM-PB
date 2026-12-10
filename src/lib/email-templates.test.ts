@@ -9,6 +9,7 @@ import {
   INITIAL_EMAIL_TEMPLATES,
   inspectTemplatePlaceholders,
   renderEmailTemplate,
+  resolvePreferredRecipientEmail,
 } from './email-templates';
 import {
   deleteEmailTemplate,
@@ -23,7 +24,14 @@ import {
   STORAGE_KEYS,
 } from './storage';
 import { INITIAL_USERS } from './mock-data';
-import { Expertise, HazardObject, OrgContact, Organization, Task } from '../types';
+import {
+  Expertise,
+  HazardObject,
+  OrgContact,
+  Organization,
+  Task,
+  ZepbRegistryRecord,
+} from '../types';
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -515,5 +523,94 @@ describe('email templates storage CRUD and RBAC', () => {
     // Viewer cannot restore versions
     setCurrentUser(viewer);
     expect(() => restoreEmailTemplateVersion(v2.id, v1Snapshot.id)).toThrow(/просмотра/i);
+  });
+
+  it('resolvePreferredRecipientEmail выбирает основной контакт, затем общий и дополнительный email организации', () => {
+    const org: Organization = {
+      id: 'org-bulk',
+      name: 'ООО «Промтест»',
+      inn: '7701234567',
+      address: 'г. Москва',
+      contactPerson: 'Иванов',
+      phone: '+79990001122',
+      email: 'info@promtest.ru',
+      additionalEmail: 'reserve@promtest.ru',
+      addedDate: '2026-01-01',
+      allowNotifications: true,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const secondary: OrgContact = {
+      id: 'c-1',
+      organizationId: 'org-bulk',
+      fullName: 'Петров П.П.',
+      contactType: 'pb_specialist',
+      email: 'petrov@promtest.ru',
+      isPrimary: false,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const primary: OrgContact = {
+      id: 'c-2',
+      organizationId: 'org-bulk',
+      fullName: 'Сидорова А.В.',
+      contactType: 'director',
+      email: 'director@promtest.ru',
+      isPrimary: true,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+
+    expect(
+      resolvePreferredRecipientEmail({ organization: org, orgContacts: [secondary, primary] }).email
+    ).toBe('director@promtest.ru');
+    expect(
+      resolvePreferredRecipientEmail({ organization: org, orgContacts: [secondary] }).email
+    ).toBe('petrov@promtest.ru');
+    expect(
+      resolvePreferredRecipientEmail({ organization: org, orgContacts: [] }).email
+    ).toBe('info@promtest.ru');
+    expect(
+      resolvePreferredRecipientEmail({
+        organization: { ...org, email: '' },
+        orgContacts: [],
+      }).email
+    ).toBe('reserve@promtest.ru');
+  });
+
+  it('buildMailtoHref формирует скрытую копию (bcc) без дублей и buildEmailTemplateContext берёт данные из ЗЭПБ', () => {
+    const href = buildMailtoHref({
+      bcc: ['a@test.ru', 'A@test.ru', 'b@test.ru', ' '],
+      subject: 'Уведомление ЭПБ',
+      body: 'Добрый день',
+    });
+    expect(href).toContain('mailto:?bcc=a%40test.ru,b%40test.ru');
+    expect(href).toContain('subject=');
+
+    const zepb: ZepbRegistryRecord = {
+      id: 'zepb-1',
+      regNumber: '77-ТУ-00999-2026',
+      regDate: '2026-02-01',
+      erulNumber: 'ЕРУЛ-1',
+      applicant: 'ООО «Заказчик ЗЭПБ»',
+      applicantInnIp: '',
+      applicantInnOrg: '7709998877',
+      termUntil: '2031-02-01',
+      zepbName: 'ЭПБ котла парового',
+      expertiseObject: 'Котёл ДКВр-10',
+      expertOrgName: 'ООО «Эксперт»',
+      expertOrgInn: '7701112233',
+      conclusionVerdict: 'Соответствует требованиям',
+      conclusionNumber: '77-ТУ-00999-2026',
+      signingDate: '2026-01-25',
+      exclusionDate: '',
+      importedAt: '2026-02-02T00:00:00Z',
+      updatedAt: '2026-02-02T00:00:00Z',
+    };
+    const ctx = buildEmailTemplateContext({ registryRecord: zepb });
+    expect(ctx.org_name).toBe('ООО «Заказчик ЗЭПБ»');
+    expect(ctx.org_inn).toBe('7709998877');
+    expect(ctx.reg_number).toBe('77-ТУ-00999-2026');
+    expect(ctx.opo_name).toBe('Котёл ДКВр-10');
   });
 });

@@ -7,6 +7,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   Download,
@@ -16,6 +18,8 @@ import {
   FileText,
   Link2,
   Mail,
+  Maximize2,
+  Minimize2,
   Paperclip,
   Plus,
   ScrollText,
@@ -28,6 +32,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import {
   buildExpertisePayload,
   defaultExpertiseEndDate,
@@ -99,6 +104,11 @@ interface ExpertiseCardModalProps {
     subtitle: string;
     fileDataUrl: string;
   }) => void;
+  hasPrev?: boolean;
+  hasNext?: boolean;
+  positionLabel?: string;
+  onNavigatePrev?: () => void;
+  onNavigateNext?: () => void;
 }
 
 type CardTabId = 'passport' | 'registry' | 'documents';
@@ -225,6 +235,11 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   onRequestDeleteExpertise,
   onRequestDeleteRecord,
   onOpenPreview,
+  hasPrev = false,
+  hasNext = false,
+  positionLabel,
+  onNavigatePrev,
+  onNavigateNext,
 }) => {
   const {
     organizations,
@@ -252,6 +267,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   const rowKey = row?.key || null;
 
   const [activeCardTab, setActiveCardTab] = useState<CardTabId>('passport');
+  const [isExpandedFull, setIsExpandedFull] = useState(false);
   const [expandedZepbIds, setExpandedZepbIds] = useState<Record<string, boolean>>(
     {}
   );
@@ -353,6 +369,9 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
       setIsVerdictAccordionOpen(false);
       setNewParticipantName('');
       setNewParticipantRole('Эксперт по ПБ');
+      if (isFreshOpen) {
+        setIsExpandedFull(false);
+      }
     }
 
     wasOpenRef.current = true;
@@ -474,16 +493,14 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
     setSavedSnapshot('');
   }, [isOpen, expertise, isCreateMode, defaultOrganizationId, currentUser.fullName]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+  const { containerRef: dialogContainerRef } = useDialogA11y<HTMLDivElement>({
+    isOpen,
+    onClose: () => {
+      if (!registryAppExp) {
         onClose();
       }
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
+    },
+  });
 
   const activeNomenclature = useMemo(
     () => nomenclatureItems.filter((item) => item.status === 'active'),
@@ -813,7 +830,9 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
         expertNames:
           cleanedExperts.length > 0
             ? cleanedExperts
-            : [payload.expertName],
+            : payload.expertName
+              ? [payload.expertName]
+              : [],
         verdict: expVerdict.trim(),
         regNumber: expRegNumber.trim() || undefined,
         regDate: expRegDate.trim() || undefined,
@@ -945,12 +964,20 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   const effectiveRegNumber = expRegNumber.trim() || row?.fields.regNumber;
   const registryRecords = row?.registryRecords || [];
 
+  const isDrawerMode = !isCreateMode && !isExpandedFull;
+
   return createPortal(
     <div
-      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-150`}
+      className={`fixed inset-0 ${zIndexClass} bg-slate-950/55 backdrop-blur-xs animate-in fade-in duration-150 ${
+        isDrawerMode
+          ? 'flex justify-end p-0'
+          : 'flex items-center justify-center p-2 sm:p-4'
+      }`}
       onClick={onClose}
     >
       <div
+        ref={dialogContainerRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={
@@ -961,10 +988,16 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
             : `Карточка записи реестра ЗЭПБ: ${importedRecord?.regNumber || ''}`
         }
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+        className={`bg-white dark:bg-slate-900 border-[#E2E8F0] dark:border-slate-800 flex flex-col shadow-2xl overflow-hidden focus:outline-none ${
+          isDrawerMode
+            ? 'w-full md:w-[740px] max-w-full h-full max-h-screen md:border-l md:rounded-l-2xl rounded-none'
+            : isExpandedFull
+            ? 'w-full max-w-6xl h-full sm:h-[94vh] border rounded-none sm:rounded-2xl'
+            : 'border rounded-2xl max-w-4xl w-full max-h-[92vh] animate-in zoom-in-95 duration-150'
+        }`}
       >
         {/* UNIFIED WORKSPACE HEADER */}
-        <div className="px-5 py-4 border-b border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA] dark:bg-slate-900/70 flex items-start justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 border-b border-[#E2E8F0] dark:border-slate-800 bg-[#F5F7FB] dark:bg-slate-900/80 flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
             <div className="p-2.5 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-[#0358A1] dark:text-sky-400 shrink-0 mt-0.5">
               <FileText className="w-5 h-5" />
@@ -1115,14 +1148,62 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg shrink-0"
-            aria-label="Закрыть карточку"
-          >
-            <X className="w-4 h-4 relative z-10" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isCreateMode && (onNavigatePrev || onNavigateNext) && (
+              <div className="inline-flex items-center gap-1 mr-1">
+                {positionLabel && (
+                  <span className="hidden sm:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums mr-1">
+                    {positionLabel}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={onNavigatePrev}
+                  disabled={!hasPrev}
+                  aria-label="Предыдущая запись"
+                  title="Предыдущая запись"
+                  className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-4 h-4 relative z-10" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onNavigateNext}
+                  disabled={!hasNext}
+                  aria-label="Следующая запись"
+                  title="Следующая запись"
+                  className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg disabled:opacity-40"
+                >
+                  <ChevronRight className="w-4 h-4 relative z-10" />
+                </button>
+              </div>
+            )}
+
+            {!isCreateMode && (
+              <button
+                type="button"
+                onClick={() => setIsExpandedFull((prev) => !prev)}
+                aria-label={isExpandedFull ? 'Свернуть в боковую панель' : 'Открыть на всю страницу'}
+                title={isExpandedFull ? 'Боковая панель' : 'Открыть на всю страницу'}
+                className="hidden md:inline-flex pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg shrink-0"
+              >
+                {isExpandedFull ? (
+                  <Minimize2 className="w-4 h-4 relative z-10" />
+                ) : (
+                  <Maximize2 className="w-4 h-4 relative z-10" />
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg shrink-0"
+              aria-label="Закрыть карточку"
+            >
+              <X className="w-4 h-4 relative z-10" />
+            </button>
+          </div>
         </div>
 
         {/* CRM EXPERTISE UNIFIED WORKSPACE (CREATE OR EDIT) */}

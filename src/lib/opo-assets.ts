@@ -152,8 +152,8 @@ export function getOpoRtnStatus(params: {
   let hasExpired = false;
   let hasExpiringSoon = false;
   let nearestExpiringDays = Number.POSITIVE_INFINITY;
-  let nearestValidDate: { raw: string; ms: number } | null = null;
-  let latestExpiredDate: { raw: string; ms: number } | null = null;
+  let nearestValidDate = null as { raw: string; ms: number } | null;
+  let latestExpiredDate = null as { raw: string; ms: number } | null;
   let hasUnlimited = false;
   let hasRegistered = false;
 

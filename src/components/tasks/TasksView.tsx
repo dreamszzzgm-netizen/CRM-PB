@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
-import { Task, TaskStatus } from '../../types';
+import { Expertise, Task, TaskStatus } from '../../types';
 import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
 import { exportTasksXLS } from '../../lib/export-xls';
 import { exportTasksCSV } from '../../lib/export-csv';
@@ -29,10 +29,15 @@ import { TaskList } from './TaskList';
 import { TaskKanban } from './TaskKanban';
 import { TaskBulkActionsBar } from './TaskBulkActionsBar';
 import {
+  buildTaskBulkEmailTargets,
   pruneSelectedTaskIds,
   toggleSelectAllTaskIds,
   toggleTaskIdSelection,
 } from '../../lib/task-bulk';
+import {
+  ExpertiseEmailModal,
+  type ExpertiseBulkEmailTarget,
+} from '../expertises/ExpertiseEmailModal';
 import { TaskDialog } from './TaskDialog';
 import { TaskDetailPanel } from './TaskDetailPanel';
 import { ProjectTemplateModal } from './ProjectTemplateModal';
@@ -45,6 +50,8 @@ export const TasksView: React.FC = () => {
   const {
     tasks,
     organizations,
+    expertises,
+    hazardObjects,
     users,
     selectedTaskId,
     setSelectedTaskId,
@@ -106,6 +113,15 @@ export const TasksView: React.FC = () => {
   const [rawSelectedTaskIds, setRawSelectedTaskIds] = useState<string[]>([]);
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const [bulkEmailState, setBulkEmailState] = useState<{
+    isOpen: boolean;
+    expertise: Expertise | null;
+    bulkTargets: ExpertiseBulkEmailTarget[] | null;
+  }>({
+    isOpen: false,
+    expertise: null,
+    bulkTargets: null,
+  });
 
   const isReadOnly = currentUser.role === 'viewer';
 
@@ -220,6 +236,32 @@ export const TasksView: React.FC = () => {
     setIsBulkDeleteConfirmOpen(false);
   };
 
+  const handleOpenBulkTaskEmail = () => {
+    const targets = buildTaskBulkEmailTargets({
+      selectedTaskIds,
+      tasks: sortedTasks,
+      organizations,
+      expertises,
+      hazardObjects,
+    });
+    if (targets.length === 0) return;
+
+    if (targets.length === 1 && targets[0].expertise) {
+      setBulkEmailState({
+        isOpen: true,
+        expertise: targets[0].expertise,
+        bulkTargets: null,
+      });
+      return;
+    }
+
+    setBulkEmailState({
+      isOpen: true,
+      expertise: null,
+      bulkTargets: targets,
+    });
+  };
+
   const filterTokens = useMemo(
     () => buildFilterTokens(filters, organizations, users),
     [filters, organizations, users]
@@ -279,7 +321,11 @@ export const TasksView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 max-w-[1680px] mx-auto">
+    <div
+      className={`space-y-4 max-w-[1680px] mx-auto ${
+        !isReadOnly && selectedTaskIds.length > 0 ? 'pb-24' : ''
+      }`}
+    >
       {/* Page Title & Unified 4-Card KPI Strip */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -456,7 +502,7 @@ export const TasksView: React.FC = () => {
         </div>
       </div>
 
-      {/* Bulk Selection Bar */}
+      {/* Floating Bulk Selection Bar */}
       {!isReadOnly && sortedTasks.length > 0 && selectedTaskIds.length > 0 && (
         <TaskBulkActionsBar
           selectedCount={selectedTaskIds.length}
@@ -467,6 +513,7 @@ export const TasksView: React.FC = () => {
           onClearSelection={handleClearSelection}
           onChangeStatus={handleBulkStatusChange}
           onChangeAssignee={handleBulkAssigneeChange}
+          onComposeEmail={handleOpenBulkTaskEmail}
           onDeleteSelected={() => setIsBulkDeleteConfirmOpen(true)}
         />
       )}
@@ -600,6 +647,19 @@ export const TasksView: React.FC = () => {
         onClose={() => setIsColumnsModalOpen(false)}
         scope={{ type: 'table', tableId: 'tasks' }}
         title="Столбцы таблицы «Задачи»"
+      />
+
+      <ExpertiseEmailModal
+        isOpen={bulkEmailState.isOpen}
+        initialExpertise={bulkEmailState.expertise}
+        bulkTargets={bulkEmailState.bulkTargets}
+        onClose={() =>
+          setBulkEmailState({
+            isOpen: false,
+            expertise: null,
+            bulkTargets: null,
+          })
+        }
       />
     </div>
   );

@@ -809,7 +809,7 @@ export const deleteOrganization = (id: string) => {
     let changed = false;
     const nextTasks = tasks.map((task) => {
       const hasOrgRef = task.organizationId === id;
-      const hasOpoRef = (task.opoLinks || []).some((l) => deletedOpoIds.has(l.opoId));
+      const hasOpoRef = (task.opoLinks || []).some((l) => Boolean(l.opoId && deletedOpoIds.has(l.opoId)));
       const hasExpRef = Boolean(task.expertiseId && deletedExpertiseIds.has(task.expertiseId));
       if (!hasOrgRef && !hasOpoRef && !hasExpRef) return task;
       changed = true;
@@ -817,7 +817,7 @@ export const deleteOrganization = (id: string) => {
         ...task,
         organizationId: hasOrgRef ? '' : task.organizationId,
         opoLinks: hasOpoRef
-          ? (task.opoLinks || []).filter((l) => !deletedOpoIds.has(l.opoId))
+          ? (task.opoLinks || []).filter((l) => !(l.opoId && deletedOpoIds.has(l.opoId)))
           : task.opoLinks,
         expertiseId: hasExpRef ? undefined : task.expertiseId,
         updatedAt: nowIso,

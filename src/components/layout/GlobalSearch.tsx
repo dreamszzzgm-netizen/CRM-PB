@@ -7,6 +7,8 @@ import {
   ShieldAlert,
   FileCheck2,
   CheckSquare,
+  Plus,
+  FolderKanban,
 } from 'lucide-react';
 import {
   AppleSpotlight,
@@ -46,6 +48,13 @@ const normalizeSearch = (val?: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
+function detectMacPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const uaData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
+  const platform = uaData?.platform || navigator.platform || navigator.userAgent || '';
+  return /mac|iphone|ipad/i.test(platform);
+}
+
 export const OPEN_SPOTLIGHT_EVENT = 'pb:open-spotlight';
 
 export interface GlobalSearchProps {
@@ -58,6 +67,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
   onNavigate,
 }) => {
   const {
+    currentUser,
     organizations,
     hazardObjects,
     expertises,
@@ -68,12 +78,19 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     setGlobalSearch,
     setActiveTab,
     openOrganizationDetail,
+    openNewTaskDialog,
+    openNewExpertiseDialog,
+    setIsNewOrgOpen,
+    setIsProjectCreateOpen,
     setSelectedTaskId,
+    setPendingExpertiseCardKey,
   } = useApp();
 
   const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
+  const isMac = useMemo(() => detectMacPlatform(), []);
+  const shortcutLabel = isMac ? '⌘K' : 'Ctrl K';
+  const canEdit = currentUser.role !== 'viewer';
 
-  // Global keyboard shortcuts (Ctrl+K / Cmd+K and '/' outside form fields) + mobile trigger event
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -111,7 +128,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
 
   const normalizedQuery = useMemo(() => normalizeSearch(globalSearch), [globalSearch]);
   const compactQuery = useMemo(
-    () => globalSearch.trim().toLowerCase().replace(/\s+/g, ''),
+    () => globalSearch.trim().toLowerCase().replace(/[\s-]+/g, ''),
     [globalSearch]
   );
 
@@ -133,7 +150,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
         if (!f) return false;
         const norm = normalizeSearch(f);
         if (normalizedQuery && norm.includes(normalizedQuery)) return true;
-        if (compactQuery && f.toLowerCase().replace(/\s+/g, '').includes(compactQuery)) return true;
+        if (compactQuery && f.toLowerCase().replace(/[\s-]+/g, '').includes(compactQuery)) return true;
         return false;
       });
 
@@ -231,10 +248,9 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
             ? `до ${new Date(exp.endDate).toLocaleDateString('ru-RU')}`
             : undefined,
           onSelect: () => {
+            setGlobalSearch('');
             setActiveTab('expertises');
-            if (exp.organizationId) {
-              setGlobalSearch(exp.regNumber || exp.conclusionNumber || exp.name);
-            }
+            setPendingExpertiseCardKey(`exp:${exp.id}`);
           },
         });
       }
@@ -262,8 +278,9 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
           subtitle: parts.join(' · '),
           meta: rec.signingDate || undefined,
           onSelect: () => {
+            setGlobalSearch('');
             setActiveTab('expertises');
-            setGlobalSearch(rec.regNumber || rec.conclusionNumber || rec.zepbName || '');
+            setPendingExpertiseCardKey(`zepb:${rec.id}`);
           },
         });
       }
@@ -330,7 +347,112 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     setActiveTab,
     openOrganizationDetail,
     setSelectedTaskId,
+    setPendingExpertiseCardKey,
     setGlobalSearch,
+  ]);
+
+  const shortcuts = useMemo<SpotlightShortcut[]>(() => {
+    const navShortcuts: SpotlightShortcut[] = [
+      {
+        label: 'Экспертизы ПБ',
+        subtitle: `${expertises.length + zepbRegistry.length} записей`,
+        icon: <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+        onClick: () => {
+          setActiveTab('expertises');
+          onNavigate?.();
+        },
+      },
+      {
+        label: 'Организации',
+        subtitle: `${organizations.filter((o) => !o.archived).length} клиентов`,
+        icon: <Building2 className="w-4 h-4 text-[#0358A1] dark:text-sky-400" />,
+        onClick: () => {
+          setActiveTab('organizations');
+          onNavigate?.();
+        },
+      },
+      {
+        label: 'Задачи',
+        subtitle: `${tasks.filter((t) => !t.archived).length} активных`,
+        icon: <CheckSquare className="w-4 h-4 text-slate-600 dark:text-slate-300" />,
+        onClick: () => {
+          setActiveTab('tasks');
+          onNavigate?.();
+        },
+      },
+      {
+        label: 'Объекты ОПО',
+        subtitle: `${hazardObjects.length} объектов`,
+        icon: <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+        onClick: () => {
+          setActiveTab('organizations');
+          if (hazardObjects[0]?.organizationId) {
+            openOrganizationDetail(hazardObjects[0].organizationId, 'opos');
+          }
+          onNavigate?.();
+        },
+      },
+    ];
+
+    if (!canEdit) return navShortcuts;
+
+    const createShortcuts: SpotlightShortcut[] = [
+      {
+        label: 'Создать экспертизу',
+        subtitle: 'Карточка ЭПБ',
+        icon: <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+        onClick: () => {
+          openNewExpertiseDialog();
+          onNavigate?.();
+        },
+      },
+      {
+        label: 'Создать задачу',
+        subtitle: 'В планировщик',
+        icon: <Plus className="w-4 h-4 text-[#0358A1] dark:text-sky-400" />,
+        onClick: () => {
+          setActiveTab('tasks');
+          openNewTaskDialog();
+          onNavigate?.();
+        },
+      },
+      {
+        label: 'Создать организацию',
+        subtitle: 'Новый клиент',
+        icon: <Building2 className="w-4 h-4 text-[#0358A1] dark:text-sky-400" />,
+        onClick: () => {
+          setActiveTab('organizations');
+          setIsNewOrgOpen(true);
+          onNavigate?.();
+        },
+      },
+      {
+        label: 'Создать проект',
+        subtitle: 'Комплекс работ',
+        icon: <FolderKanban className="w-4 h-4 text-[#0358A1] dark:text-sky-400" />,
+        onClick: () => {
+          setActiveTab('projects');
+          setIsProjectCreateOpen(true);
+          onNavigate?.();
+        },
+      },
+    ];
+
+    return [...navShortcuts, ...createShortcuts];
+  }, [
+    canEdit,
+    expertises.length,
+    zepbRegistry.length,
+    organizations,
+    tasks,
+    hazardObjects,
+    setActiveTab,
+    openOrganizationDetail,
+    openNewExpertiseDialog,
+    openNewTaskDialog,
+    setIsNewOrgOpen,
+    setIsProjectCreateOpen,
+    onNavigate,
   ]);
 
   const renderKindIcon = (category: GlobalSearchResult['category']) => {
@@ -338,11 +460,11 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       case 'organization':
         return <Building2 className="w-4 h-4 text-[#0358A1] dark:text-sky-400 shrink-0" />;
       case 'opo':
-        return <ShieldAlert className="w-4 h-4 text-[#965510] dark:text-amber-400 shrink-0" />;
+        return <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />;
       case 'expertise':
-        return <FileCheck2 className="w-4 h-4 text-[#0E7354] dark:text-emerald-400 shrink-0" />;
+        return <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />;
       case 'task':
-        return <CheckSquare className="w-4 h-4 text-[#345064] dark:text-slate-300 shrink-0" />;
+        return <CheckSquare className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />;
     }
   };
 
@@ -353,14 +475,14 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       <div
         className={`flex items-center h-9 rounded-lg border transition-colors ${
           hasActiveQuery
-            ? 'bg-[#E8EFF3]/80 dark:bg-sky-950/30 border-[#0358A1]/45 dark:border-sky-500/50'
-            : 'bg-[#F5F7FA] dark:bg-slate-800/80 hover:bg-[#E8EFF3]/70 dark:hover:bg-slate-800 border-[#DFE6ED] dark:border-slate-700'
+            ? 'bg-blue-50/70 dark:bg-sky-950/30 border-[#0358A1]/45 dark:border-sky-500/50'
+            : 'bg-[#F5F7FB] dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border-[#E2E8F0] dark:border-slate-700'
         }`}
       >
         <button
           type="button"
           onClick={() => setIsSpotlightOpen(true)}
-          aria-label="Открыть быстрый поиск по CRM (Ctrl+K)"
+          aria-label={`Открыть командную палитру и поиск по CRM (${shortcutLabel})`}
           aria-keyshortcuts="Control+k Meta+k /"
           className="flex-1 min-w-0 h-full px-3 flex items-center justify-between gap-2 text-[13px] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0358A1] rounded-lg cursor-pointer"
         >
@@ -369,24 +491,24 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
               className={`w-4 h-4 shrink-0 ${
                 hasActiveQuery
                   ? 'text-[#0358A1] dark:text-sky-400'
-                  : 'text-[#345064]/75 dark:text-slate-400'
+                  : 'text-slate-500 dark:text-slate-400'
               }`}
               aria-hidden="true"
             />
             {hasActiveQuery ? (
-              <span className="truncate font-medium text-[#15324B] dark:text-slate-100">
+              <span className="truncate font-medium text-[#0F172A] dark:text-slate-100">
                 Поиск: «{globalSearch.trim()}»
               </span>
             ) : (
-              <span className="truncate text-[#345064]/75 dark:text-slate-400">
-                Поиск по CRM...
+              <span className="truncate text-slate-500 dark:text-slate-400">
+                Поиск по CRM и команды...
               </span>
             )}
           </span>
 
           {!hasActiveQuery && (
-            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium text-[#345064] dark:text-slate-400 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded tabular-nums select-none shrink-0">
-              Ctrl K
+            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 rounded tabular-nums select-none shrink-0">
+              {shortcutLabel}
             </kbd>
           )}
         </button>
@@ -398,7 +520,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
               onClick={() => setGlobalSearch('')}
               aria-label="Сбросить поиск"
               title="Сбросить активный поиск"
-              className="p-1 rounded text-[#345064] dark:text-slate-400 hover:text-[#15324B] dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+              className="p-1 rounded text-slate-500 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700 transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -411,7 +533,8 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
         handleClose={() => setIsSpotlightOpen(false)}
         value={globalSearch}
         onValueChange={setGlobalSearch}
-        maxShortcuts={SPOTLIGHT_MAX_ITEMS}
+        shortcutsTitle="Навигация и команды"
+        maxShortcuts={8}
         maxResults={SPOTLIGHT_MAX_ITEMS}
         placeholder="Поиск: экспертизы, ОПО, клиенты, задачи..."
         emptyMessage={
@@ -419,49 +542,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
             ? `По запросу «${globalSearch.trim()}» совпадений не найдено`
             : 'Начните ввод для поиска по экспертизам, ОПО, клиентам и задачам'
         }
-        shortcuts={
-          [
-            {
-              label: 'Экспертизы',
-              subtitle: `${expertises.length}`,
-              icon: <FileCheck2 className="w-4 h-4 text-[#0E7354] dark:text-emerald-400" />,
-              onClick: () => {
-                setActiveTab('expertises');
-                onNavigate?.();
-              },
-            },
-            {
-              label: 'ОПО',
-              subtitle: `${hazardObjects.length}`,
-              icon: <ShieldAlert className="w-4 h-4 text-[#965510] dark:text-amber-400" />,
-              onClick: () => {
-                setActiveTab('organizations');
-                if (hazardObjects[0]?.organizationId) {
-                  openOrganizationDetail(hazardObjects[0].organizationId, 'opos');
-                }
-                onNavigate?.();
-              },
-            },
-            {
-              label: 'Клиенты',
-              subtitle: `${organizations.filter((o) => !o.archived).length}`,
-              icon: <Building2 className="w-4 h-4 text-[#0358A1] dark:text-sky-400" />,
-              onClick: () => {
-                setActiveTab('organizations');
-                onNavigate?.();
-              },
-            },
-            {
-              label: 'Задачи',
-              subtitle: `${tasks.filter((t) => !t.archived).length}`,
-              icon: <CheckSquare className="w-4 h-4 text-[#345064] dark:text-slate-300" />,
-              onClick: () => {
-                setActiveTab('tasks');
-                onNavigate?.();
-              },
-            },
-          ] satisfies SpotlightShortcut[]
-        }
+        shortcuts={shortcuts}
         searchResults={allResults.map(
           (res): SpotlightSearchResult => ({
             id: res.id,

@@ -20,6 +20,7 @@ import {
   type EpbConclusionDraftInput,
 } from '../organizations/EpbConclusionExportModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { CopyableMonospaceNumber } from '../common/CopyableMonospaceNumber';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
 import { PearlButton } from '@/components/ui/pearl-button';
 import {
@@ -407,8 +408,28 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'regNumber':
                       return (
-                        <td key={colId} className={`py-3 px-3 whitespace-nowrap font-mono font-bold text-slate-900 dark:text-slate-100 ${accentBorderClass}`}>
-                          {rec.regNumber || '—'}
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
+                          {rec.regNumber ? (
+                            <CopyableMonospaceNumber
+                              value={rec.regNumber}
+                              textClassName="font-mono font-bold tabular-nums text-slate-900 dark:text-slate-100"
+                              onCopied={(copiedValue) =>
+                                addToast({
+                                  type: 'success',
+                                  title: 'Скопировано в буфер',
+                                  message: copiedValue,
+                                })
+                              }
+                              onCopyFailed={() =>
+                                addToast({
+                                  type: 'warning',
+                                  title: 'Не удалось скопировать номер',
+                                })
+                              }
+                            />
+                          ) : (
+                            <span className="font-mono text-slate-400 dark:text-slate-500">—</span>
+                          )}
                         </td>
                       );
                     case 'regDate':
@@ -437,8 +458,28 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                       );
                     case 'conclusionNumber':
                       return (
-                        <td key={colId} className={`py-3 px-3 whitespace-nowrap font-mono text-blue-600 dark:text-blue-400 ${accentBorderClass}`}>
-                          {rec.conclusionNumber || '—'}
+                        <td key={colId} className={`py-3 px-3 whitespace-nowrap ${accentBorderClass}`}>
+                          {rec.conclusionNumber ? (
+                            <CopyableMonospaceNumber
+                              value={rec.conclusionNumber}
+                              textClassName="font-mono tabular-nums font-medium text-blue-600 dark:text-blue-400"
+                              onCopied={(copiedValue) =>
+                                addToast({
+                                  type: 'success',
+                                  title: 'Скопировано в буфер',
+                                  message: copiedValue,
+                                })
+                              }
+                              onCopyFailed={() =>
+                                addToast({
+                                  type: 'warning',
+                                  title: 'Не удалось скопировать номер',
+                                })
+                              }
+                            />
+                          ) : (
+                            <span className="font-mono text-slate-400 dark:text-slate-500">—</span>
+                          )}
                         </td>
                       );
                     case 'signingDate':
@@ -629,16 +670,24 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                 return (
                   <React.Fragment key={rec.id}>
                     <tr
+                      tabIndex={0}
                       onDoubleClick={(e) => {
                         if (isInteractiveTableTarget(e.target)) return;
                         setActiveCardRecordId(rec.id);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setActiveCardRecordId(rec.id);
+                        }
                       }}
                       title={
                         linkedExp
                           ? 'Дважды нажмите на строку, чтобы открыть карточку экспертизы'
                           : 'Дважды нажмите на строку, чтобы открыть карточку записи ЗЭПБ'
                       }
-                      className={`transition-colors align-top cursor-pointer ${
+                      className={`group/row transition-colors align-top cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0358A1] ${
                         isOverdue
                           ? 'bg-rose-50/35 dark:bg-rose-950/15 hover:bg-rose-50/60 dark:hover:bg-rose-950/25'
                           : 'hover:bg-blue-50/25 dark:hover:bg-slate-800/40'

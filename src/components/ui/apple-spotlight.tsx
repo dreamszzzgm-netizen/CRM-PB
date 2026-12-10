@@ -181,7 +181,7 @@ const AppleSpotlight = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
-  const dialogRef = useDialogA11y<HTMLDivElement>({
+  const { containerRef: dialogRef } = useDialogA11y<HTMLDivElement>({
     isOpen,
     onClose: handleClose,
     initialFocusRef: inputRef,

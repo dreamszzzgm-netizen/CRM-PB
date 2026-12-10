@@ -284,7 +284,7 @@ export function validateBackup(input: string | unknown): BackupValidationResult 
 /** Restores only known keys; never writes an unknown key or a malformed envelope. */
 export function restoreBackup(input: string | unknown): BackupRestoreResult {
   const validation = validateBackup(input);
-  if (!validation.ok) return { ok: false, errors: validation.errors };
+  if (!validation.ok || !validation.envelope) return { ok: false, errors: validation.errors };
 
   const filtered: Record<string, unknown> = {};
   const appliedKeys: string[] = [];

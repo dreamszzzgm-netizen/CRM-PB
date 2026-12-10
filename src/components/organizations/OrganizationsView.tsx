@@ -23,11 +23,15 @@ import {
 import { computeOrgDeleteImpact } from '../../lib/org-hub';
 import { getVisibleConfigItems } from '../../lib/ui-config';
 import { DashboardView } from '../dashboard/DashboardView';
-import { ExpertiseEmailModal } from '../expertises/ExpertiseEmailModal';
+import {
+  ExpertiseEmailModal,
+  type ExpertiseBulkEmailTarget,
+} from '../expertises/ExpertiseEmailModal';
 import { OrganizationDialog } from './OrganizationDialog';
 import { OrganizationDetailModal } from './OrganizationDetailModal';
 import { OrgExportModal } from './OrgExportModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { FloatingBulkActionBar } from '../common/FloatingBulkActionBar';
 import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
 import { PearlButton } from '@/components/ui/pearl-button';
 import {
@@ -43,6 +47,7 @@ import {
   Mail,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
   Edit2,
   Trash2,
   ArrowUpDown,
@@ -281,6 +286,7 @@ export interface OrgBulkActionBarProps {
   isReadOnly: boolean;
   onExportSelected?: (format?: OrgExportFormat) => void;
   onOpenExportModal?: () => void;
+  onComposeEmail?: () => void;
   onArchiveSelected?: (archive: boolean) => void;
   onDeleteSelected?: () => void;
   onSelectAllFiltered?: () => void;
@@ -296,133 +302,56 @@ export const OrgBulkActionBar: React.FC<OrgBulkActionBarProps> = ({
   isReadOnly,
   onExportSelected,
   onOpenExportModal,
+  onComposeEmail,
   onArchiveSelected,
   onDeleteSelected,
   onSelectAllFiltered,
   onClearSelection,
 }) => {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
 
   if (selectedCount === 0) return null;
 
-  const canSelectAllFiltered =
-    typeof totalFilteredCount === 'number' &&
-    totalFilteredCount > selectedCount &&
-    Boolean(onSelectAllFiltered);
-
-  const showArchiveAction = !isReadOnly && Boolean(onArchiveSelected) && (hasActiveSelected || !isArchivedView);
-  const showRestoreAction = !isReadOnly && Boolean(onArchiveSelected) && (hasArchivedSelected || isArchivedView);
+  const showArchiveAction =
+    !isReadOnly && Boolean(onArchiveSelected) && (hasActiveSelected || !isArchivedView);
+  const showRestoreAction =
+    !isReadOnly && Boolean(onArchiveSelected) && (hasArchivedSelected || isArchivedView);
 
   return (
-    <div
-      role="region"
-      aria-label="Массовые действия с выбранными организациями"
-      className="bg-[#E8EFF3] dark:bg-slate-800/90 border-b border-[#0358A1]/25 dark:border-slate-700 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+    <FloatingBulkActionBar
+      selectedCount={selectedCount}
+      totalFilteredCount={totalFilteredCount}
+      ariaLabel="Массовые действия с выбранными организациями"
+      onSelectAllFiltered={onSelectAllFiltered}
+      onClearSelection={onClearSelection}
     >
-      <div className="flex items-center gap-3 flex-wrap">
-        <span className="text-[13px] font-semibold text-[#15324B] dark:text-slate-100 tabular-nums">
-          Выбрано: {selectedCount}
-        </span>
-
-        {canSelectAllFiltered && (
-          <button
-            type="button"
-            onClick={onSelectAllFiltered}
-            className="text-[12.5px] font-medium text-[#0358A1] dark:text-sky-400 hover:underline cursor-pointer tabular-nums"
-          >
-            Выбрать все ({totalFilteredCount})
-          </button>
-        )}
-
-        {onClearSelection && (
-          <button
-            type="button"
-            onClick={onClearSelection}
-            className="text-[12.5px] font-medium text-[#345064] dark:text-slate-300 hover:text-[#15324B] dark:hover:text-white cursor-pointer"
-          >
-            Снять выделение
-          </button>
-        )}
-      </div>
-
-      <div className="flex items-center gap-2 flex-wrap">
-        {onExportSelected && (
-          <>
-            <button
-              type="button"
-              onClick={() => onExportSelected('xlsx')}
-              className="h-8 px-2.5 rounded-md bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 text-[12.5px] font-medium text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Экспортировать выбранные в Excel (.xlsx)"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354]" />
-              <span>Excel</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onExportSelected('csv')}
-              className="h-8 px-2.5 rounded-md bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 text-[12.5px] font-medium text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Экспортировать выбранные в CSV (.csv)"
-            >
-              <FileText className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400" />
-              <span>CSV</span>
-            </button>
-          </>
-        )}
-
-        {showArchiveAction && !isArchivedView && (
-          <button
-            type="button"
-            onClick={() => onArchiveSelected?.(true)}
-            className="h-8 px-3 rounded-md bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 text-[12.5px] font-medium text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Archive className="w-3.5 h-3.5 text-[#965510]" />
-            <span>В архив</span>
-          </button>
-        )}
-
-        {showRestoreAction && (isArchivedView || hasArchivedSelected) && (
-          <button
-            type="button"
-            onClick={() => onArchiveSelected?.(false)}
-            className="h-8 px-3 rounded-md bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 text-[12.5px] font-medium text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <ArchiveRestore className="w-3.5 h-3.5 text-[#0358A1]" />
-            <span>Восстановить</span>
-          </button>
-        )}
-
-        {!isReadOnly && onDeleteSelected && (
-          <button
-            type="button"
-            onClick={onDeleteSelected}
-            className="h-8 px-3 rounded-md bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/70 text-[12.5px] font-medium text-[#BA2138] dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Удалить</span>
-          </button>
-        )}
-
-        {/* Unified Bulk Action Menu Dropdown */}
+      {/* Export dropdown (opens upward) */}
+      {(onExportSelected || onOpenExportModal) && (
         <div className="relative">
           <button
             type="button"
-            onClick={() => setIsMenuOpen((prev) => !prev)}
-            aria-expanded={isMenuOpen}
+            onClick={() => setIsExportMenuOpen((prev) => !prev)}
+            aria-expanded={isExportMenuOpen}
             aria-haspopup="menu"
-            className="h-8 px-2.5 rounded-md bg-[#0358A1] hover:bg-[#024785] text-white text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="h-10 px-3 rounded-xl bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700/80 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0358A1]/40"
           >
-            <span>Действия</span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 transition-transform ${isMenuOpen ? 'rotate-180' : ''}`}
+            <Download className="w-3.5 h-3.5 text-[#0E7354] dark:text-emerald-400 shrink-0" aria-hidden />
+            <span>Экспорт</span>
+            <ChevronUp
+              className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                isExportMenuOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden
             />
           </button>
 
-          {isMenuOpen && (
+          {isExportMenuOpen && (
             <>
-              <div className="fixed inset-0 z-20" onClick={() => setIsMenuOpen(false)} />
+              <div className="fixed inset-0 z-20" onClick={() => setIsExportMenuOpen(false)} />
               <div
                 role="menu"
-                className="absolute right-0 mt-1.5 w-60 bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-700 rounded-lg shadow-lg py-1 z-30 text-left"
+                aria-label="Формат экспорта выбранных организаций"
+                className="absolute bottom-full left-0 mb-2 w-64 bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 rounded-xl shadow-xl py-1.5 z-30 text-left"
               >
                 {onExportSelected && (
                   <>
@@ -430,25 +359,25 @@ export const OrgBulkActionBar: React.FC<OrgBulkActionBarProps> = ({
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setIsMenuOpen(false);
+                        setIsExportMenuOpen(false);
                         onExportSelected('xlsx');
                       }}
-                      className="w-full px-3 py-2 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                      className="w-full px-3.5 py-2 text-xs text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                     >
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354]" />
-                      <span>Экспорт в Excel (.xlsx) — {selectedCount}</span>
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#0E7354] shrink-0" aria-hidden />
+                      <span>Excel (.xlsx) — {selectedCount}</span>
                     </button>
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        setIsMenuOpen(false);
+                        setIsExportMenuOpen(false);
                         onExportSelected('csv');
                       }}
-                      className="w-full px-3 py-2 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                      className="w-full px-3.5 py-2 text-xs text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
                     >
-                      <FileText className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400" />
-                      <span>Экспорт в CSV (.csv) — {selectedCount}</span>
+                      <FileText className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400 shrink-0" aria-hidden />
+                      <span>CSV (.csv) — {selectedCount}</span>
                     </button>
                   </>
                 )}
@@ -458,69 +387,68 @@ export const OrgBulkActionBar: React.FC<OrgBulkActionBarProps> = ({
                     type="button"
                     role="menuitem"
                     onClick={() => {
-                      setIsMenuOpen(false);
+                      setIsExportMenuOpen(false);
                       onOpenExportModal();
                     }}
-                    className="w-full px-3 py-2 text-xs text-[#0358A1] dark:text-sky-400 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                    className="w-full px-3.5 py-2 text-xs text-[#0358A1] dark:text-sky-400 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer border-t border-[#E2E8F0] dark:border-slate-800 mt-1 pt-2"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Настроить параметры экспорта...</span>
+                    <Download className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                    <span>Настроить столбцы экспорта...</span>
                   </button>
-                )}
-
-                {showArchiveAction && !isArchivedView && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onArchiveSelected?.(true);
-                    }}
-                    className="w-full px-3 py-2 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
-                  >
-                    <Archive className="w-3.5 h-3.5 text-[#965510]" />
-                    <span>Архивировать выбранные</span>
-                  </button>
-                )}
-
-                {showRestoreAction && (isArchivedView || hasArchivedSelected) && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      onArchiveSelected?.(false);
-                    }}
-                    className="w-full px-3 py-2 text-xs text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
-                  >
-                    <ArchiveRestore className="w-3.5 h-3.5 text-[#0358A1]" />
-                    <span>Восстановить из архива</span>
-                  </button>
-                )}
-
-                {!isReadOnly && onDeleteSelected && (
-                  <>
-                    <div className="my-1 border-t border-[#DFE6ED] dark:border-slate-800" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setIsMenuOpen(false);
-                        onDeleteSelected();
-                      }}
-                      className="w-full px-3 py-2 text-xs text-[#BA2138] dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Удалить выбранные ({selectedCount})</span>
-                    </button>
-                  </>
                 )}
               </div>
             </>
           )}
         </div>
-      </div>
-    </div>
+      )}
+
+      {/* Compose email */}
+      {onComposeEmail && (
+        <button
+          type="button"
+          onClick={onComposeEmail}
+          className="h-10 px-3.5 rounded-xl bg-[#0358A1] hover:bg-[#024785] text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0358A1]/50"
+        >
+          <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden />
+          <span>{selectedCount > 1 ? 'Отправить письма' : 'Отправить письмо'}</span>
+        </button>
+      )}
+
+      {/* Archive / Restore */}
+      {showArchiveAction && !isArchivedView && (
+        <button
+          type="button"
+          onClick={() => onArchiveSelected?.(true)}
+          className="h-10 px-3 rounded-xl bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700/80 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <Archive className="w-3.5 h-3.5 text-[#965510] dark:text-amber-400 shrink-0" aria-hidden />
+          <span>В архив</span>
+        </button>
+      )}
+
+      {showRestoreAction && (isArchivedView || hasArchivedSelected) && (
+        <button
+          type="button"
+          onClick={() => onArchiveSelected?.(false)}
+          className="h-10 px-3 rounded-xl bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium text-[#0F172A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700/80 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <ArchiveRestore className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400 shrink-0" aria-hidden />
+          <span>Восстановить</span>
+        </button>
+      )}
+
+      {/* Delete selected */}
+      {!isReadOnly && onDeleteSelected && (
+        <button
+          type="button"
+          onClick={onDeleteSelected}
+          className="h-10 px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-900/70 text-xs font-medium text-[#BA2138] dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
+        >
+          <Trash2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
+          <span>Удалить</span>
+        </button>
+      )}
+    </FloatingBulkActionBar>
   );
 };
 
@@ -619,28 +547,9 @@ export const OrganizationsTable: React.FC<OrganizationsTableProps> = ({
   const hasContactsColumn = effectiveColumns.some((c) => c.id === 'contacts');
   const somePageSelected =
     !allPageSelected && organizations.some((o) => selectedIds.includes(o.id));
-  const selectedOrgsOnTable = organizations.filter((o) => selectedIds.includes(o.id));
-  const hasActiveSelected = selectedOrgsOnTable.some((o) => !o.archived);
-  const hasArchivedSelected = selectedOrgsOnTable.some((o) => Boolean(o.archived));
 
   return (
     <div>
-      {selectedIds.length > 0 && (
-        <OrgBulkActionBar
-          selectedCount={selectedIds.length}
-          totalFilteredCount={totalFilteredCount}
-          isArchivedView={isArchivedView}
-          hasActiveSelected={hasActiveSelected}
-          hasArchivedSelected={hasArchivedSelected}
-          isReadOnly={isReadOnly}
-          onExportSelected={onBulkExport}
-          onOpenExportModal={onOpenExportModal}
-          onArchiveSelected={onBulkArchive}
-          onDeleteSelected={onBulkDelete}
-          onSelectAllFiltered={onSelectAllFiltered}
-          onClearSelection={onClearSelection}
-        />
-      )}
 
       <TableScrollArea
         className="overflow-auto max-h-[calc(100vh-295px)] min-h-[300px]"
@@ -1634,6 +1543,9 @@ export const OrganizationsView: React.FC = () => {
   const [isColumnsModalOpen, setIsColumnsModalOpen] = useState(false);
   const [isColumnsPopoverOpen, setIsColumnsPopoverOpen] = useState(false);
   const [emailModalOrgId, setEmailModalOrgId] = useState<string | null>(null);
+  const [bulkEmailTargets, setBulkEmailTargets] = useState<ExpertiseBulkEmailTarget[] | null>(
+    null
+  );
   const [columnPrefs, setColumnPrefs] = useState<OrgTableColumnPrefs>(() => {
     try {
       const raw = localStorage.getItem(ORG_COLUMN_PREFS_STORAGE_KEY);
@@ -1986,6 +1898,27 @@ export const OrganizationsView: React.FC = () => {
     [organizations, selectedIds]
   );
 
+  const handleOpenBulkOrgEmail = () => {
+    if (selectedOrgsList.length === 0) return;
+    if (selectedOrgsList.length === 1) {
+      setBulkEmailTargets(null);
+      setEmailModalOrgId(selectedOrgsList[0].id);
+      return;
+    }
+    const targets: ExpertiseBulkEmailTarget[] = selectedOrgsList.map((org) => {
+      const orgExp = expertises.find((e) => e.organizationId === org.id) || null;
+      return {
+        key: `org:${org.id}`,
+        label: org.shortName || org.name,
+        organization: org,
+        expertise: orgExp,
+        applicantName: org.name,
+      };
+    });
+    setEmailModalOrgId(null);
+    setBulkEmailTargets(targets);
+  };
+
   const exportFilterSummary = useMemo(() => {
     const parts: string[] = [];
     if (quickView === 'attention') parts.push('Представление: Требуют внимания');
@@ -2110,7 +2043,7 @@ export const OrganizationsView: React.FC = () => {
   );
 
   return (
-    <div className="space-y-4 max-w-[1680px] mx-auto">
+    <div className={`space-y-4 max-w-[1680px] mx-auto ${selectedIds.length > 0 ? 'pb-24' : ''}`}>
       {/* 1. Page Title & Description ABOVE KPI */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="max-w-2xl">
@@ -2697,30 +2630,6 @@ export const OrganizationsView: React.FC = () => {
 
       {/* Organizations Registry (Table or Cards) */}
       <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg overflow-hidden">
-        {viewMode === 'cards' && selectedIds.length > 0 && (
-          <OrgBulkActionBar
-            selectedCount={selectedIds.length}
-            totalFilteredCount={filteredOrgs.length}
-            isArchivedView={quickView === 'archived'}
-            hasActiveSelected={organizations.some((o) => selectedIds.includes(o.id) && !o.archived)}
-            hasArchivedSelected={organizations.some((o) => selectedIds.includes(o.id) && Boolean(o.archived))}
-            isReadOnly={isReadOnly}
-            onExportSelected={(format: OrgExportFormat = 'xlsx') =>
-              handleRunExport({ scope: 'selected', format })
-            }
-            onOpenExportModal={() =>
-              setExportModalConfig({
-                open: true,
-                scope: 'selected',
-                format: 'xlsx',
-              })
-            }
-            onArchiveSelected={handleBulkArchive}
-            onDeleteSelected={() => setIsBulkDeleteOpen(true)}
-            onSelectAllFiltered={selectAllFiltered}
-            onClearSelection={() => setSelectedIds([])}
-          />
-        )}
         {viewMode === 'table' && visibleColumns.length === 0 ? (
           <div className="p-10 text-center space-y-2.5">
             <SlidersHorizontal className="w-7 h-7 mx-auto text-slate-300" />
@@ -3048,11 +2957,42 @@ export const OrganizationsView: React.FC = () => {
         onComposeEmail={(orgId) => setEmailModalOrgId(orgId)}
       />
 
+      {/* Floating Bulk Action Bar */}
+      {selectedIds.length > 0 && (
+        <OrgBulkActionBar
+          selectedCount={selectedIds.length}
+          totalFilteredCount={filteredOrgs.length}
+          isArchivedView={quickView === 'archived'}
+          hasActiveSelected={selectedOrgsList.some((o) => !o.archived)}
+          hasArchivedSelected={selectedOrgsList.some((o) => Boolean(o.archived))}
+          isReadOnly={isReadOnly}
+          onExportSelected={(format: OrgExportFormat = 'xlsx') =>
+            handleRunExport({ scope: 'selected', format })
+          }
+          onOpenExportModal={() =>
+            setExportModalConfig({
+              open: true,
+              scope: 'selected',
+              format: 'xlsx',
+            })
+          }
+          onComposeEmail={handleOpenBulkOrgEmail}
+          onArchiveSelected={handleBulkArchive}
+          onDeleteSelected={() => setIsBulkDeleteOpen(true)}
+          onSelectAllFiltered={selectAllFiltered}
+          onClearSelection={() => setSelectedIds([])}
+        />
+      )}
+
       {/* Email Compose Modal */}
       <ExpertiseEmailModal
-        isOpen={Boolean(emailModalOrgId)}
-        onClose={() => setEmailModalOrgId(null)}
+        isOpen={Boolean(emailModalOrgId) || Boolean(bulkEmailTargets && bulkEmailTargets.length > 0)}
+        onClose={() => {
+          setEmailModalOrgId(null);
+          setBulkEmailTargets(null);
+        }}
         initialOrganizationId={emailModalOrgId}
+        bulkTargets={bulkEmailTargets}
       />
 
       {/* Delete Confirmation with explicit consequences */}

@@ -4,6 +4,7 @@ import {
   areAllTasksSelected,
   areSomeTasksSelected,
   buildAssigneePatch,
+  buildTaskBulkEmailTargets,
   partitionBulkStatusTargets,
   pruneSelectedTaskIds,
   toggleSelectAllTaskIds,
@@ -135,5 +136,93 @@ describe('утилиты массового выбора задач', () => {
     });
     expect(inProgressRes.allowed.map((t) => t.id)).toEqual(['t-epb', 't-other']);
     expect(inProgressRes.blocked).toHaveLength(0);
+  });
+
+  it('формирует цели массовой рассылки из выбранных задач со связью организации, ЭПБ и ОПО', () => {
+    const org: Organization = {
+      id: 'org-1',
+      name: 'ООО «Промтест»',
+      inn: '7701234567',
+      address: '',
+      phone: '',
+      email: 'info@promtest.ru',
+      allowNotifications: true,
+      addedDate: '2026-01-01',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const opo: HazardObject = {
+      id: 'opo-1',
+      organizationId: 'org-1',
+      name: 'Котельная № 1',
+      address: '',
+      regNumber: 'А01-0001-0001',
+      hazardClass: 'III',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const exp: Expertise = {
+      id: 'exp-1',
+      organizationId: 'org-1',
+      hazardObjectId: 'opo-1',
+      name: 'ЭПБ котлов',
+      type: 'ТУ',
+      conclusionNumber: 'ЭПБ-2026-01',
+      date: '2026-01-01',
+      term: 5,
+      endDate: '2031-01-01',
+      expertName: 'Иванов И.И.',
+      status: 'in_progress',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    const t1 = makeTask({
+      id: 't1',
+      title: 'Провести ЭПБ котлов',
+      expertiseId: 'exp-1',
+      expertiseNumber: 'ЭПБ-2026-01',
+      organizationId: 'org-1',
+    });
+    const t2 = makeTask({
+      id: 't2',
+      title: 'Запросить документы по ОПО',
+      organizationId: 'org-1',
+      opoLinks: [{ id: 'l1', taskId: 't2', opoId: 'opo-1' }],
+    });
+
+    const targets = buildTaskBulkEmailTargets({
+      selectedTaskIds: ['t2', 'missing', 't1'],
+      tasks: [t1, t2],
+      organizations: [org],
+      expertises: [exp],
+      hazardObjects: [opo],
+    });
+
+    expect(targets).toHaveLength(2);
+    expect(targets[0]).toMatchObject({
+      key: 'task:t2',
+      label: 'Запросить документы по ОПО',
+      expertise: null,
+      organization: org,
+      opo,
+      applicantName: 'ООО «Промтест»',
+    });
+    expect(targets[1]).toMatchObject({
+      key: 'task:t1',
+      label: 'ЭПБ-2026-01 — Провести ЭПБ котлов',
+      expertise: exp,
+      organization: org,
+      opo,
+    });
+    expect(
+      buildTaskBulkEmailTargets({
+        selectedTaskIds: [],
+        tasks: [t1],
+        organizations: [org],
+        expertises: [exp],
+        hazardObjects: [opo],
+      })
+    ).toEqual([]);
   });
 });

@@ -254,6 +254,11 @@ interface AppContextType {
   setIsProjectTemplateOpen: (open: boolean) => void;
   isProjectCreateOpen: boolean;
   setIsProjectCreateOpen: (open: boolean) => void;
+  isNewExpertiseOpen: boolean;
+  setIsNewExpertiseOpen: (open: boolean) => void;
+  openNewExpertiseDialog: () => void;
+  pendingExpertiseCardKey: string | null;
+  setPendingExpertiseCardKey: (key: string | null) => void;
 
   // Global search & organization quick view filter
   globalSearch: string;
@@ -413,8 +418,48 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | null>(null);
 
+const VALID_SECTION_IDS: readonly SectionId[] = [
+  'organizations',
+  'tasks',
+  'projects',
+  'expertises',
+  'intake',
+  'npa',
+  'calendar',
+  'reports',
+  'settings',
+];
+
+function readTabFromUrl(): ActiveTab | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get('tab') as ActiveTab | null;
+    return tab && (VALID_SECTION_IDS as readonly string[]).includes(tab) ? tab : null;
+  } catch {
+    return null;
+  }
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('organizations');
+  const [activeTab, setActiveTabState] = useState<ActiveTab>(() => readTabFromUrl() || 'organizations');
+  const setActiveTab = useCallback((tab: ActiveTab) => {
+    setActiveTabState(tab);
+    if (typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', tab);
+        if (tab !== 'expertises') {
+          ['source', 'status', 'q', 'sort', 'dir', 'page', 'pageSize', 'id'].forEach((param) =>
+            url.searchParams.delete(param)
+          );
+        }
+        window.history.replaceState(null, '', url.toString());
+      } catch {
+        // Ignore URL update errors
+      }
+    }
+  }, []);
   const [currentUser, setCurUser] = useState<User>(getCurrentUser());
   const [users, setUsers] = useState<User[]>([]);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -494,6 +539,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
   const [isProjectTemplateOpen, setIsProjectTemplateOpen] = useState<boolean>(false);
   const [isProjectCreateOpen, setIsProjectCreateOpen] = useState<boolean>(false);
+  const [isNewExpertiseOpen, setIsNewExpertiseOpen] = useState<boolean>(false);
+  const [pendingExpertiseCardKey, setPendingExpertiseCardKey] = useState<string | null>(null);
+  const openNewExpertiseDialog = useCallback(() => {
+    setPendingExpertiseCardKey(null);
+    setActiveTab('expertises');
+    setIsNewExpertiseOpen(true);
+  }, [setActiveTab]);
   const [globalSearch, setGlobalSearch] = useState<string>('');
   const [orgQuickViewFilter, setOrgQuickViewFilter] = useState<OrgQuickViewFilter>('all');
 
@@ -561,7 +613,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (visibleSections.length > 0 && !visibleSections.some((s) => s.id === activeTab)) {
       setActiveTab(visibleSections[0].id);
     }
-  }, [activeTab, currentUser.role, uiConfig]);
+  }, [activeTab, currentUser.role, uiConfig, setActiveTab]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const nextTab = readTabFromUrl();
+      if (nextTab) {
+        setActiveTabState(nextTab);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const handleSetCurrentUser = (user: User) => {
     setStorageCurrentUser(user);
@@ -1585,6 +1649,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsProjectTemplateOpen,
         isProjectCreateOpen,
         setIsProjectCreateOpen,
+        isNewExpertiseOpen,
+        setIsNewExpertiseOpen,
+        openNewExpertiseDialog,
+        pendingExpertiseCardKey,
+        setPendingExpertiseCardKey,
         globalSearch,
         setGlobalSearch,
         orgQuickViewFilter,

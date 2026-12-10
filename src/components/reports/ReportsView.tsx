@@ -1605,7 +1605,10 @@ export const ReportsView: React.FC = () => {
                       />
                     </div>
 
-                    <ExpertiseMonthlyWorkloadChart rows={unifiedExpertiseRows} />
+                    <ExpertiseMonthlyWorkloadChart
+                      rows={unifiedExpertiseRows}
+                      defaultCollapsed={false}
+                    />
 
                     <GlassyPanel
                       title={`Сводный реестр заключений ЭПБ (${filteredExpertises.length})`}

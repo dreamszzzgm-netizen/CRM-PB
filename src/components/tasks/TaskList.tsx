@@ -16,6 +16,7 @@ import { TaskSortField } from '../../lib/task-filters';
 import { areAllTasksSelected, areSomeTasksSelected } from '../../lib/task-bulk';
 import { PearlButton } from '@/components/ui/pearl-button';
 import { DropdownMenu, DropdownMenuOption } from '@/components/ui/dropdown-menu';
+import { CopyableMonospaceNumber } from '../common/CopyableMonospaceNumber';
 import {
   CheckSquare,
   AlertTriangle,
@@ -92,7 +93,16 @@ export const TaskList: React.FC<TaskListProps> = ({
   onDeleteTask,
   onOpenColumnsConfig,
 }) => {
-  const { organizations, users, projects, createOrUpdateTask, setTaskArchived, currentUser, uiConfig } = useApp();
+  const {
+    organizations,
+    users,
+    projects,
+    createOrUpdateTask,
+    setTaskArchived,
+    currentUser,
+    uiConfig,
+    addToast,
+  } = useApp();
 
   const isReadOnly = currentUser.role === 'viewer';
   const showSelection = !isReadOnly && Boolean(onToggleSelectTask);
@@ -275,8 +285,26 @@ export const TaskList: React.FC<TaskListProps> = ({
                           </div>
                         )}
                         {task.expertiseNumber && (
-                          <div className="font-mono text-[10px] text-blue-600 dark:text-blue-400 font-bold mt-0.5">
-                            № {task.expertiseNumber}
+                          <div className="mt-0.5">
+                            <CopyableMonospaceNumber
+                              value={task.expertiseNumber}
+                              displayPrefix="№ "
+                              textClassName="font-mono tabular-nums text-[10px] text-blue-600 dark:text-blue-400 font-bold"
+                              buttonClassName="p-0.5"
+                              onCopied={(copiedValue) =>
+                                addToast({
+                                  type: 'success',
+                                  title: 'Скопировано в буфер',
+                                  message: copiedValue,
+                                })
+                              }
+                              onCopyFailed={() =>
+                                addToast({
+                                  type: 'warning',
+                                  title: 'Не удалось скопировать номер',
+                                })
+                              }
+                            />
                           </div>
                         )}
                       </td>
@@ -578,8 +606,16 @@ export const TaskList: React.FC<TaskListProps> = ({
               return (
                 <tr
                   key={task.id}
+                  tabIndex={0}
                   onClick={() => onOpenTask(task.id)}
-                  className={`transition-colors cursor-pointer group ${rowUrgencyClass} ${
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenTask(task.id);
+                    }
+                  }}
+                  className={`transition-colors cursor-pointer group group/row focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0358A1] ${rowUrgencyClass} ${
                     isBulkChecked
                       ? 'bg-[#E8EFF3]/70 dark:bg-sky-950/35'
                       : isSelected

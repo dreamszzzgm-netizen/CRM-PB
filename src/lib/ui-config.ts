@@ -156,28 +156,27 @@ export const DEFAULT_TABLES_CONFIG: Record<TableConfigId, AccessConfigItem<strin
     { id: 'actions', label: 'Действия', enabled: true, order: 10, hiddenForRoles: [] },
   ],
   expertises_crm: [
-    { id: 'expand', label: 'Карточка (развернуть)', enabled: true, order: 0.5, hiddenForRoles: [] },
     { id: 'status', label: 'Статус', enabled: true, order: 1, hiddenForRoles: [] },
-    { id: 'source', label: 'Источник', enabled: true, order: 1.5, hiddenForRoles: [] },
-    { id: 'regNumber', label: 'Регистрационный №', enabled: true, order: 2, hiddenForRoles: [] },
-    { id: 'registryStatus', label: 'Статус реестра', enabled: true, order: 2.5, hiddenForRoles: [] },
-    { id: 'regDate', label: 'Дата регистрации', enabled: true, order: 3, hiddenForRoles: [] },
-    { id: 'tempNumber', label: 'Временный №', enabled: true, order: 4, hiddenForRoles: [] },
-    { id: 'tempNumberDate', label: 'Дата присвоения ВР №', enabled: true, order: 5, hiddenForRoles: [] },
-    { id: 'conclusionNumber', label: '№ заключения от экспертной организации', enabled: true, order: 6, hiddenForRoles: [] },
-    { id: 'signingDate', label: 'Дата подписания ЗЭПБ', enabled: true, order: 7, hiddenForRoles: [] },
-    { id: 'erulNumber', label: 'Номер ЕРУЛ', enabled: true, order: 7.5, hiddenForRoles: [] },
-    { id: 'termUntil', label: 'Срок дальнейшей безопасной эксплуатации', enabled: true, order: 8, hiddenForRoles: [] },
-    { id: 'expertOrgInn', label: 'ИНН Экспертной организации', enabled: true, order: 9, hiddenForRoles: [] },
-    { id: 'conclusionVerdict', label: 'Вывод заключения', enabled: true, order: 10, hiddenForRoles: [] },
-    { id: 'applicantName', label: 'Наименование заявителя', enabled: true, order: 11, hiddenForRoles: [] },
-    { id: 'applicantInn', label: 'ИНН заявителя', enabled: true, order: 12, hiddenForRoles: [] },
-    { id: 'expertiseObject', label: 'Объект экспертизы', enabled: true, order: 13, hiddenForRoles: [] },
-    { id: 'zepbName', label: 'Наименование ЗЭПБ', enabled: true, order: 14, hiddenForRoles: [] },
-    { id: 'expertOrgName', label: 'Наименование Экспертной организации', enabled: true, order: 15, hiddenForRoles: [] },
-    { id: 'exclusionDate', label: 'Дата исключения из реестра', enabled: true, order: 15.5, hiddenForRoles: [] },
-    { id: 'linkedZepb', label: 'Привязано ЗЭПБ', enabled: true, order: 16, hiddenForRoles: [] },
-    { id: 'actions', label: 'Действия', enabled: true, order: 17, hiddenForRoles: [] },
+    { id: 'conclusionNumber', label: '№ заключения', enabled: true, order: 2, hiddenForRoles: [] },
+    { id: 'applicantName', label: 'Заявитель', enabled: true, order: 3, hiddenForRoles: [] },
+    { id: 'expertiseObject', label: 'Объект экспертизы', enabled: true, order: 4, hiddenForRoles: [] },
+    { id: 'signingDate', label: 'Дата подписания ЗЭПБ', enabled: true, order: 5, hiddenForRoles: [] },
+    { id: 'termUntil', label: 'Срок действия до', enabled: true, order: 6, hiddenForRoles: [] },
+    { id: 'regNumber', label: 'Регистрационный №', enabled: true, order: 7, hiddenForRoles: [] },
+    { id: 'regDate', label: 'Дата регистрации', enabled: true, order: 8, hiddenForRoles: [] },
+    { id: 'source', label: 'Источник', enabled: false, order: 9, hiddenForRoles: [] },
+    { id: 'registryStatus', label: 'Статус реестра', enabled: false, order: 10, hiddenForRoles: [] },
+    { id: 'tempNumber', label: 'Временный №', enabled: false, order: 11, hiddenForRoles: [] },
+    { id: 'tempNumberDate', label: 'Дата присвоения ВР №', enabled: false, order: 12, hiddenForRoles: [] },
+    { id: 'erulNumber', label: 'Номер ЕРУЛ', enabled: false, order: 13, hiddenForRoles: [] },
+    { id: 'expertOrgInn', label: 'ИНН экспертной организации', enabled: false, order: 14, hiddenForRoles: [] },
+    { id: 'conclusionVerdict', label: 'Вывод заключения', enabled: false, order: 15, hiddenForRoles: [] },
+    { id: 'applicantInn', label: 'ИНН заявителя', enabled: false, order: 16, hiddenForRoles: [] },
+    { id: 'zepbName', label: 'Наименование ЗЭПБ', enabled: false, order: 17, hiddenForRoles: [] },
+    { id: 'expertOrgName', label: 'Наименование экспертной организации', enabled: false, order: 18, hiddenForRoles: [] },
+    { id: 'exclusionDate', label: 'Дата исключения из реестра', enabled: false, order: 19, hiddenForRoles: [] },
+    { id: 'linkedZepb', label: 'Привязано ЗЭПБ', enabled: false, order: 20, hiddenForRoles: [] },
+    { id: 'actions', label: 'Действия', enabled: true, order: 21, hiddenForRoles: [] },
   ],
   expertises_zepb: [
     { id: 'expand', label: 'Карточка (развернуть)', enabled: true, order: 1, hiddenForRoles: [] },
@@ -296,13 +295,19 @@ export function mergeUiConfig(stored?: Partial<UiConfigState> | null): UiConfigS
     return sec;
   });
 
+  const isLegacyExpertisesSchema = Boolean(
+    stored.tables?.expertises_crm?.some((item) => item?.id === 'expand')
+  );
+
   return {
     sections,
     reportViews: mergeConfigArray(defaults.reportViews, stored.reportViews),
     tables: {
       organizations: mergeConfigArray(defaults.tables.organizations, stored.tables?.organizations),
       tasks: mergeConfigArray(defaults.tables.tasks, stored.tables?.tasks),
-      expertises_crm: mergeConfigArray(defaults.tables.expertises_crm, stored.tables?.expertises_crm),
+      expertises_crm: isLegacyExpertisesSchema
+        ? cloneConfigItems(defaults.tables.expertises_crm)
+        : mergeConfigArray(defaults.tables.expertises_crm, stored.tables?.expertises_crm),
       expertises_zepb: mergeConfigArray(defaults.tables.expertises_zepb, stored.tables?.expertises_zepb),
     },
   };

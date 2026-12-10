@@ -8,9 +8,11 @@ import {
   countUnifiedRows,
   countUnifiedStatusBreakdown,
   filterExpertiseUnifiedRows,
+  formatDeadlineRelativeCaption,
   isInteractiveTableTarget,
   resolveExpertiseDeadlineIndicator,
   resolveExpertiseExperts,
+  sortExpertiseUnifiedRows,
   type BuildExpertiseUnifiedRowsInput,
 } from './expertise-unified';
 
@@ -605,5 +607,77 @@ describe('визуальные индикаторы статуса и сроко
       excluded: 1,
     });
   });
-});
 
+  it('formatDeadlineRelativeCaption формирует относительные подписи и скрывает для отклонённых/исключённых', () => {
+    const fixedNow = new Date('2026-06-15T12:00:00Z');
+
+    expect(formatDeadlineRelativeCaption('2026-06-10', 'registered', fixedNow)).toEqual({
+      label: 'просрочено на 5 дн.',
+      tone: 'red',
+    });
+    expect(formatDeadlineRelativeCaption('2026-06-15', 'approved', fixedNow)).toEqual({
+      label: 'сегодня',
+      tone: 'amber',
+    });
+    expect(formatDeadlineRelativeCaption('2026-07-05', 'approved', fixedNow)).toEqual({
+      label: 'через 20 дн.',
+      tone: 'amber',
+    });
+    expect(formatDeadlineRelativeCaption('2027-06-15', 'registered', fixedNow)).toEqual({
+      label: 'через 365 дн.',
+      tone: 'muted',
+    });
+    expect(formatDeadlineRelativeCaption('9999-01-01', 'registered', fixedNow)).toEqual({
+      label: 'Бессрочно',
+      tone: 'muted',
+    });
+    expect(formatDeadlineRelativeCaption('2026-06-10', 'rejected', fixedNow)).toBeNull();
+    expect(formatDeadlineRelativeCaption('2026-06-10', 'excluded', fixedNow)).toBeNull();
+  });
+
+  it('sortExpertiseUnifiedRows по срочности выводит просроченные и истекающие первыми', () => {
+    const fixedNow = new Date('2026-06-15T12:00:00Z');
+    const rows = buildExpertiseUnifiedRows({
+      expertises: [
+        makeExpertise({ id: 'exp-ok', conclusionNumber: '00-3', status: 'registered', endDate: '2027-06-15' }),
+        makeExpertise({ id: 'exp-rej', conclusionNumber: '00-4', status: 'rejected', endDate: '2026-06-01' }),
+        makeExpertise({ id: 'exp-soon', conclusionNumber: '00-2', status: 'approved', endDate: '2026-06-25' }),
+        makeExpertise({ id: 'exp-exp', conclusionNumber: '00-1', status: 'registered', endDate: '2026-06-10' }),
+        makeExpertise({ id: 'exp-none', conclusionNumber: '00-5', status: 'in_progress', endDate: '' }),
+      ],
+      zepbRegistry: [],
+      organizations: [makeOrganization()],
+      hazardObjects: [makeHazardObject()],
+    });
+
+    const byUrgency = sortExpertiseUnifiedRows(rows, 'urgency', 'asc', fixedNow).map(
+      (r) => r.expertise?.id
+    );
+    expect(byUrgency).toEqual(['exp-exp', 'exp-soon', 'exp-ok', 'exp-none', 'exp-rej']);
+
+    const byNumberDesc = sortExpertiseUnifiedRows(rows, 'conclusionNumber', 'desc', fixedNow).map(
+      (r) => r.fields.conclusionNumber
+    );
+    expect(byNumberDesc).toEqual(['00-5', '00-4', '00-3', '00-2', '00-1']);
+  });
+
+  it('filterExpertiseUnifiedRows сопоставляет номера без учёта пробелов и дефисов', () => {
+    const rows = buildExpertiseUnifiedRows({
+      expertises: [
+        makeExpertise({ id: 'exp-a', conclusionNumber: '77-ТУ-00142-2026' }),
+        makeExpertise({ id: 'exp-b', conclusionNumber: '50-ЗС-00999-2025' }),
+      ],
+      zepbRegistry: [],
+      organizations: [makeOrganization()],
+      hazardObjects: [makeHazardObject()],
+    });
+
+    const matched = filterExpertiseUnifiedRows(rows, {
+      source: 'all',
+      status: 'all',
+      query: '77 ТУ 00142 2026',
+    });
+    expect(matched).toHaveLength(1);
+    expect(matched[0]?.expertise?.id).toBe('exp-a');
+  });
+});

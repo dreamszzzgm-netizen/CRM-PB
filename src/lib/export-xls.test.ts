@@ -4,6 +4,7 @@ import { buildExpertiseUnifiedRows } from './expertise-unified';
 import {
   buildExpertisesExportRows,
   buildExpertisesWorkbook,
+  resolveExpertiseExportSelection,
 } from './export-xls';
 import { ZEPB_SENTINEL_UNLIMITED_DATE } from './zepb-import';
 import type {
@@ -184,6 +185,10 @@ describe('export-xls expertises workbook builder', () => {
       'Показатель': 'Всего строк в выгрузке',
       'Значение': 2,
     });
+    expect(summaryRows[1]).toMatchObject({
+      'Показатель': 'Область выгрузки',
+      'Значение': 'ООО «ПромГазСервис»',
+    });
   });
 
   it('supports visible-columns filtering and handles empty export input cleanly', () => {
@@ -210,5 +215,55 @@ describe('export-xls expertises workbook builder', () => {
       emptyWb.workbook.Sheets['Реестр Экспертиз ПБ']
     );
     expect(parsedEmpty[0]['Наименование ЗЭПБ']).toBe('Нет записей для экспорта');
+  });
+
+  it('respects visibleColumnIds order and resolves selected/filtered/all scopes', () => {
+    const unified = buildExpertiseUnifiedRows({
+      expertises: EXPERTISES,
+      zepbRegistry: ZEPB_RECORDS,
+      organizations: ORGS,
+      hazardObjects: OPOS,
+    });
+
+    const reordered = buildExpertisesExportRows(unified, {
+      columnsMode: 'visible',
+      visibleColumnIds: ['applicantName', 'conclusionNumber', 'status'],
+    });
+    expect(Object.keys(reordered[0])).toEqual([
+      '№ п/п',
+      'Наименование заявителя',
+      '№ заключения от экспертной организации',
+      'Статус',
+    ]);
+
+    const selectedScope = resolveExpertiseExportSelection({
+      scope: 'selected',
+      filteredRows: unified,
+      selectedRows: [unified[1]],
+      allRows: unified,
+      hasActiveFilters: true,
+    });
+    expect(selectedScope.rows).toEqual([unified[1]]);
+    expect(selectedScope.scopeLabel).toBe('выбранные');
+
+    const filteredScope = resolveExpertiseExportSelection({
+      scope: 'filtered',
+      filteredRows: [unified[0]],
+      selectedRows: [],
+      allRows: unified,
+      hasActiveFilters: true,
+    });
+    expect(filteredScope.rows).toEqual([unified[0]]);
+    expect(filteredScope.scopeLabel).toBe('фильтр');
+
+    const allScope = resolveExpertiseExportSelection({
+      scope: 'all',
+      filteredRows: [unified[0]],
+      selectedRows: [unified[1]],
+      allRows: unified,
+      hasActiveFilters: true,
+    });
+    expect(allScope.rows).toEqual(unified);
+    expect(allScope.scopeLabel).toBeUndefined();
   });
 });

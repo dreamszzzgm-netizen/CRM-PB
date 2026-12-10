@@ -10,6 +10,7 @@ import {
   Organization,
   Task,
   User,
+  ZepbRegistryRecord,
 } from '../types';
 
 export const EMAIL_TEMPLATE_CATEGORY_LABELS: Record<EmailTemplateCategory, string> = {
@@ -487,6 +488,7 @@ function resolveContractInfo(params: {
 
 export function buildEmailTemplateContext(params: {
   expertise?: Expertise;
+  registryRecord?: ZepbRegistryRecord;
   organization?: Organization;
   opo?: HazardObject;
   contact?: OrgContact;
@@ -494,12 +496,20 @@ export function buildEmailTemplateContext(params: {
   tasks?: Task[];
   documents?: DocumentItem[];
 }): EmailRenderContext {
-  const { expertise, organization, opo, contact, manager, tasks, documents } = params;
+  const { expertise, registryRecord, organization, opo, contact, manager, tasks, documents } =
+    params;
 
   const orgName =
-    organization?.name || expertise?.applicantName || '—';
+    organization?.name ||
+    expertise?.applicantName ||
+    registryRecord?.applicant ||
+    '—';
   const orgInn =
-    organization?.inn || expertise?.applicantInn || '—';
+    organization?.inn ||
+    expertise?.applicantInn ||
+    registryRecord?.applicantInnOrg ||
+    registryRecord?.applicantInnIp ||
+    '—';
   const orgAddress =
     organization?.actualAddress ||
     organization?.legalAddress ||
@@ -523,29 +533,66 @@ export function buildEmailTemplateContext(params: {
     org_inn: orgInn,
     org_address: orgAddress,
     contact_name: contactName,
-    client_email: contact?.email || organization?.email || '—',
+    client_email:
+      contact?.email ||
+      organization?.email ||
+      organization?.additionalEmail ||
+      '—',
     client_phone: contact?.phone || organization?.phone || '—',
     director: organization?.director || '—',
     contract_number: contract.number,
     contract_date: contract.date,
-    expertise_name: expertise?.name || '—',
-    conclusion_number: expertise?.conclusionNumber || 'б/н',
-    reg_number: expertise?.regNumber || 'не присвоен',
-    reg_date: formatRuDateSafe(expertise?.regDate),
-    end_date: formatRuDateSafe(expertise?.endDate),
+    expertise_name:
+      expertise?.name || registryRecord?.zepbName || '—',
+    conclusion_number:
+      expertise?.conclusionNumber || registryRecord?.regNumber || 'б/н',
+    reg_number:
+      expertise?.regNumber || registryRecord?.regNumber || 'не присвоен',
+    reg_date: formatRuDateSafe(expertise?.regDate || registryRecord?.regDate),
+    end_date: formatRuDateSafe(expertise?.endDate || registryRecord?.termUntil),
     opo_name:
       opo?.name ||
       expertise?.expertiseObject ||
+      registryRecord?.expertiseObject ||
       expertise?.objectCategory ||
       '—',
     opo_reg_number: opo?.regNumber || '—',
     opo_hazard_class: opo?.hazardClass || '—',
-    verdict: expertise?.verdict || '—',
+    verdict:
+      expertise?.verdict || registryRecord?.conclusionVerdict || '—',
     expert_name: expertise?.expertName || manager?.fullName || '—',
     manager_name: manager?.fullName || '',
     manager_email: manager?.email || '',
     current_date: new Date().toLocaleDateString('ru-RU'),
   };
+}
+
+export function resolvePreferredRecipientEmail(params: {
+  organization?: Organization;
+  orgContacts?: OrgContact[];
+}): { email: string; contact?: OrgContact } {
+  const { organization, orgContacts = [] } = params;
+  const orgId = organization?.id;
+  const scopedContacts = orgId
+    ? orgContacts.filter((c) => c.organizationId === orgId)
+    : [];
+  const primaryWithEmail = scopedContacts.find(
+    (c) => c.isPrimary && Boolean(c.email?.trim())
+  );
+  if (primaryWithEmail?.email?.trim()) {
+    return { email: primaryWithEmail.email.trim(), contact: primaryWithEmail };
+  }
+  const anyWithEmail = scopedContacts.find((c) => Boolean(c.email?.trim()));
+  if (anyWithEmail?.email?.trim()) {
+    return { email: anyWithEmail.email.trim(), contact: anyWithEmail };
+  }
+  if (organization?.email?.trim()) {
+    return { email: organization.email.trim() };
+  }
+  if (organization?.additionalEmail?.trim()) {
+    return { email: organization.additionalEmail.trim() };
+  }
+  return { email: '' };
 }
 
 export function resolvePlaceholderValue(
@@ -637,11 +684,33 @@ export function renderEmailTemplate(
 
 export function buildMailtoHref(params: {
   to?: string;
+  bcc?: string | string[];
   subject: string;
   body: string;
 }): string {
   const recipient = (params.to || '').trim();
+  const rawBcc = Array.isArray(params.bcc)
+    ? params.bcc
+    : params.bcc
+    ? params.bcc.split(/[,;]+/)
+    : [];
+  const seen = new Set<string>();
+  const uniqueBcc: string[] = [];
+  for (const item of rawBcc) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueBcc.push(trimmed);
+  }
+
   const queryParts: string[] = [];
+  if (uniqueBcc.length > 0) {
+    queryParts.push(
+      `bcc=${uniqueBcc.map((addr) => encodeURIComponent(addr)).join(',')}`
+    );
+  }
   if (params.subject.trim()) {
     queryParts.push(`subject=${encodeURIComponent(params.subject)}`);
   }
