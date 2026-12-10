@@ -2,65 +2,98 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #F5F7FA;
-  --foreground: #15324B;
+  --background: #F5F7FB;
+  --foreground: #0F172A;
   --card: #FFFFFF;
-  --card-foreground: #15324B;
+  --card-foreground: #0F172A;
   --popover: #FFFFFF;
-  --popover-foreground: #15324B;
-  --primary: #0358A1;
+  --popover-foreground: #0F172A;
+  --primary: #2563EB;
   --primary-foreground: #FFFFFF;
-  --secondary: #E8EFF3;
-  --secondary-foreground: #15324B;
-  --muted: #E8EFF3;
-  --muted-foreground: #345064;
-  --accent: #E8EFF3;
-  --accent-foreground: #15324B;
-  --destructive: #BA2138;
+  --secondary: #F1F5F9;
+  --secondary-foreground: #0F172A;
+  --muted: #F1F5F9;
+  --muted-foreground: #64748B;
+  --accent: #EFF6FF;
+  --accent-foreground: #1D4ED8;
+  --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
-  --border: #DFE6ED;
-  --input: #DFE6ED;
-  --ring: #0358A1;
-  --radius: 0.5rem;
+  --border: #E2E8F0;
+  --input: #E2E8F0;
+  --ring: #2563EB;
+  --radius: 0.75rem;
 
-  /* Corporate Enterprise Palette Tokens */
-  --crm-text: #15324B;
-  --crm-text-secondary: #345064;
-  --crm-primary: #0358A1;
-  --crm-primary-hover: #024785;
-  --crm-highlight: #E8EFF3;
-  --crm-canvas: #F5F7FA;
+  /* Corporate Enterprise Palette & Surface Tokens */
+  --crm-text: #0F172A;
+  --crm-text-secondary: #475569;
+  --crm-text-muted: #64748B;
+  --crm-primary: #2563EB;
+  --crm-primary-hover: #1D4ED8;
+  --crm-highlight: #EFF6FF;
+  --crm-canvas: #F5F7FB;
   --crm-surface: #FFFFFF;
-  --crm-border: #DFE6ED;
-  --crm-success: #0E7354;
-  --crm-warning: #965510;
-  --crm-danger: #BA2138;
+  --crm-border: #E2E8F0;
+  --crm-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --crm-success: #059669;
+  --crm-warning: #D97706;
+  --crm-danger: #DC2626;
+
+  /* Semantic Status Tokens */
+  --status-draft-bg: #FFFBEB;
+  --status-draft-fg: #B45309;
+  --status-issued-bg: #EFF6FF;
+  --status-issued-fg: #1D4ED8;
+  --status-registry-bg: #ECFDF5;
+  --status-registry-fg: #047857;
+  --status-overdue-bg: #FEF2F2;
+  --status-overdue-fg: #B91C1C;
+  --status-rejected-bg: #F1F5F9;
+  --status-rejected-fg: #475569;
 }
 
 .dark {
-  --background: hsl(222.2 84% 4.9%);
-  --foreground: hsl(210 40% 98%);
-  --card: hsl(222.2 47.4% 8.5%);
-  --card-foreground: hsl(210 40% 98%);
-  --popover: hsl(222.2 47.4% 8.5%);
-  --popover-foreground: hsl(210 40% 98%);
-  --primary: #3b82f6;
-  --primary-foreground: #ffffff;
-  --secondary: hsl(217.2 32.6% 17.5%);
-  --secondary-foreground: hsl(210 40% 98%);
-  --muted: hsl(217.2 32.6% 17.5%);
-  --muted-foreground: hsl(215 20.2% 65.1%);
-  --accent: hsl(217.2 32.6% 17.5%);
-  --accent-foreground: hsl(210 40% 98%);
-  --destructive: #BA2138;
-  --destructive-foreground: #ffffff;
-  --border: hsl(217.2 32.6% 17.5%);
-  --input: hsl(217.2 32.6% 17.5%);
-  --ring: #3b82f6;
+  --background: #0B1120;
+  --foreground: #F8FAFC;
+  --card: #0F172A;
+  --card-foreground: #F8FAFC;
+  --popover: #0F172A;
+  --popover-foreground: #F8FAFC;
+  --primary: #3B82F6;
+  --primary-foreground: #FFFFFF;
+  --secondary: #1E293B;
+  --secondary-foreground: #F8FAFC;
+  --muted: #1E293B;
+  --muted-foreground: #94A3B8;
+  --accent: rgba(59, 130, 246, 0.14);
+  --accent-foreground: #93C5FD;
+  --destructive: #EF4444;
+  --destructive-foreground: #FFFFFF;
+  --border: #1E293B;
+  --input: #334155;
+  --ring: #60A5FA;
+
+  --crm-text: #F8FAFC;
+  --crm-text-secondary: #CBD5E1;
+  --crm-text-muted: #94A3B8;
+  --crm-canvas: #0B1120;
+  --crm-surface: #0F172A;
+  --crm-border: #1E293B;
+  --crm-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+
+  --status-draft-bg: rgba(245, 158, 11, 0.1);
+  --status-draft-fg: #FCD34D;
+  --status-issued-bg: rgba(59, 130, 246, 0.1);
+  --status-issued-fg: #93C5FD;
+  --status-registry-bg: rgba(16, 185, 129, 0.1);
+  --status-registry-fg: #6EE7B7;
+  --status-overdue-bg: rgba(239, 68, 68, 0.1);
+  --status-overdue-fg: #FCA5A5;
+  --status-rejected-bg: rgba(100, 116, 139, 0.15);
+  --status-rejected-fg: #CBD5E1;
 }
 
 @theme inline {
-  --font-sans: 'Manrope Variable', 'Manrope', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter Variable', 'Inter', 'Manrope Variable', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -80,8 +113,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
   --radius-lg: var(--radius);
 }
 

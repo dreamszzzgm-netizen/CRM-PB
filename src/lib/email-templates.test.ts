@@ -614,3 +614,4 @@ describe('email templates storage CRUD and RBAC', () => {
     expect(ctx.opo_name).toBe('Котёл ДКВр-10');
   });
 });
+

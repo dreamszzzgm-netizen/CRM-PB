@@ -230,7 +230,7 @@ export const Header: React.FC = () => {
     const visible = getVisibleConfigItems(uiConfig.sections, currentUser.role, {
       protectAdminSettingsId: 'settings',
     });
-    const visibleSet = new Set<SectionId>(visible.map((v) => v.id));
+    const visibleSet = new Set(visible.map((v) => v.id));
 
     const usedInGroups = new Set<SectionId>();
     const groups = NAV_GROUPS.map((group) => {

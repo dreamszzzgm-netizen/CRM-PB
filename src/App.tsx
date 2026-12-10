@@ -18,7 +18,8 @@ function isDynamicImportError(error: unknown): boolean {
   );
 }
 
-function lazyWithRetry<T extends React.ComponentType<unknown>>(
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyWithRetry<T extends React.ComponentType<any>>(
   importer: () => Promise<{ default: T }>
 ): React.LazyExoticComponent<T> {
   return React.lazy(async () => {
@@ -92,8 +93,8 @@ class SectionErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="max-w-[1680px] mx-auto bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
-          <div className="text-[15px] font-semibold text-[#15324B] dark:text-slate-100">
+        <div className="w-full bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-8 text-center space-y-3">
+          <div className="text-[15px] font-semibold text-[#0F172A] dark:text-slate-100">
             Не удалось загрузить раздел
           </div>
           <p className="text-[13px] text-[#345064] dark:text-slate-400 max-w-md mx-auto">
@@ -158,10 +159,10 @@ const NpaView = lazyWithRetry(() =>
 );
 
 const MainContent: React.FC = () => {
-  const { activeTab, toasts, removeToast } = useApp();
+  const { activeTab } = useApp();
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F5F7FA] dark:bg-slate-950 text-[#15324B] dark:text-slate-100 flex flex-col md:flex-row font-sans transition-colors duration-150">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F5F7FB] dark:bg-[#0B1120] text-[#0F172A] dark:text-slate-100 flex flex-col md:flex-row font-sans transition-colors duration-150">
       <a href="#main-content" className="skip-link">
         Перейти к содержимому
       </a>
@@ -176,7 +177,7 @@ const MainContent: React.FC = () => {
           id="main-content"
           tabIndex={-1}
           aria-label="Рабочая область"
-          className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5 focus:outline-none scroll-mt-16"
+          className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-6 focus:outline-none scroll-mt-16"
         >
           <SectionErrorBoundary resetKey={activeTab}>
             <React.Suspense
@@ -223,7 +224,7 @@ const MainContent: React.FC = () => {
       </div>
 
       {/* Global Notifications Toast Container */}
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <ToastContainer />
     </div>
   );
 };

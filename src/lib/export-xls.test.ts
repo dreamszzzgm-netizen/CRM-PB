@@ -267,3 +267,4 @@ describe('export-xls expertises workbook builder', () => {
     expect(allScope.scopeLabel).toBeUndefined();
   });
 });
+

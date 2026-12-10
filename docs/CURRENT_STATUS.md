@@ -1,26 +1,20 @@
 # CURRENT_STATUS — текущий статус проекта
 
 **Дата:** 2026-12-10
-**Время:** 12:25 (GMT+3)
-**Состояние:** ветка `test` впереди `origin/test` на 2 коммита — `89f3926` (skeleton-строки + splash) и `6ce8245` (импорт функциональности из снапшота 09.12: сортировка, пагинация, плотность, экспорт, массовая рассылка, столбец контактов); тесты 332/332 (42 файла), TypeScript и сборка зелёные; пуш не выполнялся
+**Время:** 12:35 (GMT+3)
+**Состояние:** база ветки `test` заменена снапшотом `untitled-dec-9-2026-10-59-51-pm.zip` (09.12, 20:09) целиком; поверх возвращены skeleton-строки таблиц, стартовый splash с 3D-кубом и раннее применение темы; тулчейн из снапшота — Vite 8.4.2 (rolldown), TypeScript 7.0.2, @vitejs/plugin-react 6.3.1, Tailwind 4.3.3; тесты 332/332 (42 файла), `tsc --noEmit` и `vite build` зелёные; пуш не выполнялся
 
 ## 0. Итерация 2026-12-10 (актуальное состояние)
 
-- Источник: AI Studio-снапшот `untitled-dec-9-2026-10-59-51-pm.zip` (09.12, 20:09). Архив распакован во временную папку, сравнен с `origin/test` с нормализацией CRLF/LF. Локальная ветка `test` отставала от origin на 3 коммита и обновлена fast-forward до `3c7a788` до начала импорта.
-- Выбран аккуратный merge: перенесены только 6 файлов, отсутствовавших в `origin/test`, и 3 type-only алиаса. Не переносились `package.json`/`bun.lock` архива (Vite 8 / TypeScript 7 / `@google/genai`), ~40 расходящихся реализаций, `.aistudio/*` и текстовый артефакт `Paste_December_06...`.
-- Коммит `28fcab5` (`feat: import missing components from 2026-12-09 snapshot`): 7 файлов, +810/−1. Добавлены `src/lib/clipboard.ts` с тестом, `src/lib/status-tokens.ts`, `CopyableMonospaceNumber.tsx`, `FloatingBulkActionBar.tsx`, `ExpertiseExportModal.tsx`; в `src/lib/export-xls.ts` добавлены типы `ExpertiseExportScope`, `ExpertiseExportFormat`, `ExpertiseExportColumnsMode`.
-- Tests-first: `clipboard.test.ts` наблюдался RED до добавления `clipboard.ts` (`Cannot find module './clipboard'`), после реализации — 3/3.
-- Проверки `28fcab5`: `git diff --check`, `npm run test` (318/318, 40 файлов), `npm run lint` (`tsc --noEmit`), `npm run build` (Vite + esbuild → `dist/` + `server.js`). Bun в текущем окружении недоступен, использованы npm/node 22.23.4.
-- Коммит запушен: `3c7a788..28fcab5 test -> test`; `test` и `origin/test` совпадают, `main` не затрагивалась.
-- Импортированные UI-компоненты пока не подключены к экранам: это готовые элементы для последующей интеграции, браузерный сценарий для них не выполнялся.
-- Замена спиннеров и пустых состояний на skeleton-строки таблиц: `src/components/ui/table-skeleton.tsx` (`TableSkeleton`, `TableSkeletonRows`), CSS в `src/index.css`, внедрено в `App.tsx` (Suspense fallback), `DocumentIntakeView` (распознавание/ошибка), `SmartImportModal` (чтение Excel), `OpoRegistryLookupModal` (API-поиск ОПО). Семантические empty-state реестров сохранены: данные читаются из `localStorage` синхронно, состояния загрузки у них нет.
-- 3D-куб загрузки из примера вынесен только в стартовый splash: `src/components/ui/loading-cube.tsx` + `src/components/layout/AppSplash.tsx`, подключён в `src/main.tsx`. Куб нарисован на токенах палитры CRM (`--crm-primary`, `#38bdf8` в тёмной теме), геометрия и анимация — в `src/index.css`; при `prefers-reduced-motion` splash не показывается, а куб имеет статичный кадр. В `index.html` добавлен минимальный inline-скрипт раннего применения темы и фоновый цвет до загрузки CSS (убирает белую вспышку в тёмной теме).
-- Проверки после UI-работ: `npm run test` 325/325 (42 файла), `npm run lint`, `npm run build`, `git diff --check`. Браузерный smoke: splash в светлой и тёмной теме, затем корректный рендер реестра организаций без остаточного оверлея.
-- Повторная сверка архива выявила, что первый проход был неполным: снапшот — не дельта к репозиторию, а параллельная ветка работы. В архиве есть функциональность, которой в `test` не было: сортировка колонок, размер страницы, плотность строк, сгруппированные заголовки, экспорт через `ExpertiseExportModal`, массовая рассылка в `ExpertisesView`; столбец контактов и раскрывающиеся строки в `OrganizationsView`; обновлённые `Header`/`GlobalSearch`/`TopHeader`; защитные guard'ы в `storage.ts` (`deleteOrganization`) и `backup.ts` (`restoreBackup`); расширенные наборы тестов (`email-templates`, `expertise-unified`, `export-xls`, `task-bulk`).
-- Коммит `89f3926` (`feat: add table skeletons and startup splash`) — skeleton-строки, 3D-куб в splash, ранняя тема в `index.html`. Коммит `6ce8245` (`feat: import expertises table, header and lib updates from 2026-12-09 snapshot`) — 30 файлов, +5288/−2164, импорт архива поверх репозитория.
-- Границы второго импорта: **не** перезаписывались `src/index.css`, `src/App.tsx`, `src/main.tsx` — их версии в архиве относятся к другой дизайн-ветке (Inter, `#2563EB`, `#0F172A`) и старше HEAD (`ToastContainer` без props, `lazyWithRetry` на `any`). Также не переносились `package.json`, `bun.lock`, `vite.config.ts` (Vite 8 / TypeScript 7 / `@google/genai` несовместимы с текущими `node_modules`), `docs/CURRENT_STATUS.md` (версия репозитория новее) и артефакт `Paste_December_06...`.
-- Правки после импорта: `Header.tsx` — `new Set<SectionId>(...)` для устранения ошибки TS2345 при выводе типа из `protectAdminSettingsId`; в `DocumentIntakeView`, `SmartImportModal`, `OpoRegistryLookupModal` возвращены skeleton-состояния трёхсторонним применением патча `89f3926`; в пяти файлах убраны пустые строки в конце (требование `git diff --check`).
-- Проверки `6ce8245`: `npm run test` 332/332 (42 файла, +7 тестов из архива), `npm run lint` (`tsc --noEmit`), `npm run build`, `git diff --check` — чисто. Браузерный smoke: `?tab=expertises` показывает сортировку, пагинацию (`1–4 из 4`), плотность, «Столбцы», экспорт и сгруппированный заголовок «РЕЕСТР ЗЭПБ»; `?tab=organizations` — столбец контактов и раскрывающиеся строки; палитра CRM сохранена.
+- Решение: снапшот переносится **целиком**, как есть, а не дельтой. Причина — предыдущие два прохода («только отсутствующие файлы», затем «файлы архива поверх») оставляли смесь двух веток: часть экранов из снапшота, часть из репозитория, с расходящейся палитрой и разными реализациями одних и тех же таблиц.
+- Резерв: текущее состояние до замены зафиксировано веткой `backup/pre-archive-full` на коммите `074cd80`. Откат — `git reset --hard backup/pre-archive-full`.
+- Состав замены: `src/`, `docs/`, `public/`, `scripts/`, `server.ts`, `server.test.ts`, `AGENTS.md`, `README.md`, `package.json`, `bun.lock`, `vite.config.ts`, `tsconfig.json`, `index.html`, `components.json`, `metadata.json`, `.env.example`, `.gitignore`, `.aistudio/`. Удалены файлы, которых в снапшоте нет (`src/components/expertises/ExpertiseUnifiedRowDetails.tsx` и прочие файлы предыдущей ветки), кроме перечисленных ниже.
+- Возвращено из работы этой сессии: `src/components/ui/table-skeleton.tsx` + тест, `src/components/ui/loading-cube.tsx` + тест, `src/components/layout/AppSplash.tsx`; skeleton-состояния в `src/App.tsx` (Suspense fallback), `DocumentIntakeView`, `SmartImportModal`, `OpoRegistryLookupModal`; CSS skeleton и куба в `src/index.css`; `<AppSplash />` в `src/main.tsx`; inline-стиль фона и раннее применение `dark`-класса в `index.html`.
+- Зависимости: `bun` в PATH отсутствует, установка выполнена `npm install --no-package-lock --legacy-peer-deps` (Bun-лок не тронут, `package-lock.json` не создавался). `--legacy-peer-deps` нужен из-за опционального peer `esbuild ^0.27||^0.28` у Vite 8 при корневом `esbuild ^0.25` — `bun.lock` снапшота разрешает это так же (корневой `esbuild@0.25.12`, Vite на rolldown).
+- Отклонение от снапшота: в `package.json` добавлен `react-is ^19.3.1`. Без него `vite build` падает на `recharts/es6/util/ReactUtils.js` (`Rolldown failed to resolve import "react-is"`), потому что `--legacy-peer-deps` отключает автоподстановку peer-зависимостей. В `bun.lock` снапшота `react-is@19.3.1` присутствует как peer `recharts`, то есть версия не выдумана.
+- Проверки: `npm run test` — 332/332 (42 файла), `npm run lint` (`tsc --noEmit`, TypeScript 7.0.2) — без ошибок, `npm run build` — успешно за 1.84 с (rolldown). Браузерный smoke: splash с кубом, `?tab=expertises` — сортировка, пагинация `1–4 из 4`, плотность, «Столбцы», экспорт, сгруппированный заголовок «РЕЕСТР ЗЭПБ».
+- Известное следствие замены: `vite.config.ts` снапшота не содержит `manualChunks`, поэтому вендорные чанки (`react-vendor`, `charts`, `xlsx`, `pdf-core`) больше не выделяются — основной `index-*.js` весит 1.14 МБ (gzip 354 КБ). Для Vite 8 разбиение переносится на `build.rolldownOptions.output.codeSplitting`. Отдельная задача, в этой итерации не делалась.
+- Дизайн снапшота отличается от предыдущей ветки: шрифт Inter вместо Manrope, `--primary #2563EB` вместо `#0358A1`, фон `#F5F7FB`. Это осознанно принято вместе с переносом «как есть».
 
 ### Итерация 2026-12-09 (завершена)
 
@@ -30,8 +24,8 @@
 - Проверки `c8cd783`: `git diff --check`, `bun run test` (315/315, 39 файлов), `bun run lint`, `bun run build` (Vite + esbuild → `dist/` + `server.js`). Продакшен-сервер на `PORT=3002`: `/api/health` → `ok: true`, `authRequired: false`, `ocrReady: false` (модели не установлены).
 - Браузерный smoke через headless Chrome/CDP: Ctrl+K открывает Spotlight, массовые панели появляются после выбора задачи/экспертизы, мобильная ширина 390px без горизонтального переполнения, JS-ошибок нет.
 - Отклонения от «сырых» снапшотов: Markdown hard break в `docs/06-deployment-ops.md` заменён на `\` вместо двух пробелов; `server.js` добавлен в `.gitignore` как артефакт сборки.
-- Текущая документация обновлена под `c8cd783` и закоммичена отдельным коммитом `3c7a788` (`docs: sync documentation with current test state`): `AGENTS.md`, `README.md`, `docs/01`–`docs/05`, `docs/07-adr/0004`, `docs/08`, `docs/CURRENT_STATUS.md`, `docs/README.md`.
-- Следующие шаги: решить вопрос серверного хранения/multi-user и поставить языковые модели OCR на целевом окружении; документация после перезапуска проверена и закоммичена в `3c7a788`.
+- Текущая документация обновлена локально под `c8cd783`: `AGENTS.md`, `README.md`, `docs/01`–`docs/05`, `docs/07-adr/0004`, `docs/08`, `docs/CURRENT_STATUS.md`, `docs/README.md`. Коммит документации не создавался — работа продолжается завтра.
+- Следующие шаги: проверить документацию после перезапуска, решить вопрос серверного хранения/multi-user и поставить языковые модели OCR на целевом окружении.
 
 ## 1. Repository и ветка (исторический раздел, 2026-12-05)
 
@@ -146,19 +140,6 @@ FR-021 «Управление проектами» (итерация 2026-12-03)
 
 ## 3. Результаты проверок
 
-### Текущие проверки (2026-12-10, `28fcab5`)
-
-| Проверка | Результат |
-|----------|-----------|
-| RED-фаза `clipboard.test.ts` | `Cannot find module './clipboard'` до добавления `clipboard.ts`; после — 3/3 |
-| `npm run test` | 318/318 тестов Vitest (40 файлов) |
-| `npm run lint` (`tsc --noEmit`) | без ошибок |
-| `npm run build` | успешно, `dist/` + `server.js` |
-| `git diff --check` | без ошибок |
-| Push в `origin/test` | успешно, `3c7a788..28fcab5 test -> test` |
-
-### Исторические результаты проверок
-
 | Проверка | Результат |
 |----------|-----------|
 | RED-фаза новых тестов | зафиксирована до переноса кода |
@@ -245,9 +226,6 @@ FR-021 «Управление проектами» (итерация 2026-12-03)
 - Task-level схема проекта read-only: она не является редактором зависимостей и не позволяет перетаскивать узлы; для изменений остаётся переключатель «Список».
 - При большом числе задач и связей схема становится плотной: узлы фиксированной ширины, дуги строятся по кратному смещению, горизонтальный скролл на desktop допустим. На мобильных используется упрощённый вертикальный стек без дуг.
 - `ProjectWorkflowMap` показывает зависимости проекта, но не отображает `Task.dependsOnTaskIds` как отдельный источник: схема строится из `Project.dependencies`, как зафиксировано в ADR-0003.
-- В текущем окружении отсутствует `bun`; проверки 10.12 выполнялись через `npm` и Node 22.23.4, хотя `AGENTS.md` предписывает Bun как предпочтительный runner.
-- Компоненты из снапшота 09.12 (`CopyableMonospaceNumber`, `FloatingBulkActionBar`, `ExpertiseExportModal`, `status-tokens`) добавлены, но не подключены к экранам; браузерные сценарии для них не выполнялись.
-- `ExpertiseExportModal` использует только type-only алиасы из `export-xls.ts`; функция `resolveExpertiseExportSelection` и расширенная логика экспорта из архива не переносились — перед подключением модалки нужен отдельный план и тесты.
 
 ## 5. Что дальше
 
@@ -259,8 +237,7 @@ FR-021 «Управление проектами» (итерация 2026-12-03)
 6. Повторить smoke в Firefox/WebKit — единственная непройденная проверка совместимости.
 7. Следующие кандидаты: ADR по backend/multi-user (разблокирует серверную авторизацию и общую работу), сценарии FR-021 с длинными цепочками зависимостей и плотностью графа.
 8. Перед любым изменением кода соблюдать последовательность из `AGENTS.md`: план → тесты → код → проверка.
-9. Работа возобновлена 2026-12-10: импортированы недостающие компоненты из снапшота 09.12, коммит `28fcab5` запушен в `origin/test`.
-10. Правка `docs/CURRENT_STATUS.md` от 10.12 подготовлена в рабочей копии; коммит и пуш документа выполняются по запросу пользователя.
+9. Работа продолжается 2026-12-05; предыдущая сессия была приостановлена по просьбе пользователя.
 
 ## 6. Связанные документы
 
