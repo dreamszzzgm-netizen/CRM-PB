@@ -1,8 +1,8 @@
 # CURRENT_STATUS — текущий статус проекта
 
 **Дата:** 2026-12-10
-**Время:** 10:22 (GMT+3)
-**Состояние:** ветка `test` совпадает с `origin/test` на `28fcab5`; клиентская CRM дополнена наполняемыми справочниками, массовыми действиями и Spotlight, добавлен локальный Express-шлюз распознавания с HTTP API; из альтернативного снапшота от 09.12 перенесены недостающие UI-хелперы; тесты 318/318 (40 файлов), TypeScript и сборка зелёные; документация синхронизирована коммитом `3c7a788`, обновление статуса от 10.12 подготовлено в рабочей копии
+**Время:** 12:25 (GMT+3)
+**Состояние:** ветка `test` впереди `origin/test` на 2 коммита — `89f3926` (skeleton-строки + splash) и `6ce8245` (импорт функциональности из снапшота 09.12: сортировка, пагинация, плотность, экспорт, массовая рассылка, столбец контактов); тесты 332/332 (42 файла), TypeScript и сборка зелёные; пуш не выполнялся
 
 ## 0. Итерация 2026-12-10 (актуальное состояние)
 
@@ -16,6 +16,11 @@
 - Замена спиннеров и пустых состояний на skeleton-строки таблиц: `src/components/ui/table-skeleton.tsx` (`TableSkeleton`, `TableSkeletonRows`), CSS в `src/index.css`, внедрено в `App.tsx` (Suspense fallback), `DocumentIntakeView` (распознавание/ошибка), `SmartImportModal` (чтение Excel), `OpoRegistryLookupModal` (API-поиск ОПО). Семантические empty-state реестров сохранены: данные читаются из `localStorage` синхронно, состояния загрузки у них нет.
 - 3D-куб загрузки из примера вынесен только в стартовый splash: `src/components/ui/loading-cube.tsx` + `src/components/layout/AppSplash.tsx`, подключён в `src/main.tsx`. Куб нарисован на токенах палитры CRM (`--crm-primary`, `#38bdf8` в тёмной теме), геометрия и анимация — в `src/index.css`; при `prefers-reduced-motion` splash не показывается, а куб имеет статичный кадр. В `index.html` добавлен минимальный inline-скрипт раннего применения темы и фоновый цвет до загрузки CSS (убирает белую вспышку в тёмной теме).
 - Проверки после UI-работ: `npm run test` 325/325 (42 файла), `npm run lint`, `npm run build`, `git diff --check`. Браузерный smoke: splash в светлой и тёмной теме, затем корректный рендер реестра организаций без остаточного оверлея.
+- Повторная сверка архива выявила, что первый проход был неполным: снапшот — не дельта к репозиторию, а параллельная ветка работы. В архиве есть функциональность, которой в `test` не было: сортировка колонок, размер страницы, плотность строк, сгруппированные заголовки, экспорт через `ExpertiseExportModal`, массовая рассылка в `ExpertisesView`; столбец контактов и раскрывающиеся строки в `OrganizationsView`; обновлённые `Header`/`GlobalSearch`/`TopHeader`; защитные guard'ы в `storage.ts` (`deleteOrganization`) и `backup.ts` (`restoreBackup`); расширенные наборы тестов (`email-templates`, `expertise-unified`, `export-xls`, `task-bulk`).
+- Коммит `89f3926` (`feat: add table skeletons and startup splash`) — skeleton-строки, 3D-куб в splash, ранняя тема в `index.html`. Коммит `6ce8245` (`feat: import expertises table, header and lib updates from 2026-12-09 snapshot`) — 30 файлов, +5288/−2164, импорт архива поверх репозитория.
+- Границы второго импорта: **не** перезаписывались `src/index.css`, `src/App.tsx`, `src/main.tsx` — их версии в архиве относятся к другой дизайн-ветке (Inter, `#2563EB`, `#0F172A`) и старше HEAD (`ToastContainer` без props, `lazyWithRetry` на `any`). Также не переносились `package.json`, `bun.lock`, `vite.config.ts` (Vite 8 / TypeScript 7 / `@google/genai` несовместимы с текущими `node_modules`), `docs/CURRENT_STATUS.md` (версия репозитория новее) и артефакт `Paste_December_06...`.
+- Правки после импорта: `Header.tsx` — `new Set<SectionId>(...)` для устранения ошибки TS2345 при выводе типа из `protectAdminSettingsId`; в `DocumentIntakeView`, `SmartImportModal`, `OpoRegistryLookupModal` возвращены skeleton-состояния трёхсторонним применением патча `89f3926`; в пяти файлах убраны пустые строки в конце (требование `git diff --check`).
+- Проверки `6ce8245`: `npm run test` 332/332 (42 файла, +7 тестов из архива), `npm run lint` (`tsc --noEmit`), `npm run build`, `git diff --check` — чисто. Браузерный smoke: `?tab=expertises` показывает сортировку, пагинацию (`1–4 из 4`), плотность, «Столбцы», экспорт и сгруппированный заголовок «РЕЕСТР ЗЭПБ»; `?tab=organizations` — столбец контактов и раскрывающиеся строки; палитра CRM сохранена.
 
 ### Итерация 2026-12-09 (завершена)
 
