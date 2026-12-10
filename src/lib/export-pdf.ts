@@ -2,26 +2,27 @@ import { jsPDF } from 'jspdf';
 import { Organization, HazardObject, Expertise, DocumentItem, Task, User } from '../types';
 import { TASK_TYPE_LABELS, EXPERTISE_LIFECYCLE_LABELS } from './checklist-templates';
 import { getExpertiseTypeLabel } from './expertise-draft';
+import { escapeHtml } from './html-escape';
 
 /**
- * Creates and triggers a print/save document dialog with rich Russian Cyrillic typography,
- * official government-styled header, stamps, signatures, and structured tables.
+ * Builds the HTML of the organization safety passport.
+ * Exported for tests: every user-controlled value must pass through `escapeHtml`
+ * before it reaches `document.write` in a same-origin window.
  */
-export function exportOrganizationPassportPDF(
+export function buildOrganizationPassportHtml(
   org: Organization,
   opos: HazardObject[],
   expertises: Expertise[],
   documents: DocumentItem[]
-) {
-  const printWindow = window.open('', '_blank');
-  if (!printWindow) return;
+): string {
+  const today = escapeHtml(new Date().toLocaleDateString('ru-RU'));
 
-  const html = `
+  return `
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>Паспорт промышленной безопасности — ${org.name}</title>
+  <title>Паспорт промышленной безопасности — ${escapeHtml(org.name)}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; margin: 40px; color: #1e293b; background: #fff; font-size: 13px; line-height: 1.5; }
     .header { border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: flex-start; }
@@ -65,7 +66,7 @@ export function exportOrganizationPassportPDF(
       <p class="subtitle">Сведения об организации, опасных производственных объектах и действующих экспертизах</p>
     </div>
     <div style="text-align: right;">
-      <span class="badge">Дата выгрузки: ${new Date().toLocaleDateString('ru-RU')}</span>
+      <span class="badge">Дата выгрузки: ${today}</span>
       <div style="font-size: 11px; color: #64748b; margin-top: 4px;">Система ПБ-Эксперт CRM</div>
     </div>
   </div>
@@ -73,27 +74,27 @@ export function exportOrganizationPassportPDF(
   <div class="info-grid">
     <div class="info-item">
       <span class="info-label">Организация (Эксплуатирующая)</span>
-      <span class="info-val">${org.name}</span>
+      <span class="info-val">${escapeHtml(org.name)}</span>
     </div>
     <div class="info-item">
       <span class="info-label">Организационно-правовая форма</span>
-      <span class="info-val">${org.legalForm || 'Не указана'}</span>
+      <span class="info-val">${escapeHtml(org.legalForm) || 'Не указана'}</span>
     </div>
     <div class="info-item">
       <span class="info-label">ИНН / КПП</span>
-      <span class="info-val">${org.inn}</span>
+      <span class="info-val">${escapeHtml(org.inn)}</span>
     </div>
     <div class="info-item">
       <span class="info-label">Юридический / Фактический адрес</span>
-      <span class="info-val">${org.address || 'Не указан'}</span>
+      <span class="info-val">${escapeHtml(org.address) || 'Не указан'}</span>
     </div>
     <div class="info-item">
       <span class="info-label">Контакты</span>
-      <span class="info-val">${org.phone || '—'} | ${org.email || '—'}</span>
+      <span class="info-val">${escapeHtml(org.phone) || '—'} | ${escapeHtml(org.email) || '—'}</span>
     </div>
     <div class="info-item">
       <span class="info-label">Ответственное контактное лицо</span>
-      <span class="info-val">${org.contactPerson || '—'}</span>
+      <span class="info-val">${escapeHtml(org.contactPerson) || '—'}</span>
     </div>
     <div class="info-item">
       <span class="info-label">Всего ОПО в реестре</span>
@@ -117,10 +118,10 @@ export function exportOrganizationPassportPDF(
         ${opos.map((o, idx) => `
           <tr>
             <td>${idx + 1}</td>
-            <td><strong>${o.name}</strong></td>
-            <td><code>${o.regNumber || '—'}</code></td>
-            <td><span class="hazard-pill hazard-${o.hazardClass}">${o.hazardClass} класс</span></td>
-            <td>${o.address || '—'}</td>
+            <td><strong>${escapeHtml(o.name)}</strong></td>
+            <td><code>${escapeHtml(o.regNumber) || '—'}</code></td>
+            <td><span class="hazard-pill hazard-${escapeHtml(o.hazardClass)}">${escapeHtml(o.hazardClass)} класс</span></td>
+            <td>${escapeHtml(o.address) || '—'}</td>
           </tr>
         `).join('')}
       </tbody>
@@ -145,12 +146,12 @@ export function exportOrganizationPassportPDF(
         ${expertises.map((e, idx) => `
           <tr>
             <td>${idx + 1}</td>
-            <td><strong>${e.conclusionNumber || 'б/н'}</strong></td>
-            <td>${e.name}</td>
-            <td>${getExpertiseTypeLabel(e.type)}</td>
-            <td><code>${e.regNumber || 'На оформлении'}</code></td>
-            <td>до ${new Date(e.endDate).toLocaleDateString('ru-RU')}</td>
-            <td>${e.expertName}</td>
+            <td><strong>${escapeHtml(e.conclusionNumber) || 'б/н'}</strong></td>
+            <td>${escapeHtml(e.name)}</td>
+            <td>${escapeHtml(getExpertiseTypeLabel(e.type))}</td>
+            <td><code>${escapeHtml(e.regNumber) || 'На оформлении'}</code></td>
+            <td>до ${escapeHtml(new Date(e.endDate).toLocaleDateString('ru-RU'))}</td>
+            <td>${escapeHtml(e.expertName)}</td>
           </tr>
         `).join('')}
       </tbody>
@@ -176,10 +177,10 @@ export function exportOrganizationPassportPDF(
           return `
             <tr>
               <td>${idx + 1}</td>
-              <td><strong>${d.docType}</strong></td>
-              <td>${d.fileName}</td>
-              <td>${d.date ? new Date(d.date).toLocaleDateString('ru-RU') : '—'}</td>
-              <td>${d.endDate ? new Date(d.endDate).toLocaleDateString('ru-RU') : 'Бессрочно'}</td>
+              <td><strong>${escapeHtml(d.docType)}</strong></td>
+              <td>${escapeHtml(d.fileName)}</td>
+              <td>${d.date ? escapeHtml(new Date(d.date).toLocaleDateString('ru-RU')) : '—'}</td>
+              <td>${d.endDate ? escapeHtml(new Date(d.endDate).toLocaleDateString('ru-RU')) : 'Бессрочно'}</td>
               <td><span class="${isExp ? 'status-warn' : 'status-ok'}">${isExp ? 'Просрочен' : 'Действует'}</span></td>
             </tr>
           `;
@@ -194,7 +195,7 @@ export function exportOrganizationPassportPDF(
       ___________________ / ___________________
     </div>
     <div class="sign-col">
-      М.П. &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Дата: ${new Date().toLocaleDateString('ru-RU')} г.
+      М.П. &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Дата: ${today} г.
     </div>
   </div>
 
@@ -205,6 +206,22 @@ export function exportOrganizationPassportPDF(
 </body>
 </html>
   `;
+}
+
+/**
+ * Creates and triggers a print/save document dialog with rich Russian Cyrillic typography,
+ * official government-styled header, stamps, signatures, and structured tables.
+ */
+export function exportOrganizationPassportPDF(
+  org: Organization,
+  opos: HazardObject[],
+  expertises: Expertise[],
+  documents: DocumentItem[]
+) {
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) return;
+
+  const html = buildOrganizationPassportHtml(org, opos, expertises, documents);
 
   printWindow.document.open();
   printWindow.document.write(html);
@@ -212,21 +229,20 @@ export function exportOrganizationPassportPDF(
 }
 
 /**
- * Creates and prints a single Task / Expertise Card summary
+ * Builds the HTML of a single task / expertise card.
+ * Exported for tests: see `buildOrganizationPassportHtml` for the escaping contract.
  */
-export function exportTaskPassportPDF(task: Task, org?: Organization) {
-  const printWindow = window.open('', '_blank');
-  if (!printWindow) return;
-
+export function buildTaskPassportHtml(task: Task, org?: Organization): string {
   const typeInfo = TASK_TYPE_LABELS[task.taskType] || { label: task.taskType };
   const lifeCycle = task.expertiseStatus ? EXPERTISE_LIFECYCLE_LABELS[task.expertiseStatus] : null;
+  const today = escapeHtml(new Date().toLocaleDateString('ru-RU'));
 
-  const html = `
+  return `
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>Карточка задачи — ${task.title}</title>
+  <title>Карточка задачи — ${escapeHtml(task.title)}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 40px; color: #1e293b; font-size: 13px; line-height: 1.5; }
     .header { border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 20px; }
@@ -248,38 +264,38 @@ export function exportTaskPassportPDF(task: Task, org?: Organization) {
 
   <div class="header">
     <div style="font-size: 11px; color: #64748b;">ПБ-ЭКСПЕРТ CRM | КАРТОЧКА ЗАДАЧИ И ЭКСПЕРТИЗЫ</div>
-    <h1 class="title">${task.title}</h1>
-    <div>Тип: <strong>${typeInfo.label}</strong> | Приоритет: <strong>${task.priority.toUpperCase()}</strong></div>
+    <h1 class="title">${escapeHtml(task.title)}</h1>
+    <div>Тип: <strong>${escapeHtml(typeInfo.label)}</strong> | Приоритет: <strong>${escapeHtml(task.priority).toUpperCase()}</strong></div>
   </div>
 
   <div class="card">
     <div class="grid">
       <div>
         <div class="label">Заказчик (Организация)</div>
-        <div class="val">${org?.name || '—'} (ИНН: ${org?.inn || '—'})</div>
+        <div class="val">${escapeHtml(org?.name) || '—'} (ИНН: ${escapeHtml(org?.inn) || '—'})</div>
       </div>
       <div>
         <div class="label">Дедлайн выполнения</div>
-        <div class="val">${task.deadline ? new Date(task.deadline).toLocaleDateString('ru-RU') : '—'}</div>
+        <div class="val">${task.deadline ? escapeHtml(new Date(task.deadline).toLocaleDateString('ru-RU')) : '—'}</div>
       </div>
       <div>
         <div class="label">Номер экспертизы</div>
-        <div class="val">${task.expertiseNumber || 'Не присвоен'}</div>
+        <div class="val">${escapeHtml(task.expertiseNumber) || 'Не присвоен'}</div>
       </div>
       <div>
         <div class="label">Статус экспертизы</div>
-        <div class="val">${lifeCycle ? lifeCycle.label : task.status}</div>
+        <div class="val">${escapeHtml(lifeCycle ? lifeCycle.label : task.status)}</div>
       </div>
       <div>
         <div class="label">Рег. номер Ростехнадзора</div>
-        <div class="val">${task.registryNumber || '—'}</div>
+        <div class="val">${escapeHtml(task.registryNumber) || '—'}</div>
       </div>
       <div>
         <div class="label">Дата внесения в реестр</div>
-        <div class="val">${task.registryDate || '—'}</div>
+        <div class="val">${escapeHtml(task.registryDate) || '—'}</div>
       </div>
     </div>
-    ${task.description ? `<div style="margin-top: 12px;"><div class="label">Описание работ</div><div style="margin-top: 4px;">${task.description}</div></div>` : ''}
+    ${task.description ? `<div style="margin-top: 12px;"><div class="label">Описание работ</div><div style="margin-top: 4px;">${escapeHtml(task.description)}</div></div>` : ''}
   </div>
 
   <h3 style="margin: 20px 0 10px 0;">Контрольный чек-лист этапов</h3>
@@ -287,22 +303,33 @@ export function exportTaskPassportPDF(task: Task, org?: Organization) {
     ${task.checklist && task.checklist.length > 0 ? task.checklist.map((item, idx) => `
       <div class="checklist-item">
         <span class="checkbox ${item.isChecked ? 'checked' : ''}">${item.isChecked ? '✓' : ''}</span>
-        <span><strong>Шаг ${idx + 1}:</strong> ${item.text}</span>
+        <span><strong>Шаг ${idx + 1}:</strong> ${escapeHtml(item.text)}</span>
       </div>
     `).join('') : '<p>Чек-лист не сформирован.</p>'}
   </div>
 
   <div style="margin-top: 40px; font-size: 11px; color: #94a3b8; text-align: center;">
-    ПБ-Эксперт CRM • Создано: ${new Date().toLocaleDateString('ru-RU')}
+    ПБ-Эксперт CRM • Создано: ${today}
   </div>
 </body>
 </html>
   `;
+}
+
+/**
+ * Creates and prints a single Task / Expertise Card summary
+ */
+export function exportTaskPassportPDF(task: Task, org?: Organization) {
+  const printWindow = window.open('', '_blank');
+  if (!printWindow) return;
+
+  const html = buildTaskPassportHtml(task, org);
 
   printWindow.document.open();
   printWindow.document.write(html);
   printWindow.document.close();
 }
+
 
 export interface TaskAnalyticsReportInput {
   periodLabel: string;

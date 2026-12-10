@@ -24,6 +24,7 @@ import {
   getTasks,
   getZepbRegistry,
   importZepbRegistry,
+  resetToDemoData,
   saveDocument,
   saveExpertise,
   saveHazardObject,
@@ -33,7 +34,7 @@ import {
   setCurrentUser,
   subscribeStorage,
 } from './storage';
-import { INITIAL_USERS } from './mock-data';
+import { INITIAL_ORGANIZATIONS, INITIAL_TASKS, INITIAL_USERS } from './mock-data';
 
 class MemoryStorage implements Storage {
   private map = new Map<string, string>();
@@ -859,5 +860,82 @@ describe('CRUD задач', () => {
     expect(() => bulkUpdateTasksAssignee([t2.id], INITIAL_USERS[0].id)).toThrow();
     expect(() => bulkDeleteTasks([t2.id])).toThrow();
     expect(getTasks()).toHaveLength(1);
+  });
+});
+
+describe('ролевые проверки storage', () => {
+  it('запрещает viewer базовые мутации организаций и задач и не меняет данные', () => {
+    const org = saveOrganization({ name: 'Тестовая организация', inn: '7700000000' });
+    const task = saveTask({ title: 'Тестовая задача', organizationId: org.id });
+    const orgSnapshot = storage.getItem(STORAGE_KEYS.ORGANIZATIONS);
+    const taskSnapshot = storage.getItem(STORAGE_KEYS.TASKS);
+
+    setCurrentUser({ ...INITIAL_USERS[0], id: 'viewer-test', role: 'viewer' });
+
+    expect(() => saveOrganization({ ...org, name: 'Изменено' })).toThrow(/режиме просмотра/);
+    expect(() => deleteOrganization(org.id)).toThrow(/режиме просмотра/);
+    expect(() => saveTask({ ...task, title: 'Изменено' })).toThrow(/режиме просмотра/);
+    expect(() => deleteTask(task.id)).toThrow(/режиме просмотра/);
+
+    expect(storage.getItem(STORAGE_KEYS.ORGANIZATIONS)).toBe(orgSnapshot);
+    expect(storage.getItem(STORAGE_KEYS.TASKS)).toBe(taskSnapshot);
+  });
+});
+
+describe('resetToDemoData', () => {
+  it('перезаписывает каждый объявленный ключ, включая ранее пропущенные', () => {
+    const sentinel = JSON.stringify({ stale: true });
+    for (const key of Object.values(STORAGE_KEYS)) {
+      storage.setItem(key, sentinel);
+    }
+
+    resetToDemoData();
+
+    for (const key of Object.values(STORAGE_KEYS)) {
+      expect(storage.getItem(key)).not.toBe(sentinel);
+      expect(storage.getItem(key)).not.toBeNull();
+    }
+    // Сравниваем сырые значения: геттеры пересчитывают производные счётчики
+    // (expiredDocs / expiredExpertise) относительно текущей даты.
+    expect(JSON.parse(storage.getItem(STORAGE_KEYS.ORGANIZATIONS)!)).toEqual(
+      INITIAL_ORGANIZATIONS
+    );
+    expect(JSON.parse(storage.getItem(STORAGE_KEYS.TASKS)!)).toEqual(INITIAL_TASKS);
+    expect(getZepbRegistry()).toEqual([]);
+    expect(getOrgContacts()).toEqual([]);
+  });
+
+  it('пишет запись аудита в той же атомарной пачке', () => {
+    resetToDemoData();
+
+    const [entry] = getAuditLogs();
+    expect(entry?.action).toBe('reset');
+    expect(entry?.entityType).toBe('storage');
+    expect(entry?.entityId).toBe('demo-data');
+  });
+
+  it('не даёт viewer сбросить данные и не меняет хранилище', () => {
+    const snapshot = storage.getItem(STORAGE_KEYS.TASKS);
+    setCurrentUser({ ...INITIAL_USERS[0], id: 'viewer-test', role: 'viewer' });
+
+    expect(() => resetToDemoData()).toThrow(/режиме просмотра/);
+    expect(storage.getItem(STORAGE_KEYS.TASKS)).toBe(snapshot);
+  });
+
+  it('откатывает все ключи при отказе записи', () => {
+    const before = new Map(
+      Object.values(STORAGE_KEYS).map((key) => [key, storage.getItem(key)] as const)
+    );
+    const failingKey = Object.values(STORAGE_KEYS).at(-1)!;
+    const originalSetItem = storage.setItem.bind(storage);
+    storage.setItem = (key: string, value: string) => {
+      if (key === failingKey) throw new Error('quota exceeded');
+      originalSetItem(key, value);
+    };
+
+    expect(() => resetToDemoData()).toThrow(StorageWriteError);
+    for (const [key, value] of before) {
+      expect(storage.getItem(key)).toBe(value);
+    }
   });
 });

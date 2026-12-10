@@ -139,6 +139,8 @@ bun install
 bun run dev
 ```
 
+`bun install` — единственная поддерживаемая команда установки: `bun.lock` фиксирует все версии, включая peer-зависимости (`react-is`, `esbuild`). При установке через npm используйте `npm install --no-package-lock --legacy-peer-deps`: корневой `esbuild@^0.28` и опциональный peer Vite 8 требуют этого флага, а второй lock-файл в репозитории не нужен.
+
 После запуска откройте в браузере:
 
 **http://localhost:3000**

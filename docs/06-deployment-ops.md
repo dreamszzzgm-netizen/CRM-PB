@@ -23,9 +23,9 @@
 
 ```mermaid
 flowchart LR
-    Dev["Разработчик / Сервер"] --> Install["npm install"]
-    Install --> DevSrv["npm run dev\n(tsx server.ts, port 3000)"]
-    Install --> Build["npm run build\n→ dist/ + server.js"]
+    Dev["Разработчик / Сервер"] --> Install["bun install"]
+    Install --> DevSrv["bun run dev\n(tsx server.ts, port 3000)"]
+    Install --> Build["bun run build\n→ dist/ + server.js"]
     Build --> ProdSrv["NODE_ENV=production npm start\n(или npm run start:bundle)"]
     DevSrv --> Browser["Браузер"]
     ProdSrv --> Browser

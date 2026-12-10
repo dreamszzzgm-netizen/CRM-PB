@@ -634,24 +634,31 @@ function timingSafeBearerEquals(authHeader: string | undefined, expectedToken: s
   return crypto.timingSafeEqual(providedHash, expectedHash);
 }
 
-class JobConcurrencyLimiter {
+interface QueuedJob {
+  resolve: () => void;
+  reject: (err: Error) => void;
+  settled: boolean;
+}
+
+export class JobConcurrencyLimiter {
   private readonly maxConcurrent: number;
   private readonly maxQueue: number;
   private active = 0;
-  private queue: Array<{
-    resolve: () => void;
-    reject: (err: Error) => void;
-    settled: boolean;
-  }> = [];
+  private queue: QueuedJob[] = [];
 
   constructor(maxConcurrent: number, maxQueue: number) {
     this.maxConcurrent = maxConcurrent;
     this.maxQueue = maxQueue;
   }
 
+  /** Количество живых ожидающих задач — отменённые записи не учитываются. */
+  get queueLength(): number {
+    return this.queue.filter((entry) => !entry.settled).length;
+  }
+
   async run<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
     if (this.active >= this.maxConcurrent) {
-      if (this.queue.length >= this.maxQueue) {
+      if (this.queueLength >= this.maxQueue) {
         throw new RecognitionLimitError(
           'Сервер распознавания перегружен, повторите попытку чуть позже',
           503,
@@ -659,47 +666,53 @@ class JobConcurrencyLimiter {
         );
       }
       await new Promise<void>((resolve, reject) => {
-        const entry = {
-          resolve,
-          reject,
+        // В очередь кладётся тот же объект, который удаляет onAbort.
+        // Раньше здесь создавался второй объект, и отменённые задачи оставались в очереди.
+        const entry: QueuedJob = {
+          resolve: () => {},
+          reject: () => {},
           settled: false,
         };
         const onAbort = () => {
+          entry.reject(new RecognitionTimeoutError());
+        };
+        entry.resolve = () => {
           if (entry.settled) return;
           entry.settled = true;
+          signal.removeEventListener('abort', onAbort);
           this.queue = this.queue.filter((item) => item !== entry);
-          reject(new RecognitionTimeoutError());
+          resolve();
+        };
+        entry.reject = (err: Error) => {
+          if (entry.settled) return;
+          entry.settled = true;
+          signal.removeEventListener('abort', onAbort);
+          this.queue = this.queue.filter((item) => item !== entry);
+          reject(err);
         };
         if (signal.aborted) {
           onAbort();
           return;
         }
         signal.addEventListener('abort', onAbort, { once: true });
-        this.queue.push({
-          resolve: () => {
-            if (entry.settled) return;
-            entry.settled = true;
-            signal.removeEventListener('abort', onAbort);
-            resolve();
-          },
-          reject: (err: Error) => {
-            if (entry.settled) return;
-            entry.settled = true;
-            signal.removeEventListener('abort', onAbort);
-            reject(err);
-          },
-          settled: false,
-        });
+        this.queue.push(entry);
       });
     }
+
+    if (signal.aborted) throw new RecognitionTimeoutError();
 
     this.active += 1;
     try {
       return await fn();
     } finally {
       this.active -= 1;
-      const next = this.queue.shift();
-      if (next) next.resolve();
+      // Пропускаем отменённые записи, иначе следующий живой запрос не проснётся.
+      while (this.queue.length > 0) {
+        const next = this.queue.shift()!;
+        if (next.settled) continue;
+        next.resolve();
+        break;
+      }
     }
   }
 }

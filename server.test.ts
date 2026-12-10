@@ -7,7 +7,9 @@ import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import * as XLSX from 'xlsx';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createApp, type CreateAppOptions } from './server';
+// Явно .ts: собранный server.js в корне перехватывает резолв './server'
+// и не экспортирует внутренние классы.
+import { JobConcurrencyLimiter, createApp, type CreateAppOptions } from './server.ts';
 
 const tempDirs: string[] = [];
 const activeServers: Server[] = [];
@@ -382,5 +384,77 @@ describe('HTTP API сервера и лимиты парсинга', () => {
     } finally {
       child.kill('SIGTERM');
     }
+  });
+});
+
+describe('JobConcurrencyLimiter', () => {
+  it('удаляет отменённую запись и будит следующую живую задачу', async () => {
+    const limiter = new JobConcurrencyLimiter(1, 3);
+    const runningController = new AbortController();
+    let releaseFirst!: () => void;
+    const first = limiter.run(runningController.signal, () =>
+      new Promise<string>((resolve) => {
+        releaseFirst = () => resolve('first');
+      })
+    );
+
+    const cancelledController = new AbortController();
+    const cancelled = limiter.run(cancelledController.signal, async () => 'cancelled');
+    expect(limiter.queueLength).toBe(1);
+    cancelledController.abort();
+    await expect(cancelled).rejects.toThrow();
+    expect(limiter.queueLength).toBe(0);
+
+    let thirdStarted = false;
+    const third = limiter.run(new AbortController().signal, async () => {
+      thirdStarted = true;
+      return 'third';
+    });
+    releaseFirst();
+    await expect(first).resolves.toBe('first');
+    await expect(third).resolves.toBe('third');
+    expect(thirdStarted).toBe(true);
+    expect(limiter.queueLength).toBe(0);
+  });
+
+  it('не запускает работу, если сигнал отменён до получения слота', async () => {
+    const limiter = new JobConcurrencyLimiter(1, 3);
+    let releaseFirst!: () => void;
+    const first = limiter.run(new AbortController().signal, () =>
+      new Promise<void>((resolve) => {
+        releaseFirst = () => resolve();
+      })
+    );
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    const queued = limiter.run(preAborted.signal, async () => {
+      throw new Error('work should not start');
+    });
+    await expect(queued).rejects.toThrow();
+    expect(limiter.queueLength).toBe(0);
+
+    releaseFirst();
+    await first;
+  });
+
+  it('не считает отменённые записи в лимите очереди', async () => {
+    const limiter = new JobConcurrencyLimiter(1, 1);
+    let releaseFirst!: () => void;
+    const first = limiter.run(new AbortController().signal, () =>
+      new Promise<void>((resolve) => {
+        releaseFirst = () => resolve();
+      })
+    );
+
+    const a = new AbortController();
+    const queued = limiter.run(a.signal, async () => 'queued');
+    a.abort();
+    await expect(queued).rejects.toThrow();
+
+    const replacement = limiter.run(new AbortController().signal, async () => 'replacement');
+    releaseFirst();
+    await first;
+    await expect(replacement).resolves.toBe('replacement');
   });
 });

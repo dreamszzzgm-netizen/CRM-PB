@@ -573,7 +573,9 @@ export const SettingsView: React.FC = () => {
             <PearlButton
               variant="danger"
               size="sm"
+              disabled={isReadOnly}
               onClick={() => {
+                if (isReadOnly) return;
                 if (window.confirm('Сбросить базу данных к демонстрационному набору?')) {
                   resetData();
                 }

@@ -669,6 +669,9 @@ export const saveOrganization = (
 ): Organization => {
   const list = getOrganizations();
   const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять организации');
+  }
   const isNew = !org.id;
   const existing = !isNew ? list.find((item) => item.id === org.id) : undefined;
 
@@ -744,6 +747,9 @@ export const deleteOrganization = (id: string) => {
   const list = getOrganizations();
   const org = list.find((o) => o.id === id);
   const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять организации');
+  }
   const nowIso = new Date().toISOString();
 
   // 1. Remove organization and clear dangling parentOrganizationId on child orgs
@@ -1590,6 +1596,9 @@ export const getTaskById = (id: string): Task | undefined => {
 export const saveTask = (taskData: Partial<Task> & { title: string; organizationId: string }): Task => {
   const list = getTasks();
   const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может изменять задачи');
+  }
   const isNew = !taskData.id;
   const existingTask = !isNew ? list.find((t) => t.id === taskData.id) : undefined;
 
@@ -1841,6 +1850,9 @@ export const deleteTask = (id: string) => {
   const list = getTasks();
   const item = list.find((t) => t.id === id);
   const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может удалять задачи');
+  }
 
   const updates: Array<{ key: string; value: unknown }> = [
     { key: STORAGE_KEYS.TASKS, value: list.filter((t) => t.id !== id) },
@@ -4096,31 +4108,79 @@ export const resetUiConfig = (): UiConfigState => {
   return defaults;
 };
 
+/**
+ * Default value for every declared storage key. Kept in one place so a new key
+ * cannot silently survive a reset with stale user data.
+ */
+function buildResetDefaults(): Record<string, unknown> {
+  const defaults: Record<string, unknown> = {
+    [STORAGE_KEYS.USERS]: INITIAL_USERS,
+    [STORAGE_KEYS.ORGANIZATIONS]: INITIAL_ORGANIZATIONS,
+    [STORAGE_KEYS.ORG_CONTACTS]: [],
+    [STORAGE_KEYS.HAZARD_OBJECTS]: INITIAL_HAZARD_OBJECTS,
+    [STORAGE_KEYS.DOCUMENTS]: INITIAL_DOCUMENTS,
+    [STORAGE_KEYS.EXPERTISES]: INITIAL_EXPERTISES,
+    [STORAGE_KEYS.TASKS]: INITIAL_TASKS,
+    [STORAGE_KEYS.PROJECTS]: [],
+    [STORAGE_KEYS.COMMENTS]: [],
+    [STORAGE_KEYS.HISTORY]: [],
+    [STORAGE_KEYS.NUMBERING]: INITIAL_EXPERTISE_NUMBERING,
+    [STORAGE_KEYS.PROJECT_TEMPLATES]: PREDEFINED_PROJECT_TEMPLATES,
+    [STORAGE_KEYS.AUDIT_LOGS]: INITIAL_AUDIT_LOGS,
+    [STORAGE_KEYS.SETTINGS]: INITIAL_NOTIFICATION_SETTINGS,
+    [STORAGE_KEYS.IMPORT_REPORTS]: [],
+    [STORAGE_KEYS.ZEPB_REGISTRY]: [],
+    [STORAGE_KEYS.UI_CONFIG]: getDefaultUiConfig(),
+    [STORAGE_KEYS.CURRENT_USER]: INITIAL_USERS[0],
+    [STORAGE_KEYS.NPA_DOCS]: INITIAL_NPA_DOCS,
+    [STORAGE_KEYS.NPA_DICTIONARIES]: INITIAL_NPA_DICTIONARIES,
+    [STORAGE_KEYS.NOMENCLATURE_ITEMS]: INITIAL_NOMENCLATURE_ITEMS,
+    [STORAGE_KEYS.DOCX_TEMPLATES]: INITIAL_DOCX_TEMPLATES,
+    [STORAGE_KEYS.CALENDAR_EVENTS]: [],
+    [STORAGE_KEYS.CALENDAR_TASK_COLORS]: getDefaultTaskTypeColors(),
+    [STORAGE_KEYS.EMAIL_TEMPLATES]: INITIAL_EMAIL_TEMPLATES,
+    [STORAGE_KEYS.DOCUMENT_LIBRARY]: [],
+    [STORAGE_KEYS.EXPERT_ORG_PROFILE]: DEFAULT_EXPERT_ORG_PROFILE,
+    [STORAGE_KEYS.EXPERT_ORG_EMPLOYEES]: [],
+    [STORAGE_KEYS.NOTIFICATIONS]: [],
+    [STORAGE_KEYS.INTAKE_HISTORY]: [],
+    [STORAGE_KEYS.REFERENCE_DICTIONARIES]: INITIAL_REFERENCE_DICTIONARIES,
+  };
+
+  const missing = Object.values(STORAGE_KEYS).filter((key) => !(key in defaults));
+  if (missing.length > 0) {
+    throw new Error(`Для сброса не заданы значения ключей: ${missing.join(', ')}`);
+  }
+  return defaults;
+}
+
+/**
+ * Resets every declared storage key to its demo value in one atomic batch.
+ * The audit entry is written inside the same batch so a failed write rolls
+ * back both the data and the log. Viewers cannot reset the workspace.
+ */
 export const resetToDemoData = () => {
-  localStorage.setItem(STORAGE_KEYS.ORGANIZATIONS, JSON.stringify(INITIAL_ORGANIZATIONS));
-  localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
-  localStorage.setItem(STORAGE_KEYS.HAZARD_OBJECTS, JSON.stringify(INITIAL_HAZARD_OBJECTS));
-  localStorage.setItem(STORAGE_KEYS.DOCUMENTS, JSON.stringify(INITIAL_DOCUMENTS));
-  localStorage.setItem(STORAGE_KEYS.EXPERTISES, JSON.stringify(INITIAL_EXPERTISES));
-  localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(INITIAL_TASKS));
-  localStorage.setItem(STORAGE_KEYS.PROJECTS, JSON.stringify([]));
-  localStorage.setItem(STORAGE_KEYS.NUMBERING, JSON.stringify(INITIAL_EXPERTISE_NUMBERING));
-  localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(INITIAL_AUDIT_LOGS));
-  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(INITIAL_NOTIFICATION_SETTINGS));
-  localStorage.setItem(STORAGE_KEYS.NPA_DICTIONARIES, JSON.stringify(INITIAL_NPA_DICTIONARIES));
-  localStorage.setItem(STORAGE_KEYS.NPA_DOCS, JSON.stringify(INITIAL_NPA_DOCS));
-  localStorage.setItem(STORAGE_KEYS.NOMENCLATURE_ITEMS, JSON.stringify(INITIAL_NOMENCLATURE_ITEMS));
-  localStorage.setItem(STORAGE_KEYS.DOCX_TEMPLATES, JSON.stringify(INITIAL_DOCX_TEMPLATES));
-  localStorage.setItem(STORAGE_KEYS.EMAIL_TEMPLATES, JSON.stringify(INITIAL_EMAIL_TEMPLATES));
-  localStorage.setItem(STORAGE_KEYS.DOCUMENT_LIBRARY, JSON.stringify([]));
-  localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_PROFILE, JSON.stringify(DEFAULT_EXPERT_ORG_PROFILE));
-  localStorage.setItem(STORAGE_KEYS.EXPERT_ORG_EMPLOYEES, JSON.stringify([]));
-  localStorage.setItem(STORAGE_KEYS.INTAKE_HISTORY, JSON.stringify([]));
-  localStorage.setItem(
-    STORAGE_KEYS.REFERENCE_DICTIONARIES,
-    JSON.stringify(INITIAL_REFERENCE_DICTIONARIES)
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может сбрасывать данные');
+  }
+
+  const defaults = buildResetDefaults();
+  const auditLogs = appendAuditEntry(INITIAL_AUDIT_LOGS, {
+    userId: currentUser.id,
+    username: currentUser.username,
+    action: 'reset',
+    entityType: 'storage',
+    entityId: 'demo-data',
+    details: 'Сброс всех данных к демонстрационному набору',
+  });
+
+  writeStorageBatch(
+    Object.values(STORAGE_KEYS).map((key) => ({
+      key,
+      value: key === STORAGE_KEYS.AUDIT_LOGS ? auditLogs : defaults[key],
+    }))
   );
-  notifyListeners();
 };
 
 // ==================== СПРАВОЧНИК НПА (Раздел 2) ====================
