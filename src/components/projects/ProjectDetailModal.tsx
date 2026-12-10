@@ -26,7 +26,6 @@ import {
 } from '../../lib/checklist-templates';
 import { PearlButton } from '@/components/ui/pearl-button';
 import { TableScrollArea } from '@/components/ui/table-scroll-area';
-import { TaskDialog } from '../tasks/TaskDialog';
 import { ProjectFormDialog } from './ProjectFormDialog';
 import { ProjectStatusDialog } from './ProjectStatusDialog';
 import { ProjectWorkflowMap } from './ProjectWorkflowMap';
@@ -122,9 +121,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
     documents,
     auditLogs,
     currentUser,
-    selectedTaskId,
     setSelectedTaskId,
-    isNewTaskOpen,
     setIsNewTaskOpen,
     createOrUpdateTask,
     addProjectTask,
@@ -1309,14 +1306,6 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
             setProjectStatus(project.id, statusDialog, reason);
             setStatusDialog(null);
           }
-        }}
-      />
-      <TaskDialog
-        isOpen={isNewTaskOpen}
-        taskIdToEdit={selectedTaskId}
-        onClose={() => {
-          setIsNewTaskOpen(false);
-          setSelectedTaskId(null);
         }}
       />
     </div>

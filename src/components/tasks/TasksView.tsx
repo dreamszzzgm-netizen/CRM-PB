@@ -38,7 +38,6 @@ import {
   ExpertiseEmailModal,
   type ExpertiseBulkEmailTarget,
 } from '../expertises/ExpertiseEmailModal';
-import { TaskDialog } from './TaskDialog';
 import { TaskDetailPanel } from './TaskDetailPanel';
 import { ProjectTemplateModal } from './ProjectTemplateModal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
@@ -53,9 +52,7 @@ export const TasksView: React.FC = () => {
     expertises,
     hazardObjects,
     users,
-    selectedTaskId,
     setSelectedTaskId,
-    isNewTaskOpen,
     setIsNewTaskOpen,
     openNewTaskDialog,
     isProjectTemplateOpen,
@@ -598,16 +595,6 @@ export const TasksView: React.FC = () => {
           }}
         />
       )}
-
-      {/* Task Edit / Create Dialog */}
-      <TaskDialog
-        isOpen={isNewTaskOpen || !!selectedTaskId}
-        taskIdToEdit={selectedTaskId}
-        onClose={() => {
-          setIsNewTaskOpen(false);
-          setSelectedTaskId(null);
-        }}
-      />
 
       {/* Project Template Modal */}
       <ProjectTemplateModal

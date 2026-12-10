@@ -4,6 +4,7 @@ import { Header } from './components/layout/Header';
 import { TopHeader } from './components/layout/TopHeader';
 import { ToastContainer } from './components/common/Toast';
 import { TableSkeleton } from './components/ui/table-skeleton';
+import { TaskDialog } from './components/tasks/TaskDialog';
 
 const CHUNK_RELOAD_KEY = 'pb_chunk_reload_ts';
 
@@ -159,7 +160,13 @@ const NpaView = lazyWithRetry(() =>
 );
 
 const MainContent: React.FC = () => {
-  const { activeTab } = useApp();
+  const {
+    activeTab,
+    isNewTaskOpen,
+    setIsNewTaskOpen,
+    selectedTaskId,
+    setSelectedTaskId,
+  } = useApp();
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#F5F7FB] dark:bg-[#0B1120] text-[#0F172A] dark:text-slate-100 flex flex-col md:flex-row font-sans transition-colors duration-150">
@@ -225,6 +232,16 @@ const MainContent: React.FC = () => {
 
       {/* Global Notifications Toast Container */}
       <ToastContainer />
+
+      {/* Global task create/edit dialog: accessible from any section or card */}
+      <TaskDialog
+        isOpen={isNewTaskOpen || !!selectedTaskId}
+        taskIdToEdit={selectedTaskId}
+        onClose={() => {
+          setIsNewTaskOpen(false);
+          setSelectedTaskId(null);
+        }}
+      />
     </div>
   );
 };
