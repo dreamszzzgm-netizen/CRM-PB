@@ -129,10 +129,14 @@ const COLUMN_ID_TO_HEADER: Record<string, string> = {
   linkedZepb: 'Привязано записей ЗЭПБ',
 };
 
+export type ExpertiseExportScope = 'filtered' | 'selected' | 'all';
+export type ExpertiseExportFormat = 'xlsx' | 'csv';
+export type ExpertiseExportColumnsMode = 'full' | 'visible';
+
 export interface ExportExpertisesOptions {
   scopeLabel?: string;
   sheetName?: string;
-  columnsMode?: 'full' | 'visible';
+  columnsMode?: ExpertiseExportColumnsMode;
   visibleColumnIds?: string[];
 }
 
