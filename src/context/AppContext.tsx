@@ -109,7 +109,7 @@ import {
   saveUiConfig as saveStorageUiConfig,
   resetUiConfig as resetStorageUiConfig,
   importZepbRegistry as importStorageZepbRegistry,
-  linkZepbRegistryRecord as linkStorageZepbRegistryRecord,
+  createOrganizationsFromZepb as createStorageOrganizationsFromZepb,
   deleteZepbRegistryRecord as deleteStorageZepbRegistryRecord,
   saveNpaDocument as saveStorageNpaDocument,
   saveNpaDictionaries as saveStorageNpaDictionaries,
@@ -152,6 +152,7 @@ import {
 import { getDefaultUiConfig, getVisibleConfigItems } from '../lib/ui-config';
 import { PROJECT_STATUS_META } from '../lib/project-management';
 import { ZepbParsedRow } from '../lib/zepb-import';
+import type { ZepbOrgCreateInput } from '../lib/zepb-org-sync';
 import {
   buildRegistryApplicationValues,
   getMissingRegistryApplicationFields,
@@ -328,7 +329,9 @@ interface AppContextType {
     rows: ZepbParsedRow[],
     fileName: string
   ) => { report: ImportReport; added: number; updated: number; duplicates: number; errors: number };
-  linkZepbToExpertise: (recordId: string, expertiseId: string | null) => void;
+  createOrganizationsFromZepb: (
+    candidates: ReadonlyArray<ZepbOrgCreateInput>
+  ) => { created: Organization[]; skippedExisting: number; skippedInvalid: number };
   deleteZepbRecord: (recordId: string) => void;
   applyTemplate: (templateId: string, orgId: string, assigneeId?: string) => Task[];
   createProject: (input: CreateProjectInput) => { project: Project; tasks: Task[]; created: boolean };
@@ -1175,15 +1178,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return res;
   };
 
-  const linkZepbToExpertise = (recordId: string, expertiseId: string | null) => {
-    const updated = linkStorageZepbRegistryRecord(recordId, expertiseId);
-    if (updated) {
+  const createOrganizationsFromZepb = (
+    candidates: ReadonlyArray<ZepbOrgCreateInput>
+  ) => {
+    const res = createStorageOrganizationsFromZepb(candidates);
+    if (res.created.length > 0) {
+      const skippedText =
+        res.skippedExisting > 0 ? `, уже в базе: ${res.skippedExisting}` : '';
       addToast({
-        type: expertiseId ? 'success' : 'info',
-        title: expertiseId ? 'Запись реестра ЗЭПБ привязана' : 'Привязка снята',
-        message: `Рег. № ${updated.regNumber}`,
+        type: 'success',
+        title: `Добавлено организаций: ${res.created.length}`,
+        message:
+          res.created.length === 1
+            ? `${res.created[0].name} (ИНН: ${res.created[0].inn})${skippedText}`
+            : `База организаций пополнена из реестра ЗЭПБ${skippedText}`,
+      });
+    } else if (res.skippedExisting > 0) {
+      addToast({
+        type: 'info',
+        title: 'Новых организаций не добавлено',
+        message: `Все выбранные организации (${res.skippedExisting}) уже присутствуют в базе`,
       });
     }
+    return res;
   };
 
   const deleteZepbRecord = (recordId: string) => {
@@ -1698,7 +1715,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         bulkUpdateExpertisesStatus,
         bulkDeleteExpertisesAndRegistry,
         importZepbRecords,
-        linkZepbToExpertise,
+        createOrganizationsFromZepb,
         deleteZepbRecord,
         applyTemplate,
         createProject,

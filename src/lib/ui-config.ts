@@ -175,8 +175,7 @@ export const DEFAULT_TABLES_CONFIG: Record<TableConfigId, AccessConfigItem<strin
     { id: 'zepbName', label: 'Наименование ЗЭПБ', enabled: false, order: 17, hiddenForRoles: [] },
     { id: 'expertOrgName', label: 'Наименование экспертной организации', enabled: false, order: 18, hiddenForRoles: [] },
     { id: 'exclusionDate', label: 'Дата исключения из реестра', enabled: false, order: 19, hiddenForRoles: [] },
-    { id: 'linkedZepb', label: 'Привязано ЗЭПБ', enabled: false, order: 20, hiddenForRoles: [] },
-    { id: 'actions', label: 'Действия', enabled: true, order: 21, hiddenForRoles: [] },
+    { id: 'actions', label: 'Действия', enabled: true, order: 20, hiddenForRoles: [] },
   ],
   expertises_zepb: [
     { id: 'expand', label: 'Карточка (развернуть)', enabled: true, order: 1, hiddenForRoles: [] },
@@ -197,8 +196,7 @@ export const DEFAULT_TABLES_CONFIG: Record<TableConfigId, AccessConfigItem<strin
     { id: 'zepbName', label: 'Наименование ЗЭПБ', enabled: true, order: 16, hiddenForRoles: [] },
     { id: 'expertOrgName', label: 'Наименование Экспертной организации', enabled: true, order: 17, hiddenForRoles: [] },
     { id: 'exclusionDate', label: 'Дата исключения из реестра', enabled: true, order: 18, hiddenForRoles: [] },
-    { id: 'binding', label: 'Привязка к экспертизе', enabled: true, order: 19, hiddenForRoles: [] },
-    { id: 'actions', label: 'Действия', enabled: true, order: 20, hiddenForRoles: [] },
+    { id: 'actions', label: 'Действия', enabled: true, order: 19, hiddenForRoles: [] },
   ],
 };
 

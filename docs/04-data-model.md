@@ -1,8 +1,8 @@
 # 04. Модель данных
 
-**Версия:** 0.4
+**Версия:** 0.5
 
-**Статус:** Фактическая модель на ветке `test`, по состоянию на 2026-12-09; добавлены наполняемые справочники и правила согласованности записи
+**Статус:** Фактическая модель на ветке `test`, по состоянию на 2026-12-10; добавлены наполняемые справочники, правила согласованности записи и создание организаций из ЗЭПБ без привязки к экспертизе
 
 ## 1. Обзор хранилищ
 
@@ -67,7 +67,6 @@ erDiagram
     TASK ||--o{ TASK_CHECKLIST_ITEM : подзадачи
     TASK ||--o| EXPERTISE : expertiseId
     EXPERTISE ||--o{ EXPERTISE_PARTICIPANT : participants
-    ZEPB_RECORD ||--o| EXPERTISE : linkedExpertiseId
     PROJECT ||--o{ PROJECT_STAGE : содержит
     PROJECT ||--o{ PROJECT_DEPENDENCY : определяет
     PROJECT_TEMPLATE ||--o| PROJECT : шаблон
@@ -90,7 +89,7 @@ erDiagram
 | `HazardObject` | `id`, `organizationId`, `name`, `regNumber`, `factoryNumber`, `hazardClass` | Связь с организацией по `organizationId`; регистрационные номера не переписываются догадками |
 | `Expertise` | `id`, `organizationId`, `hazardObjectId?`, `name`, `type`, `date`, `term`, `endDate`, `expertName`, `conclusionNumber?`, `regNumber?`, `regDate?`, `verdict?`, `expertiseObject?`, `participants?` | `type` — один из пяти актуальных значений ТУ/ЗС/ТП/ДК/ДЛ; старые значения не мигрируются и помечаются «устаревший тип». Источник истины срока — `endDate`, `term` выводится из дат. Номер и дата регистрации не генерируются при создании карточки |
 | `ExpertiseParticipant` | `id`, `fullName`, `role`, `certificateType?`, `certificateNumber?` | Сертификат берётся от первого редактируемого участника |
-| `ZepbRegistryRecord` | `regNumber`, `regDate`, `erulNumber`, `applicant`, `applicantInnIp`, `applicantInnOrg`, `termUntil`, `zepbName`, `expertiseObject`, `expertOrgName`, `expertOrgInn`, `conclusionVerdict`, `conclusionNumber`, `signingDate`, `exclusionDate`, `registryStatus?`, `tempNumber?`, `linkedExpertiseId?`, `importBatchId?` | Регистрационный номер — ключ дедупликации; ИНН сохраняются как строки, включая ведущие нули. `termUntil = 9999-01-01` означает «Бессрочно». Привязка к экспертизе — отдельное ручное действие; запись не создаёт карточку `Expertise` |
+| `ZepbRegistryRecord` | `regNumber`, `regDate`, `erulNumber`, `applicant`, `applicantInnIp`, `applicantInnOrg`, `termUntil`, `zepbName`, `expertiseObject`, `expertOrgName`, `expertOrgInn`, `conclusionVerdict`, `conclusionNumber`, `signingDate`, `exclusionDate`, `registryStatus?`, `tempNumber?`, `importBatchId?` | Регистрационный номер — ключ дедупликации; ИНН сохраняются как строки, включая ведущие нули. `termUntil = 9999-01-01` означает «Бессрочно». Привязки к экспертизе нет: по решению пользователя из записи создаётся только карточка `Organization` через предпросмотр с проверкой ИНН; ОПО не создаются |
 | `NomenclatureItem` | `id`, `index`, `title`, `prefix`, `docType`, `taskType?`, `nextSequence`, `retentionPeriod`, `status`, `history` | `status` — `active` или `archived`. Номер собирается только из полной пары `prefix` + `index`; архивные позиции не используются |
 | `DocxTemplate` | `id`, `name`, `bodyTemplate`, `placeholders`, `scope`, `taskTypes` | Шаблон заявления строится динамически из 26 полей |
 | `AuditLog` | `id`, `createdAt`, `userId`, `username`, `action`, `entityType`, `entityId`, `details`, `changes?` | Пишется через `logAudit()`, журнал ограничен 200 записями |
@@ -161,6 +160,7 @@ erDiagram
 - Запись может завершиться ошибкой из-за лимита браузера или конфликта вкладок: пользователь видит `StorageWriteError` / `StorageConflictError`, а массовая операция не оставляет частичные изменения.
 - Сервер распознавания не является источником истины для данных CRM и не хранит загруженные файлы.
 - Роли закрывают действия в UI и функциях хранилища, но не обеспечивают серверную изоляцию данных.
-- `deleteExpertise`/`deleteOrganization` не очищают `linkedExpertiseId` в реестре: такие записи показываются как импортированные с предупреждением.
+- Удалённые поля привязки ЗЭПБ к экспертизе (`linkedExpertiseId`, `linkedAt`, `linkedByUserId`) в старых записях localStorage игнорируются: интерфейс и операции с реестром их не используют.
+- Создание организации из ЗЭПБ не создаёт `HazardObject`: ОПО добавляется отдельно через обычный сценарий карточки организации.
 - Даты вида `YYYY-MM-DD` в сводной полосе организаций разбираются как локальная полночь; в карточках организаций остаётся прежний разбор через UTC — на границе «сегодня» возможно расхождение показателей.
 - Прогресс и статусы проектов пересчитываются на клиенте при операциях с задачами; при большом объёме данных это линейный проход по задачам.

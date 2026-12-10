@@ -91,7 +91,6 @@ export function exportTasksXLS(tasks: Task[], organizations: Organization[], use
 
 const EXPERTISE_SOURCE_LABEL: Record<ExpertiseUnifiedRow['source'], string> = {
   own: 'Своя',
-  merged: 'Своя + импорт',
   imported: 'Импорт',
 };
 
@@ -126,7 +125,6 @@ const COLUMN_ID_TO_HEADER: Record<string, string> = {
   zepbName: 'Наименование ЗЭПБ',
   expertOrgName: 'Наименование Экспертной организации',
   exclusionDate: 'Дата исключения из реестра',
-  linkedZepb: 'Привязано записей ЗЭПБ',
 };
 
 export type ExpertiseExportScope = 'filtered' | 'selected' | 'all';
@@ -231,7 +229,6 @@ export function buildExpertisesExportRows(
       'Наименование Экспертной организации': row.fields.expertOrgName || '—',
       'Статус реестра': row.fields.registryStatus || '—',
       'Дата исключения из реестра': exportDate(row.fields.exclusionDate),
-      'Привязано записей ЗЭПБ': row.registryRecords.length,
     };
 
     if (!orderedHeaders || orderedHeaders.length <= 1) {
@@ -282,7 +279,6 @@ export function buildExpertisesWorkbook(
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
 
   const ownCount = rows.filter((r) => r.source === 'own').length;
-  const mergedCount = rows.filter((r) => r.source === 'merged').length;
   const importedCount = rows.filter((r) => r.source === 'imported').length;
   const registeredCount = rows.filter(
     (r) => r.status.tone === 'registered' || Boolean(r.fields.regNumber)
@@ -305,7 +301,6 @@ export function buildExpertisesWorkbook(
         ]
       : []),
     { Показатель: 'Свои экспертизы (CRM)', Значение: ownCount },
-    { Показатель: 'Склеено (CRM + реестр ЗЭПБ)', Значение: mergedCount },
     { Показатель: 'Импортированные записи (ЗЭПБ)', Значение: importedCount },
     { Показатель: 'С регистрационным номером РТН', Значение: registeredCount },
     { Показатель: 'С истёкшим сроком действия', Значение: expiredCount },

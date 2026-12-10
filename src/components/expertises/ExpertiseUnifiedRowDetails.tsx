@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, ExternalLink, Trash2, Unlink } from 'lucide-react';
+import { Building2, ExternalLink, Trash2 } from 'lucide-react';
 import type { ExpertiseUnifiedRow } from '../../lib/expertise-unified';
 import { getExpertiseTypeLabel } from '../../lib/expertise-draft';
 import { formatZepbDate, isZepbUnlimitedDate } from '../../lib/zepb-import';
@@ -8,7 +8,6 @@ import { ZepbRecordFieldsGrid } from './ZepbRecordFieldsGrid';
 interface ExpertiseUnifiedRowDetailsProps {
   row: ExpertiseUnifiedRow;
   canEdit: boolean;
-  onUnlinkRecord: (recordId: string) => void;
   onDeleteRecord: (recordId: string) => void;
   onOpenOrganization: (organizationId: string) => void;
 }
@@ -36,7 +35,6 @@ const formatTerm = (value: string): string =>
 export const ExpertiseUnifiedRowDetails: React.FC<ExpertiseUnifiedRowDetailsProps> = ({
   row,
   canEdit,
-  onUnlinkRecord,
   onDeleteRecord,
   onOpenOrganization,
 }) => {
@@ -105,17 +103,6 @@ export const ExpertiseUnifiedRowDetails: React.FC<ExpertiseUnifiedRowDetailsProp
                   </div>
                   {canEdit && (
                     <div className="flex items-center gap-1.5">
-                      {record.linkedExpertiseId && (
-                        <button
-                          type="button"
-                          onClick={() => onUnlinkRecord(record.id)}
-                          className="pearl-btn pearl-btn-secondary h-7 px-2 rounded-md text-[11px]"
-                          title="Отвязать запись от экспертизы"
-                        >
-                          <Unlink className="w-3 h-3 relative z-10" />
-                          <span className="relative z-10">Отвязать</span>
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() => onDeleteRecord(record.id)}

@@ -603,9 +603,6 @@ export interface ZepbRegistryRecord {
   registryStatus?: string; // Статус (из расширенной выгрузки)
   tempNumber?: string; // Временный №
   tempNumberDate?: string; // Дата присвоения ВР №
-  linkedExpertiseId?: string; // Ручная привязка к существующей Expertise (без изменения Expertise)
-  linkedAt?: string;
-  linkedByUserId?: string;
   importBatchId?: string;
   importedAt: string;
   updatedAt: string;

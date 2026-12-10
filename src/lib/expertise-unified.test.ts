@@ -103,11 +103,8 @@ describe('buildExpertiseUnifiedRows — базовые случаи', () => {
     expect(rows).toEqual([]);
     expect(countExpertiseUnifiedRows(rows)).toEqual({
       total: 0,
-      ownOnly: 0,
-      merged: 0,
-      imported: 0,
       own: 0,
-      dangling: 0,
+      imported: 0,
     });
   });
 
@@ -148,8 +145,8 @@ describe('buildExpertiseUnifiedRows — базовые случаи', () => {
   });
 });
 
-describe('buildExpertiseUnifiedRows — склейка', () => {
-  it('склеивает экспертизу и привязанную запись, отдавая приоритет CRM', () => {
+describe('buildExpertiseUnifiedRows — раздельное хранение и сопоставление организаций по ИНН', () => {
+  it('не склеивает записи ЗЭПБ с экспертизами CRM и отображает их как независимые строки', () => {
     const rows = build({
       expertises: [
         makeExpertise({
@@ -161,7 +158,6 @@ describe('buildExpertiseUnifiedRows — склейка', () => {
       zepbRegistry: [
         makeRecord({
           id: 'zepb-1',
-          linkedExpertiseId: 'exp-1',
           regNumber: 'ZEPB-REG-9',
           conclusionNumber: 'ZEPB-999',
           erulNumber: 'ЕРУЛ-777',
@@ -170,47 +166,44 @@ describe('buildExpertiseUnifiedRows — склейка', () => {
       ],
     });
 
-    expect(rows).toHaveLength(1);
-    expect(rows[0].source).toBe('merged');
-    expect(rows[0].registryRecords).toHaveLength(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].source).toBe('own');
     expect(rows[0].fields.regNumber).toBe('CRM-REG-1');
-    expect(rows[0].fields.conclusionNumber).toBe('CRM-001');
-    expect(rows[0].fields.erulNumber).toBe('ЕРУЛ-777');
-    expect(rows[0].fields.exclusionDate).toBe('2026-05-01');
+    expect(rows[1].source).toBe('imported');
+    expect(rows[1].fields.regNumber).toBe('ZEPB-REG-9');
+    expect(rows[1].fields.erulNumber).toBe('ЕРУЛ-777');
+    expect(rows[1].fields.exclusionDate).toBe('2026-05-01');
   });
 
-  it('схлопывает несколько привязок к одной экспертизе в одну строку', () => {
+  it('сопоставляет организацию для импортированных записей ЗЭПБ по ИНН (включая ведущие нули)', () => {
+    const org = makeOrganization({
+      id: 'org-leading',
+      name: 'ООО «ГазПром»',
+      inn: '0077012345',
+    });
+
     const rows = build({
-      expertises: [makeExpertise({ id: 'exp-1' })],
+      organizations: [org],
       zepbRegistry: [
-        makeRecord({ id: 'zepb-2', regNumber: 'R-2', linkedExpertiseId: 'exp-1' }),
-        makeRecord({ id: 'zepb-1', regNumber: 'R-1', linkedExpertiseId: 'exp-1' }),
+        makeRecord({
+          id: 'zepb-matched',
+          applicant: 'ООО «ГазПром (из выписки)»',
+          applicantInnOrg: '0077012345',
+        }),
+        makeRecord({
+          id: 'zepb-unmatched',
+          regNumber: 'R-2',
+          applicant: 'ООО «Неизвестная»',
+          applicantInnOrg: '9988776655',
+        }),
       ],
     });
 
-    expect(rows).toHaveLength(1);
-    expect(rows[0].registryRecords).toHaveLength(2);
-    expect(rows[0].primaryRegistryRecord?.id).toBe('zepb-2');
-    expect(rows[0].fields.regNumber).toBe('R-2');
-
-    const counts = countExpertiseUnifiedRows(rows);
-    expect(counts.merged).toBe(1);
-    expect(counts.total).toBe(1);
-  });
-
-  it('показывает запись с привязкой на удалённую экспертизу как импортированную', () => {
-    const rows = build({
-      zepbRegistry: [makeRecord({ id: 'zepb-1', linkedExpertiseId: 'exp-missing' })],
-    });
-
-    expect(rows).toHaveLength(1);
-    expect(rows[0].source).toBe('imported');
-    expect(rows[0].danglingLink).toBe(true);
-
-    const counts = countExpertiseUnifiedRows(rows);
-    expect(counts.dangling).toBe(1);
-    expect(counts.own).toBe(0);
-    expect(filterExpertiseUnifiedRows(rows, { source: 'own' })).toEqual([]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].organization?.id).toBe('org-leading');
+    expect(rows[0].fields.applicantName).toBe('ООО «ГазПром»');
+    expect(rows[1].organization).toBeUndefined();
+    expect(rows[1].fields.applicantName).toBe('ООО «Неизвестная»');
   });
 });
 
@@ -220,10 +213,8 @@ describe('счётчики и фильтры', () => {
       expertises: [
         makeExpertise({ id: 'exp-own-1' }),
         makeExpertise({ id: 'exp-own-2', status: 'registered' }),
-        makeExpertise({ id: 'exp-merged' }),
       ],
       zepbRegistry: [
-        makeRecord({ id: 'zepb-linked', linkedExpertiseId: 'exp-merged' }),
         makeRecord({ id: 'zepb-free-1', regNumber: 'FREE-1' }),
         makeRecord({ id: 'zepb-free-2', regNumber: 'FREE-2', exclusionDate: '2026-06-01' }),
       ],
@@ -235,35 +226,29 @@ describe('счётчики и фильтры', () => {
     const counts = countExpertiseUnifiedRows(rows);
 
     expect(counts).toEqual({
-      total: 5,
-      ownOnly: 2,
-      merged: 1,
+      total: 4,
+      own: 2,
       imported: 2,
-      own: 3,
-      dangling: 0,
     });
-    expect(counts.total).toBe(counts.ownOnly + counts.merged + counts.imported);
-    expect(counts.own).toBe(counts.ownOnly + counts.merged);
+    expect(counts.total).toBe(counts.own + counts.imported);
     expect(filterExpertiseUnifiedRows(rows, { source: 'all' })).toHaveLength(counts.total);
     expect(
       countUnifiedRows(
-        [makeExpertise({ id: 'exp-own-1' }), makeExpertise({ id: 'exp-own-2' }), makeExpertise({ id: 'exp-merged' })],
+        [makeExpertise({ id: 'exp-own-1' }), makeExpertise({ id: 'exp-own-2' })],
         [
-          makeRecord({ id: 'zepb-linked', linkedExpertiseId: 'exp-merged' }),
           makeRecord({ id: 'zepb-free-1', regNumber: 'FREE-1' }),
           makeRecord({ id: 'zepb-free-2', regNumber: 'FREE-2' }),
         ]
       )
-    ).toBe(5);
+    ).toBe(4);
   });
 
-  it('фильтрует по источнику: свои включают склейку, импорт — только непривязанные', () => {
+  it('фильтрует по источнику: свои и импортированные раздельно', () => {
     const rows = mixedRows();
 
     expect(filterExpertiseUnifiedRows(rows, { source: 'own' }).map((row) => row.key)).toEqual([
       'exp:exp-own-1',
       'exp:exp-own-2',
-      'exp:exp-merged',
     ]);
     expect(filterExpertiseUnifiedRows(rows, { source: 'imported' }).map((row) => row.key)).toEqual([
       'zepb:zepb-free-1',
@@ -274,19 +259,19 @@ describe('счётчики и фильтры', () => {
   it('ищет по ЕРУЛ, ИНН с ведущими нулями, названию в кавычках и ФИО эксперта', () => {
     const rows = mixedRows();
 
-    expect(filterExpertiseUnifiedRows(rows, { query: 'ЕРУЛ-2026-000101' })).toHaveLength(3);
-    expect(filterExpertiseUnifiedRows(rows, { query: '0012345678' })).toHaveLength(3);
+    expect(filterExpertiseUnifiedRows(rows, { query: 'ЕРУЛ-2026-000101' })).toHaveLength(2);
+    expect(filterExpertiseUnifiedRows(rows, { query: '0012345678' })).toHaveLength(2);
     expect(filterExpertiseUnifiedRows(rows, { query: '«СинтезПромСервис»' }).length).toBeGreaterThan(0);
-    expect(filterExpertiseUnifiedRows(rows, { query: 'Иванов' })).toHaveLength(3);
-    expect(filterExpertiseUnifiedRows(rows, { query: '   ' })).toHaveLength(5);
+    expect(filterExpertiseUnifiedRows(rows, { query: 'Иванов' })).toHaveLength(2);
+    expect(filterExpertiseUnifiedRows(rows, { query: '   ' })).toHaveLength(4);
     expect(filterExpertiseUnifiedRows(rows, { query: 'несуществующий-запрос' })).toEqual([]);
   });
 
-  it('фильтрует по номеру ЗЭПБ и наименованию объекта экспертизы, включая склеенные записи', () => {
+  it('фильтрует по номеру ЗЭПБ и наименованию объекта экспертизы', () => {
     const rows = build({
       expertises: [
         makeExpertise({
-          id: 'exp-merged',
+          id: 'exp-1',
           regNumber: 'CRM-РН-100',
           conclusionNumber: 'ЭПБ-100',
           hazardObjectId: 'opo-1',
@@ -300,8 +285,7 @@ describe('счётчики и фильтры', () => {
       ],
       zepbRegistry: [
         makeRecord({
-          id: 'zepb-linked-1',
-          linkedExpertiseId: 'exp-merged',
+          id: 'zepb-1',
           regNumber: '00-ТУ-55555-2026',
           tempNumber: 'ВР-901',
           conclusionNumber: 'ЗЭПБ-555',
@@ -317,23 +301,21 @@ describe('счётчики и фильтры', () => {
       hazardObjects: [makeHazardObject({ id: 'opo-1', name: 'Резервуар РВС-3000' })],
     });
 
-    // По номеру ЗЭПБ (включая рег. № и ВР № привязанной записи, даже если в CRM другой номер)
     expect(filterExpertiseUnifiedRows(rows, { query: '00-ТУ-55555-2026' }).map((r) => r.key)).toEqual([
-      'exp:exp-merged',
+      'zepb:zepb-1',
     ]);
     expect(filterExpertiseUnifiedRows(rows, { query: 'ВР-901' }).map((r) => r.key)).toEqual([
-      'exp:exp-merged',
+      'zepb:zepb-1',
     ]);
     expect(filterExpertiseUnifiedRows(rows, { query: '00-ЗС-77777-2026' }).map((r) => r.key)).toEqual([
       'zepb:zepb-free',
     ]);
 
-    // По наименованию объекта экспертизы (ОПО, objectCategory, expertiseObject из ЗЭПБ)
     expect(filterExpertiseUnifiedRows(rows, { query: 'Котельная установка' }).map((r) => r.key)).toEqual([
-      'exp:exp-merged',
+      'zepb:zepb-1',
     ]);
     expect(filterExpertiseUnifiedRows(rows, { query: 'РВС-3000' }).map((r) => r.key)).toEqual([
-      'exp:exp-merged',
+      'exp:exp-1',
     ]);
     expect(filterExpertiseUnifiedRows(rows, { query: 'Газопровод высокого давления' }).map((r) => r.key)).toEqual([
       'exp:exp-own',
@@ -347,7 +329,7 @@ describe('счётчики и фильтры', () => {
     const rows = mixedRows();
 
     const inProgress = filterExpertiseUnifiedRows(rows, { status: 'in_progress' });
-    expect(inProgress.map((row) => row.key)).toEqual(['exp:exp-own-1', 'exp:exp-merged']);
+    expect(inProgress.map((row) => row.key)).toEqual(['exp:exp-own-1']);
 
     const excluded = filterExpertiseUnifiedRows(rows, { status: 'excluded' });
     expect(excluded.map((row) => row.key)).toEqual(['zepb:zepb-free-2']);
@@ -361,22 +343,13 @@ describe('счётчики и фильтры', () => {
 });
 
 describe('краевые случаи', () => {
-  it('сохраняет sentinel бессрочного срока, но в склейке побеждает endDate', () => {
+  it('сохраняет sentinel бессрочного срока для импортированных записей', () => {
     const importedRows = build({
       zepbRegistry: [makeRecord({ id: 'zepb-1', termUntil: '9999-01-01' })],
     });
 
     expect(importedRows[0].fields.termUntil).toBe('9999-01-01');
     expect(isZepbUnlimitedDate(importedRows[0].fields.termUntil)).toBe(true);
-
-    const mergedRows = build({
-      expertises: [makeExpertise({ id: 'exp-1', endDate: '2031-03-10' })],
-      zepbRegistry: [
-        makeRecord({ id: 'zepb-1', linkedExpertiseId: 'exp-1', termUntil: '9999-01-01' }),
-      ],
-    });
-
-    expect(mergedRows[0].fields.termUntil).toBe('2031-03-10');
   });
 
   it('нормализует отсутствующие значения в пустые строки', () => {
@@ -421,7 +394,7 @@ describe('краевые случаи', () => {
       makeExpertise({ id: 'exp-2' }),
     ];
     const zepbRegistry = [
-      makeRecord({ id: 'zepb-linked', linkedExpertiseId: 'exp-1' }),
+      makeRecord({ id: 'zepb-1', regNumber: 'REG-1' }),
       makeRecord({ id: 'zepb-free', regNumber: 'FREE-1' }),
     ];
     const input = { expertises, zepbRegistry, organizations: [], hazardObjects: [] };
@@ -432,12 +405,12 @@ describe('краевые случаи', () => {
     expect(first.map((row) => row.key)).toEqual([
       'exp:exp-1',
       'exp:exp-2',
+      'zepb:zepb-1',
       'zepb:zepb-free',
     ]);
     expect(second.map((row) => row.key)).toEqual(first.map((row) => row.key));
     expect(expertises).toHaveLength(2);
     expect(zepbRegistry).toHaveLength(2);
-    expect(zepbRegistry[0].linkedExpertiseId).toBe('exp-1');
     expect(expertises[0].id).toBe('exp-1');
   });
 
@@ -479,29 +452,17 @@ describe('помощники карточки экспертизы и двойн
     expect(resolveExpertiseExperts(null)).toEqual([]);
   });
 
-  it('buildUnifiedRowForZepbRecord строит merged-карточку при наличии привязки и imported без неё', () => {
-    const exp = makeExpertise({ id: 'exp-1', hazardObjectId: 'opo-1' });
-    const linkedRecord = makeRecord({ id: 'zepb-1', linkedExpertiseId: 'exp-1' });
-    const freeRecord = makeRecord({ id: 'zepb-2', regNumber: '00-ТУ-99999-2026' });
-
-    const mergedRow = buildUnifiedRowForZepbRecord({
-      record: linkedRecord,
-      expertises: [exp],
-      zepbRegistry: [linkedRecord, freeRecord],
-      organizations: [makeOrganization()],
-      hazardObjects: [makeHazardObject()],
+  it('buildUnifiedRowForZepbRecord строит imported-карточку и сопоставляет организацию по ИНН', () => {
+    const freeRecord = makeRecord({
+      id: 'zepb-2',
+      regNumber: '00-ТУ-99999-2026',
+      applicantInnOrg: '7708123456',
     });
-
-    expect(mergedRow.source).toBe('merged');
-    expect(mergedRow.key).toBe('exp:exp-1');
-    expect(mergedRow.expertise?.id).toBe('exp-1');
-    expect(mergedRow.organization?.id).toBe('org-1');
-    expect(mergedRow.hazardObject?.id).toBe('opo-1');
 
     const importedRow = buildUnifiedRowForZepbRecord({
       record: freeRecord,
-      expertises: [exp],
-      zepbRegistry: [linkedRecord, freeRecord],
+      expertises: [],
+      zepbRegistry: [freeRecord],
       organizations: [makeOrganization()],
       hazardObjects: [makeHazardObject()],
     });
@@ -510,6 +471,7 @@ describe('помощники карточки экспертизы и двойн
     expect(importedRow.key).toBe('zepb:zepb-2');
     expect(importedRow.expertise).toBeUndefined();
     expect(importedRow.primaryRegistryRecord?.id).toBe('zepb-2');
+    expect(importedRow.organization?.id).toBe('org-1');
   });
 
   it('isInteractiveTableTarget распознаёт кнопки и ссылки, но пропускает обычные ячейки', () => {

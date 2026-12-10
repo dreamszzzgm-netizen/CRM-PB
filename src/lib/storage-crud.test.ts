@@ -8,6 +8,7 @@ import {
   bulkUpdateExpertisesStatus,
   bulkUpdateTasksAssignee,
   bulkUpdateTasksStatus,
+  createOrganizationsFromZepb,
   deleteDocument,
   deleteExpertise,
   deleteHazardObject,
@@ -209,17 +210,6 @@ describe('CRUD организаций', () => {
         },
       ])
     );
-    storage.setItem(
-      STORAGE_KEYS.ZEPB_REGISTRY,
-      JSON.stringify([
-        {
-          id: 'zepb-1',
-          regNumber: '01-0001',
-          linkedExpertiseId: exp.id,
-        },
-      ])
-    );
-
     deleteOrganization(parent.id);
 
     expect(getOrganizations().find((o) => o.id === child.id)?.parentOrganizationId).toBeUndefined();
@@ -238,8 +228,6 @@ describe('CRUD организаций', () => {
     expect(calendarEvents[0].organizationId).toBeUndefined();
     expect(calendarEvents[0].hazardObjectId).toBeUndefined();
 
-    const zepb = JSON.parse(storage.getItem(STORAGE_KEYS.ZEPB_REGISTRY)!);
-    expect(zepb[0].linkedExpertiseId).toBeUndefined();
     expect(contact.id).toBeTruthy();
   });
 
@@ -686,6 +674,79 @@ describe('CRUD экспертиз', () => {
     ).toThrow();
     expect(getExpertises()).toHaveLength(1);
     expect(getZepbRegistry()).toHaveLength(1);
+  });
+
+  it('пакетно создаёт организации из импортированных ЗЭПБ с дедупликацией по ИНН, защитой viewer и откатом', () => {
+    const existing = saveOrganization({ inn: '0077012345', name: 'ООО «Уже Есть»' });
+
+    const res = createOrganizationsFromZepb([
+      {
+        name: 'ООО «Дубль по ИНН»',
+        inn: '0077012345',
+        orgType: 'legal_entity',
+      },
+      {
+        name: 'ООО «Новый Заказчик»',
+        inn: '0099887766',
+        orgType: 'legal_entity',
+      },
+      {
+        name: 'ООО «Дубль Внутри Пакета»',
+        inn: '0099887766',
+        orgType: 'legal_entity',
+      },
+      {
+        name: 'ИП Сидоров Сергей Сергеевич',
+        inn: '770100220033',
+        orgType: 'individual_entrepreneur',
+      },
+    ]);
+
+    expect(res.created).toHaveLength(2);
+    expect(res.skippedExisting).toBe(2);
+
+    const orgs = getOrganizations();
+    expect(orgs).toHaveLength(3);
+    const createdLegal = orgs.find((o) => o.inn === '0099887766')!;
+    expect(createdLegal.name).toBe('ООО «Новый Заказчик»');
+    expect(createdLegal.orgType).toBe('legal_entity');
+    expect(createdLegal.phone).toBe('');
+    expect(createdLegal.email).toBe('');
+
+    const createdIp = orgs.find((o) => o.inn === '770100220033')!;
+    expect(createdIp.orgType).toBe('individual_entrepreneur');
+    expect(getHazardObjects()).toHaveLength(0);
+    expect(existing.id).toBeTruthy();
+
+    // Проверка отката при ошибке записи
+    const orgsBeforeFail = storage.getItem(STORAGE_KEYS.ORGANIZATIONS);
+    const logsBeforeFail = storage.getItem(STORAGE_KEYS.AUDIT_LOGS);
+    const origSetItem = storage.setItem.bind(storage);
+    let failAudit = true;
+    storage.setItem = (key: string, value: string) => {
+      if (failAudit && key === STORAGE_KEYS.AUDIT_LOGS) {
+        failAudit = false;
+        throw new Error('QuotaExceededError');
+      }
+      origSetItem(key, value);
+    };
+    expect(() =>
+      createOrganizationsFromZepb([
+        { name: 'ООО «Откат»', inn: '1234567890', orgType: 'legal_entity' },
+      ])
+    ).toThrow(StorageWriteError);
+    storage.setItem = origSetItem;
+    expect(storage.getItem(STORAGE_KEYS.ORGANIZATIONS)).toBe(orgsBeforeFail);
+    expect(storage.getItem(STORAGE_KEYS.AUDIT_LOGS)).toBe(logsBeforeFail);
+
+    // Проверка запрета для роли viewer
+    setCurrentUser({ ...INITIAL_USERS[0], id: 'viewer-test', role: 'viewer' });
+    expect(() =>
+      createOrganizationsFromZepb([
+        { name: 'ООО «Запрет»', inn: '1122334455', orgType: 'legal_entity' },
+      ])
+    ).toThrow();
+    expect(getOrganizations()).toHaveLength(3);
   });
 });
 

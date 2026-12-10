@@ -1,9 +1,10 @@
 import type { Expertise, HazardObject, Organization, ZepbRegistryRecord } from '../types';
 import { EXPERTISE_STATUS_OPTIONS } from './expertise-draft';
 import { isZepbUnlimitedDate } from './zepb-import';
+import { buildOrganizationInnIndex, resolveOrganizationByZepbInn } from './zepb-org-sync';
 
 /** Источник строки объединённого списка. */
-export type ExpertiseUnifiedSource = 'own' | 'imported' | 'merged';
+export type ExpertiseUnifiedSource = 'own' | 'imported';
 
 export type ExpertiseUnifiedStatusTone =
   | 'in_progress'
@@ -47,14 +48,12 @@ export interface ExpertiseUnifiedRow {
   expertise?: Expertise;
   /** Все записи реестра, вошедшие в строку; для импортированной — ровно одна. */
   registryRecords: ZepbRegistryRecord[];
-  /** Первая привязанная запись в порядке массива реестра. */
+  /** Первая запись реестра ЗЭПБ в строке (для импортированных строк). */
   primaryRegistryRecord?: ZepbRegistryRecord;
   organization?: Organization;
   hazardObject?: HazardObject;
   fields: ExpertiseUnifiedFields;
   status: ExpertiseUnifiedStatus;
-  /** Привязка указывает на отсутствующую экспертизу. */
-  danglingLink: boolean;
 }
 
 export interface BuildExpertiseUnifiedRowsInput {
@@ -83,16 +82,10 @@ export interface ExpertiseUnifiedFilterOptions {
 
 export interface ExpertiseUnifiedCounts {
   total: number;
-  /** Свои без привязанных записей реестра. */
-  ownOnly: number;
-  /** Свои, склеенные хотя бы с одной записью реестра. */
-  merged: number;
-  /** Записи реестра без своей экспертизы. */
-  imported: number;
-  /** Для чипа «Свои»: ownOnly + merged. */
+  /** Свои экспертизы, созданные в CRM. */
   own: number;
-  /** Привязки на удалённые экспертизы. */
-  dangling: number;
+  /** Импортированные записи реестра ЗЭПБ. */
+  imported: number;
 }
 
 export const UNIFIED_STATUS_FILTER_OPTIONS: ReadonlyArray<{
@@ -193,7 +186,6 @@ function createRow(params: {
   registryRecords: ZepbRegistryRecord[];
   organization?: Organization;
   hazardObject?: HazardObject;
-  danglingLink: boolean;
 }): ExpertiseUnifiedRow {
   const primaryRegistryRecord = params.registryRecords[0];
 
@@ -212,63 +204,47 @@ function createRow(params: {
       params.hazardObject
     ),
     status: resolveUnifiedStatus(params.expertise, primaryRegistryRecord),
-    danglingLink: params.danglingLink,
   };
 }
 
 /**
- * Строит объединённый список: сначала свои экспертизы (включая склеенные с реестром),
- * затем записи реестра без своей экспертизы. Входные массивы не изменяются.
+ * Строит объединённый список: сначала свои экспертизы CRM,
+ * затем импортированные записи реестра ЗЭПБ (с сопоставлением организации по ИНН).
+ * Входные массивы не изменяются.
  */
 export function buildExpertiseUnifiedRows(
   input: BuildExpertiseUnifiedRowsInput
 ): ExpertiseUnifiedRow[] {
   const { expertises, zepbRegistry, organizations, hazardObjects } = input;
 
-  const expertiseById = new Map(expertises.map((item) => [item.id, item]));
   const organizationById = new Map(organizations.map((item) => [item.id, item]));
+  const organizationByInn = buildOrganizationInnIndex(organizations);
   const hazardObjectById = new Map(hazardObjects.map((item) => [item.id, item]));
-
-  const linkedByExpertiseId = new Map<string, ZepbRegistryRecord[]>();
-  for (const record of zepbRegistry) {
-    const targetId = record.linkedExpertiseId;
-    if (!targetId || !expertiseById.has(targetId)) continue;
-    const bucket = linkedByExpertiseId.get(targetId);
-    if (bucket) {
-      bucket.push(record);
-    } else {
-      linkedByExpertiseId.set(targetId, [record]);
-    }
-  }
 
   const rows: ExpertiseUnifiedRow[] = [];
 
   for (const expertise of expertises) {
-    const registryRecords = linkedByExpertiseId.get(expertise.id) ?? [];
     rows.push(
       createRow({
         key: `exp:${expertise.id}`,
-        source: registryRecords.length > 0 ? 'merged' : 'own',
+        source: 'own',
         expertise,
-        registryRecords,
+        registryRecords: [],
         organization: organizationById.get(expertise.organizationId),
         hazardObject: expertise.hazardObjectId
           ? hazardObjectById.get(expertise.hazardObjectId)
           : undefined,
-        danglingLink: false,
       })
     );
   }
 
   for (const record of zepbRegistry) {
-    const targetId = record.linkedExpertiseId;
-    if (targetId && expertiseById.has(targetId)) continue;
     rows.push(
       createRow({
         key: `zepb:${record.id}`,
         source: 'imported',
         registryRecords: [record],
-        danglingLink: Boolean(targetId),
+        organization: resolveOrganizationByZepbInn(record, organizations, organizationByInn),
       })
     );
   }
@@ -355,25 +331,18 @@ export function filterExpertiseUnifiedRows(
 }
 
 export function countExpertiseUnifiedRows(rows: ExpertiseUnifiedRow[]): ExpertiseUnifiedCounts {
-  let ownOnly = 0;
-  let merged = 0;
+  let own = 0;
   let imported = 0;
-  let dangling = 0;
 
   for (const row of rows) {
-    if (row.source === 'own') ownOnly++;
-    else if (row.source === 'merged') merged++;
+    if (row.source === 'own') own++;
     else imported++;
-    if (row.danglingLink) dangling++;
   }
 
   return {
     total: rows.length,
-    ownOnly,
-    merged,
+    own,
     imported,
-    own: ownOnly + merged,
-    dangling,
   };
 }
 
@@ -382,12 +351,7 @@ export function countUnifiedRows(
   expertises: Expertise[],
   zepbRegistry: ZepbRegistryRecord[]
 ): number {
-  const expertiseIds = new Set(expertises.map((item) => item.id));
-  const imported = zepbRegistry.filter(
-    (record) => !record.linkedExpertiseId || !expertiseIds.has(record.linkedExpertiseId)
-  ).length;
-
-  return expertises.length + imported;
+  return expertises.length + zepbRegistry.length;
 }
 
 const INTERACTIVE_ROW_SELECTOR =
@@ -422,38 +386,14 @@ export function buildUnifiedRowForZepbRecord(params: {
   organizations: Organization[];
   hazardObjects: HazardObject[];
 }): ExpertiseUnifiedRow {
-  const { record, expertises, zepbRegistry, organizations, hazardObjects } = params;
-  const linkedExpertise = record.linkedExpertiseId
-    ? expertises.find((item) => item.id === record.linkedExpertiseId)
-    : undefined;
-
-  if (linkedExpertise) {
-    const linkedRecords = zepbRegistry.filter(
-      (item) => item.linkedExpertiseId === linkedExpertise.id
-    );
-    const organization = organizations.find(
-      (item) => item.id === linkedExpertise.organizationId
-    );
-    const hazardObject = linkedExpertise.hazardObjectId
-      ? hazardObjects.find((item) => item.id === linkedExpertise.hazardObjectId)
-      : undefined;
-
-    return createRow({
-      key: `exp:${linkedExpertise.id}`,
-      source: 'merged',
-      expertise: linkedExpertise,
-      registryRecords: linkedRecords.length > 0 ? linkedRecords : [record],
-      organization,
-      hazardObject,
-      danglingLink: false,
-    });
-  }
+  const { record, organizations } = params;
+  const organization = resolveOrganizationByZepbInn(record, organizations);
 
   return createRow({
     key: `zepb:${record.id}`,
     source: 'imported',
     registryRecords: [record],
-    danglingLink: Boolean(record.linkedExpertiseId),
+    organization,
   });
 }
 

@@ -130,14 +130,12 @@ export function getOpoRtnStatus(params: {
   const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 
   const linkedExps = expertises.filter((exp) => exp.hazardObjectId === opo.id);
-  const linkedExpIds = new Set(linkedExps.map((e) => e.id));
 
   const regNorm = (opo.regNumber || '').trim().toUpperCase();
   const linkedZepb = zepbRegistry.filter(
     (z) =>
-      (z.linkedExpertiseId && linkedExpIds.has(z.linkedExpertiseId)) ||
-      (regNorm.length >= 6 &&
-        `${z.expertiseObject} ${z.zepbName}`.toUpperCase().includes(regNorm))
+      regNorm.length >= 6 &&
+      `${z.expertiseObject} ${z.zepbName}`.toUpperCase().includes(regNorm)
   );
 
   if (linkedExps.length === 0 && linkedZepb.length === 0) {

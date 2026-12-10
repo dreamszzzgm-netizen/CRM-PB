@@ -16,7 +16,6 @@ import {
   Eye,
   FileCheck2,
   FileText,
-  Link2,
   Mail,
   Maximize2,
   Minimize2,
@@ -26,8 +25,8 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  Unlink,
   Upload,
+  UserPlus,
   X,
   XCircle,
 } from 'lucide-react';
@@ -56,7 +55,7 @@ import {
   getExpertiseNameSuggestions,
 } from '../../lib/reference-dictionaries';
 import { canExportEpbConclusion } from '../../lib/org-hub';
-import { formatZepbDate, isZepbUnlimitedDate } from '../../lib/zepb-import';
+import { formatZepbDate } from '../../lib/zepb-import';
 import type {
   Expertise,
   ExpertiseParticipant,
@@ -96,7 +95,7 @@ interface ExpertiseCardModalProps {
   ) => void;
   onOpenRegistryApplication?: (expertise: Expertise) => void;
   onOpenEmail?: (expertise: Expertise) => void;
-  onBindRecord?: (record: ZepbRegistryRecord) => void;
+  onAddOrgFromRecord?: (record: ZepbRegistryRecord) => void;
   onRequestDeleteExpertise?: (expertise: Expertise) => void;
   onRequestDeleteRecord?: (record: ZepbRegistryRecord) => void;
   onOpenPreview?: (preview: {
@@ -231,7 +230,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   onOpenConclusionExport,
   onOpenRegistryApplication,
   onOpenEmail,
-  onBindRecord,
+  onAddOrgFromRecord,
   onRequestDeleteExpertise,
   onRequestDeleteRecord,
   onOpenPreview,
@@ -251,7 +250,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
     currentUser,
     createOrUpdateExp,
     issueNomenclatureNumber,
-    linkZepbToExpertise,
     referenceDictionaries,
     addReferenceDictionaryItem,
     addToast,
@@ -268,9 +266,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
 
   const [activeCardTab, setActiveCardTab] = useState<CardTabId>('passport');
   const [isExpandedFull, setIsExpandedFull] = useState(false);
-  const [expandedZepbIds, setExpandedZepbIds] = useState<Record<string, boolean>>(
-    {}
-  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const wasOpenRef = useRef(false);
   const prevRowKeyRef = useRef<string | null>(null);
@@ -364,7 +359,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
     if (isFreshOpen || isRowChanged) {
       setActiveCardTab('passport');
       setFormError('');
-      setExpandedZepbIds({});
       setIsDraggingFile(false);
       setIsVerdictAccordionOpen(false);
       setNewParticipantName('');
@@ -962,7 +956,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   );
 
   const effectiveRegNumber = expRegNumber.trim() || row?.fields.regNumber;
-  const registryRecords = row?.registryRecords || [];
 
   const isDrawerMode = !isCreateMode && !isExpandedFull;
 
@@ -1051,17 +1044,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                         </span>
                         <span className="font-mono text-[#345064] dark:text-slate-300 tabular-nums">
                           РТН: {effectiveRegNumber}
-                        </span>
-                      </>
-                    )}
-                    {registryRecords.length > 0 && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                          ·
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[#0E7354] dark:text-emerald-400 font-medium tabular-nums">
-                          <Link2 className="w-3 h-3" />
-                          <span>ЗЭПБ: {registryRecords.length}</span>
                         </span>
                       </>
                     )}
@@ -1243,12 +1225,10 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                     : 'border-transparent text-[#345064] dark:text-slate-400 hover:text-[#15324B] dark:hover:text-slate-200'
                 }`}
               >
-                <span>2. Ростехнадзор и ЗЭПБ</span>
-                {(expRegNumber.trim() ||
-                  expRegDate ||
-                  registryRecords.length > 0) && (
+                <span>2. Реестр Ростехнадзора</span>
+                {(expRegNumber.trim() || expRegDate) && (
                   <span className="text-[11px] font-mono tabular-nums opacity-80">
-                    ({registryRecords.length > 0 ? registryRecords.length : 'РТН'})
+                    (РТН)
                   </span>
                 )}
               </button>
@@ -1857,145 +1837,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                       </div>
                     </div>
                   </div>
-
-                  {/* Linked ZEPB Records */}
-                  <div className="pt-4 border-t border-[#DFE6ED] dark:border-slate-800 space-y-2.5">
-                    <div className="text-xs font-semibold text-[#15324B] dark:text-slate-200">
-                      Связанные записи реестра ЗЭПБ ({registryRecords.length})
-                    </div>
-                    {isCreateMode ? (
-                      <div className="p-4 rounded-xl border border-dashed border-[#DFE6ED] dark:border-slate-700 text-xs text-[#345064] dark:text-slate-400">
-                        После создания экспертизы к ней можно привязать записи из выписки реестра ЗЭПБ в разделе «Экспертизы и ЗЭПБ» или через Smart Import.
-                      </div>
-                    ) : registryRecords.length === 0 ? (
-                      <div className="p-4 rounded-xl border border-dashed border-[#DFE6ED] dark:border-slate-700 text-xs text-[#345064] dark:text-slate-400">
-                        К этой экспертизе пока не привязаны записи из выписки реестра ЗЭПБ. Связать запись можно в разделе «Экспертизы и ЗЭПБ» или через Smart Import.
-                      </div>
-                    ) : (
-                      registryRecords.map((record) => {
-                        const isZepbExpanded = Boolean(expandedZepbIds[record.id]);
-                        return (
-                          <div
-                            key={record.id}
-                            className="rounded-xl bg-[#F5F7FA]/70 dark:bg-slate-800/40 border border-[#DFE6ED] dark:border-slate-800 p-3.5 space-y-2.5"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0 flex-wrap text-xs">
-                                <span className="font-mono font-semibold text-[#15324B] dark:text-slate-100 tabular-nums">
-                                  {record.regNumber || '—'}
-                                </span>
-                                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                                  ·
-                                </span>
-                                <span className="font-medium text-[#345064] dark:text-slate-300">
-                                  {record.exclusionDate
-                                    ? record.registryStatus || 'Исключено'
-                                    : record.registryStatus || 'В реестре'}
-                                </span>
-                                {record.erulNumber && (
-                                  <>
-                                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                                      ·
-                                    </span>
-                                    <span className="font-mono text-[#345064] dark:text-slate-400 tabular-nums">
-                                      ЕРУЛ: {record.erulNumber}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedZepbIds((prev) => ({
-                                      ...prev,
-                                      [record.id]: !prev[record.id],
-                                    }))
-                                  }
-                                  className="pearl-btn pearl-btn-secondary h-7 px-2 rounded-md text-[11px]"
-                                >
-                                  {isZepbExpanded ? (
-                                    <ChevronUp className="w-3.5 h-3.5 relative z-10" />
-                                  ) : (
-                                    <ChevronDown className="w-3.5 h-3.5 relative z-10" />
-                                  )}
-                                  <span className="relative z-10">
-                                    {isZepbExpanded ? 'Скрыть поля' : 'Все поля ЗЭПБ'}
-                                  </span>
-                                </button>
-                                {canEdit && onBindRecord && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onBindRecord(record)}
-                                    className="pearl-btn pearl-btn-secondary h-7 px-2 rounded-md text-[11px]"
-                                  >
-                                    <Link2 className="w-3 h-3 relative z-10 text-[#0E7354]" />
-                                    <span className="relative z-10">Перепривязать</span>
-                                  </button>
-                                )}
-                                {canEdit && (
-                                  <button
-                                    type="button"
-                                    onClick={() => linkZepbToExpertise(record.id, null)}
-                                    className="pearl-btn pearl-btn-secondary h-7 px-2 rounded-md text-[11px]"
-                                    title="Отвязать запись от экспертизы"
-                                  >
-                                    <Unlink className="w-3 h-3 relative z-10" />
-                                    <span className="relative z-10">Отвязать</span>
-                                  </button>
-                                )}
-                                {canEdit && onRequestDeleteRecord && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onRequestDeleteRecord(record)}
-                                    className="pearl-btn pearl-btn-secondary h-7 px-2 rounded-md text-[11px] text-rose-600"
-                                    title="Удалить запись из реестра"
-                                  >
-                                    <Trash2 className="w-3 h-3 relative z-10" />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11.5px] tabular-nums">
-                              <div>
-                                <span className="text-slate-400">Дата рег.: </span>
-                                <span className="font-medium text-[#15324B] dark:text-slate-200">
-                                  {formatDateRu(record.regDate)}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-slate-400">Подписание: </span>
-                                <span className="font-medium text-[#15324B] dark:text-slate-200">
-                                  {formatDateRu(record.signingDate)}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-slate-400">Срок до: </span>
-                                <span className="font-medium text-[#15324B] dark:text-slate-200">
-                                  {isZepbUnlimitedDate(record.termUntil)
-                                    ? 'Бессрочно'
-                                    : formatDateRu(record.termUntil)}
-                                </span>
-                              </div>
-                              <div>
-                                <span className="text-slate-400">ВР №: </span>
-                                <span className="font-mono text-[#15324B] dark:text-slate-200">
-                                  {record.tempNumber || '—'}
-                                </span>
-                              </div>
-                            </div>
-
-                            {isZepbExpanded && (
-                              <div className="pt-2 border-t border-[#DFE6ED] dark:border-slate-700">
-                                <ZepbRecordFieldsGrid record={record} />
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
                 </div>
               )}
 
@@ -2348,13 +2189,15 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
             </div>
           </form>
         ) : importedRecord ? (
-          /* UNLINKED IMPORTED ZEPB RECORD VIEW */
+          /* IMPORTED ZEPB RECORD VIEW */
           <>
             <div className="p-5 space-y-4 overflow-y-auto flex-1">
               <div className="p-3.5 rounded-xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/70 text-xs text-[#15324B] dark:text-sky-200 flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-[#0358A1] dark:text-sky-400 shrink-0 mt-0.5" />
                 <span>
-                  Эта запись загружена из выписки реестра ЗЭПБ Ростехнадзора и пока не привязана к карточке экспертизы CRM. Вы можете просмотреть все реквизиты или привязать запись вручную.
+                  {row?.organization
+                    ? `Запись загружена из выписки реестра ЗЭПБ Ростехнадзора. Заявитель сопоставлен с организацией «${row.organization.name}» в базе CRM.`
+                    : 'Запись загружена из выписки реестра ЗЭПБ Ростехнадзора. При необходимости добавьте заявителя в базу организаций CRM.'}
                 </span>
               </div>
               <ZepbRecordFieldsGrid record={importedRecord} />
@@ -2362,15 +2205,27 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
 
             <div className="px-5 py-3.5 border-t border-[#DFE6ED] dark:border-slate-800 bg-[#F5F7FA]/80 dark:bg-slate-900 flex items-center justify-between gap-2 flex-wrap shrink-0">
               <div className="flex items-center gap-1.5 flex-wrap">
-                {canEdit && onBindRecord && (
+                {row?.organization && onOpenOrganization ? (
                   <PearlButton
-                    variant="primary"
+                    variant="secondary"
                     size="sm"
-                    icon={<Link2 className="w-3.5 h-3.5" />}
-                    onClick={() => onBindRecord(importedRecord)}
+                    icon={<Building2 className="w-3.5 h-3.5 text-[#0358A1]" />}
+                    onClick={() => onOpenOrganization(row.organization!.id)}
                   >
-                    Привязать к экспертизе
+                    Открыть организацию
                   </PearlButton>
+                ) : (
+                  canEdit &&
+                  onAddOrgFromRecord && (
+                    <PearlButton
+                      variant="primary"
+                      size="sm"
+                      icon={<UserPlus className="w-3.5 h-3.5" />}
+                      onClick={() => onAddOrgFromRecord(importedRecord)}
+                    >
+                      Добавить в организации
+                    </PearlButton>
+                  )
                 )}
               </div>
 

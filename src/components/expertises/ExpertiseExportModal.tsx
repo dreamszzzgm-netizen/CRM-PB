@@ -27,7 +27,6 @@ export interface ExpertiseExportModalProps {
   selectedCount: number;
   totalCount: number;
   ownCount: number;
-  mergedCount: number;
   importedCount: number;
   filterSummary?: string;
   onConfirmExport: (options: {
@@ -47,7 +46,6 @@ export const ExpertiseExportModal: React.FC<ExpertiseExportModalProps> = ({
   selectedCount,
   totalCount,
   ownCount,
-  mergedCount,
   importedCount,
   filterSummary,
   onConfirmExport,
@@ -225,7 +223,7 @@ export const ExpertiseExportModal: React.FC<ExpertiseExportModalProps> = ({
                     <span>Весь реестр экспертиз</span>
                   </div>
                   <p className="text-[11.5px] text-[#345064] dark:text-slate-400 mt-0.5 tabular-nums">
-                    Своих: {ownCount} · Склеено: {mergedCount} · Импорт: {importedCount}
+                    Своих: {ownCount} · Импорт: {importedCount}
                   </p>
                 </div>
               </div>

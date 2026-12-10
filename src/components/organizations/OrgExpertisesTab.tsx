@@ -13,7 +13,6 @@ import {
   FileCheck2,
   FileSpreadsheet,
   FileText,
-  Link2,
   Mail,
   MoreHorizontal,
   Paperclip,
@@ -238,22 +237,6 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
     [orgOpos]
   );
 
-  const zepbByExpertiseId = useMemo(() => {
-    const map = new Map<string, ZepbRegistryRecord[]>();
-    for (const rec of orgZepbRecords) {
-      if (!rec.linkedExpertiseId) continue;
-      const list = map.get(rec.linkedExpertiseId) || [];
-      list.push(rec);
-      map.set(rec.linkedExpertiseId, list);
-    }
-    return map;
-  }, [orgZepbRecords]);
-
-  const unlinkedZepbCount = useMemo(
-    () => orgZepbRecords.filter((z) => !z.linkedExpertiseId).length,
-    [orgZepbRecords]
-  );
-
   const unifiedRows = useMemo(
     () =>
       buildExpertiseUnifiedRows({
@@ -443,13 +426,7 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
               }`}
             >
               <span>Реестр ЗЭПБ</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[11px] tabular-nums ${
-                  unlinkedZepbCount > 0
-                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
-                    : 'bg-[#E8EFF3] dark:bg-slate-800 text-[#345064] dark:text-slate-300'
-                }`}
-              >
+              <span className="px-1.5 py-0.2 rounded-full text-[11px] bg-[#E8EFF3] dark:bg-slate-800 text-[#345064] dark:text-slate-300 tabular-nums">
                 {orgZepbRecords.length}
               </span>
             </button>
@@ -531,7 +508,6 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                 const linkedOpo = exp.hazardObjectId
                   ? opoMap.get(exp.hazardObjectId)
                   : undefined;
-                const linkedZepb = zepbByExpertiseId.get(exp.id) || [];
                 const expFmt = exp.fileName ? getFileFormatMeta(exp.fileName) : null;
                 const isExpPng =
                   exp.fileType === 'image/png' ||
@@ -544,8 +520,7 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                     exp.regDate ||
                     expertsList.length > 1 ||
                     exp.nomenclatureIndex ||
-                    (exp.participants && exp.participants.length > 0) ||
-                    linkedZepb.length > 0
+                    (exp.participants && exp.participants.length > 0)
                 );
 
                 return (
@@ -574,15 +549,6 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                           >
                             {exp.type}
                           </span>
-                          {linkedZepb.length > 0 && (
-                            <span
-                              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 tabular-nums"
-                              title="Привязано записей из выписки ЗЭПБ"
-                            >
-                              <Link2 className="w-3 h-3" />
-                              <span>ЗЭПБ: {linkedZepb.length}</span>
-                            </span>
-                          )}
                         </div>
 
                         <h4 className="font-semibold text-[14.5px] text-[#15324B] dark:text-slate-100 leading-snug break-words">
@@ -990,7 +956,7 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                     Записи выписки ЗЭПБ для организации не найдены
                   </div>
                   <div className="text-[11px] text-[#345064] dark:text-slate-400">
-                    Загрузите файл «выписка ЭПБ.xlsx» через Smart Import для ручной сверки и привязки
+                    Загрузите файл «выписка ЭПБ.xlsx» через Smart Import для сопоставления по ИНН организации
                   </div>
                 </div>
               </div>
@@ -1011,7 +977,7 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
               compact
               records={orgZepbRecords}
               title="Выписка реестра ЗЭПБ по организации"
-              subtitle="Сопоставление по ИНН и привязанным экспертизам. Записи привязываются вручную."
+              subtitle="Записи из выписки реестра ЗЭПБ, сопоставленные по ИНН организации."
               onOpenSmartImport={onOpenSmartImport}
             />
           )}

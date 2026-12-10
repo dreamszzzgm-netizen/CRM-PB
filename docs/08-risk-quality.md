@@ -38,7 +38,7 @@
 
 | Уровень | Что проверяем | Инструменты | Статус |
 |---------|---------------|-------------|--------|
-| Unit / API | Доменные функции, CRUD и массовые операции хранилища, справочники, Spotlight, CSV/экспорт, backup/restore, HTTP API и лимиты распознавания | Vitest (`bun run test`) | 315 тестов в 39 файлах, включая `server.test.ts` (7), `reference-dictionaries.test.ts` (8), `task-bulk.test.ts`, `expertise-bulk.test.ts`, `spotlight-search.test.ts` и `export-csv.test.ts` |
+| Unit / API | Доменные функции, CRUD и массовые операции хранилища, справочники, Spotlight, CSV/экспорт, backup/restore, HTTP API и лимиты распознавания, синхронизация организаций из ЗЭПБ | Vitest (`bun run test`) | 353 теста в 44 файлах, включая `server.test.ts` (10), `reference-dictionaries.test.ts` (8), `task-bulk.test.ts`, `expertise-bulk.test.ts`, `spotlight-search.test.ts`, `export-csv.test.ts` и `zepb-org-sync.test.ts` (3) |
 | UI / smoke | Открытие разделов, модалки, Spotlight, массовые панели, карточка задачи, схемы проектов | headless Chrome через CDP | Проверено на 1440×900 и 390×844; JS-ошибок нет; ссылки на скриншоты — в `docs/README.md` |
 | Persistence | Сохранение после перезагрузки и между вкладками | CDP + `storage` event | Проверено для ключевых сценариев |
 | DOCX | Реальный файл без плейсхолдеров | zipfile/XML | Проверено |

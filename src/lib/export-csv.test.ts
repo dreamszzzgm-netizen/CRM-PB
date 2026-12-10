@@ -127,7 +127,6 @@ describe('CSV formula hardening and cell escaping', () => {
           registryStatus: 'Внесено',
         },
         status: { label: 'Внесено в реестр РТН', tone: 'registered' },
-        danglingLink: false,
       },
     ];
 

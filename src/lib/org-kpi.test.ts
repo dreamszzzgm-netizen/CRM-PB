@@ -117,15 +117,15 @@ describe('buildOrgKpiStats', () => {
         makeExpertise({ id: 'exp-2', organizationId: 'org-1' }),
       ],
       zepbRegistry: [
-        makeZepb({ id: 'zepb-1', linkedExpertiseId: 'exp-1' }),
+        makeZepb({ id: 'zepb-1' }),
         makeZepb({ id: 'zepb-2' }),
-        makeZepb({ id: 'zepb-3', linkedExpertiseId: 'exp-deleted' }),
+        makeZepb({ id: 'zepb-3' }),
       ],
       now: NOW,
     });
 
     expect(stats.ownExpertisesCount).toBe(2);
-    expect(stats.importedZepbCount).toBe(2);
+    expect(stats.importedZepbCount).toBe(3);
   });
 
   it('считает актуальными документы без срока и с будущим сроком', () => {

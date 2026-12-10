@@ -49,7 +49,7 @@ function makeExpertise(id: string): Expertise {
   };
 }
 
-function makeZepb(id: string, linkedExpertiseId?: string): ZepbRegistryRecord {
+function makeZepb(id: string): ZepbRegistryRecord {
   return {
     id,
     regNumber: `00-00-${id}`,
@@ -67,7 +67,6 @@ function makeZepb(id: string, linkedExpertiseId?: string): ZepbRegistryRecord {
     conclusionNumber: `1/${id}`,
     signingDate: '2026-01-20',
     exclusionDate: '',
-    linkedExpertiseId,
     importedAt: '2026-02-02T00:00:00Z',
     updatedAt: '2026-02-02T00:00:00Z',
   };
@@ -86,21 +85,6 @@ function makeRow(
       registryRecords: [],
       fields: makeEmptyFields(),
       status: { label: 'В работе', tone: 'in_progress' },
-      danglingLink: false,
-    };
-  }
-  if (source === 'merged') {
-    const exp = makeExpertise(id);
-    const rec = makeZepb(`z-${id}`, id);
-    return {
-      key: `exp:${id}`,
-      source: 'merged',
-      expertise: exp,
-      registryRecords: [rec],
-      primaryRegistryRecord: rec,
-      fields: makeEmptyFields(),
-      status: { label: 'Внесено в реестр РТН', tone: 'registered' },
-      danglingLink: false,
     };
   }
   const rec = makeZepb(id);
@@ -111,7 +95,6 @@ function makeRow(
     primaryRegistryRecord: rec,
     fields: makeEmptyFields(),
     status: { label: 'Реестр ЗЭПБ', tone: 'registry' },
-    danglingLink: false,
   };
 }
 
@@ -125,7 +108,7 @@ describe('expertise-bulk helpers', () => {
   });
 
   it('toggles individual row keys and select-all states', () => {
-    const rows = [makeRow('own', '1'), makeRow('merged', '2'), makeRow('imported', '3')];
+    const rows = [makeRow('own', '1'), makeRow('own', '2'), makeRow('imported', '3')];
 
     expect(toggleRowKeySelection([], 'exp:1')).toEqual(['exp:1']);
     expect(toggleRowKeySelection(['exp:1', 'zepb:3'], 'exp:1')).toEqual(['zepb:3']);
@@ -145,10 +128,10 @@ describe('expertise-bulk helpers', () => {
     expect(toggleSelectAllRowKeys([], [])).toEqual([]);
   });
 
-  it('partitions own, merged, and imported rows without deleting linked ZEPB records of merged rows', () => {
+  it('partitions own and imported rows cleanly', () => {
     const selected: ExpertiseUnifiedRow[] = [
       makeRow('own', 'e1'),
-      makeRow('merged', 'e2'),
+      makeRow('own', 'e2'),
       makeRow('own', 'e1'),
       makeRow('imported', 'z3'),
       makeRow('imported', 'z3'),

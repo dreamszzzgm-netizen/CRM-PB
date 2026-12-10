@@ -308,11 +308,10 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
 
   if (!isOpen || !orgId || !org) return null;
 
-  const orgExpIds = new Set(orgExps.map((e) => e.id));
   const orgZepbRecords = zepbRegistry.filter(
     (z) =>
-      (z.linkedExpertiseId && orgExpIds.has(z.linkedExpertiseId)) ||
-      (org.inn && (z.applicantInnOrg === org.inn || z.applicantInnIp === org.inn))
+      Boolean(org.inn) &&
+      (z.applicantInnOrg === org.inn || z.applicantInnIp === org.inn)
   );
 
   const isReadOnly = currentUser.role === 'viewer';

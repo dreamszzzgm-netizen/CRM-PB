@@ -68,11 +68,7 @@ export function buildOrgKpiStats(input: OrgKpiInput): OrgKpiStats {
   const activeOrgs = organizations.filter((org) => !org.archived);
   const activeOrgIds = new Set(activeOrgs.map((org) => org.id));
 
-  const expertiseIds = new Set(expertises.map((item) => item.id));
-  const importedZepbCount = zepbRegistry.filter(
-    (record) =>
-      !record.linkedExpertiseId || !expertiseIds.has(record.linkedExpertiseId)
-  ).length;
+  const importedZepbCount = zepbRegistry.length;
 
   let actualDocsCount = 0;
   let expiredDocsCount = 0;

@@ -11,6 +11,7 @@ import {
   Mail,
   SlidersHorizontal,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
 
 export interface ExpertiseBulkActionBarProps {
@@ -23,6 +24,7 @@ export interface ExpertiseBulkActionBarProps {
   onOpenExportModal?: () => void;
   onChangeStatus?: (status: ExpertiseStatusVerdict) => void;
   onComposeEmail?: () => void;
+  onSyncOrganizations?: () => void;
   onDeleteSelected?: () => void;
   onSelectAllFiltered?: () => void;
   onClearSelection?: () => void;
@@ -38,6 +40,7 @@ export const ExpertiseBulkActionBar: React.FC<ExpertiseBulkActionBarProps> = ({
   onOpenExportModal,
   onChangeStatus,
   onComposeEmail,
+  onSyncOrganizations,
   onDeleteSelected,
   onSelectAllFiltered,
   onClearSelection,
@@ -47,6 +50,7 @@ export const ExpertiseBulkActionBar: React.FC<ExpertiseBulkActionBarProps> = ({
   if (selectedCount === 0) return null;
 
   const canChangeStatus = !isReadOnly && Boolean(onChangeStatus) && ownExpertiseCount > 0;
+  const canSyncOrgs = !isReadOnly && Boolean(onSyncOrganizations) && importedRecordCount > 0;
   const canDelete = !isReadOnly && Boolean(onDeleteSelected);
   const summaryHint =
     ownExpertiseCount > 0 && importedRecordCount > 0
@@ -174,6 +178,18 @@ export const ExpertiseBulkActionBar: React.FC<ExpertiseBulkActionBarProps> = ({
             ))}
           </select>
         </label>
+      )}
+
+      {/* Fill organizations from imported ZEPB */}
+      {canSyncOrgs && (
+        <button
+          type="button"
+          onClick={onSyncOrganizations}
+          className="h-10 px-3.5 rounded-xl bg-white dark:bg-slate-800 border border-[#0358A1]/30 dark:border-sky-800/70 text-xs font-medium text-[#0358A1] dark:text-sky-300 hover:bg-[#E8EFF3]/70 dark:hover:bg-sky-950/40 inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0358A1]/40"
+        >
+          <UserPlus className="w-3.5 h-3.5 shrink-0" aria-hidden />
+          <span>Заполнить организации</span>
+        </button>
       )}
 
       {/* Delete selected */}

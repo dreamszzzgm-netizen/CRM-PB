@@ -12,8 +12,9 @@ import {
 import { getVisibleConfigItems } from '../../lib/ui-config';
 import { ExpertiseCardModal } from './ExpertiseCardModal';
 import { ExpertiseEmailModal } from './ExpertiseEmailModal';
-import { ZepbBindModal } from './ZepbBindModal';
+import { ZepbOrgSyncModal } from './ZepbOrgSyncModal';
 import { ZepbRecordFieldsGrid } from './ZepbRecordFieldsGrid';
+import { resolveOrganizationByZepbInn } from '../../lib/zepb-org-sync';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
 import {
   EpbConclusionExportModal,
@@ -25,8 +26,6 @@ import { TableColumnsConfigModal } from '../settings/TableColumnsConfigModal';
 import { PearlButton } from '@/components/ui/pearl-button';
 import {
   Search,
-  Link2,
-  Unlink,
   Trash2,
   ChevronDown,
   ChevronRight,
@@ -39,6 +38,8 @@ import {
   AlertTriangle,
   ShieldCheck,
   X,
+  Building2,
+  UserPlus,
 } from 'lucide-react';
 
 interface ZepbRegistrySectionProps {
@@ -52,7 +53,7 @@ interface ZepbRegistrySectionProps {
 export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
   records,
   title = 'Импортированные записи реестра ЗЭПБ (выписка ЭПБ.xlsx)',
-  subtitle = 'Отдельный список записей из выгрузки Ростехнадзора. Записи не являются экспертизами CRM и привязываются вручную.',
+  subtitle = 'Отдельный список записей из выгрузки Ростехнадзора. По решению пользователя заявителей можно добавить в базу организаций.',
   onOpenSmartImport,
 }) => {
   const {
@@ -62,11 +63,9 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
     hazardObjects,
     currentUser,
     uiConfig,
-    linkZepbToExpertise,
     deleteZepbRecord,
     createOrUpdateExp,
     deleteExp,
-    setSelectedOrgId,
     openOrganizationDetail,
     setActiveTab,
     addToast,
@@ -81,10 +80,10 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
   );
 
   const [query, setQuery] = useState('');
-  const [linkFilter, setLinkFilter] = useState<'all' | 'unlinked' | 'linked' | 'excluded'>('all');
+  const [linkFilter, setLinkFilter] = useState<'all' | 'active' | 'excluded'>('all');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [activeCardRecordId, setActiveCardRecordId] = useState<string | null>(null);
-  const [recordToBind, setRecordToBind] = useState<ZepbRegistryRecord | null>(null);
+  const [orgSyncRecords, setOrgSyncRecords] = useState<ZepbRegistryRecord[] | null>(null);
   const [recordToDelete, setRecordToDelete] = useState<ZepbRegistryRecord | null>(null);
   const [expertiseToDelete, setExpertiseToDelete] = useState<Expertise | null>(null);
   const [docxTarget, setDocxTarget] = useState<{
@@ -125,8 +124,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
   const filteredRecords = useMemo(() => {
     const q = query.trim().toLowerCase();
     return sourceRecords.filter((rec) => {
-      if (linkFilter === 'unlinked' && rec.linkedExpertiseId) return false;
-      if (linkFilter === 'linked' && !rec.linkedExpertiseId) return false;
+      if (linkFilter === 'active' && rec.exclusionDate) return false;
       if (linkFilter === 'excluded' && !rec.exclusionDate) return false;
       if (!q) return true;
       return [
@@ -223,12 +221,8 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
             {[
               { id: 'all', label: `Все (${sourceRecords.length})` },
               {
-                id: 'unlinked',
-                label: `Не привязаны (${sourceRecords.filter((r) => !r.linkedExpertiseId).length})`,
-              },
-              {
-                id: 'linked',
-                label: `Привязаны (${sourceRecords.filter((r) => Boolean(r.linkedExpertiseId)).length})`,
+                id: 'active',
+                label: `Действующие (${sourceRecords.filter((r) => !r.exclusionDate).length})`,
               },
               {
                 id: 'excluded',
@@ -272,7 +266,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
             Записи реестра ЗЭПБ ещё не импортированы
           </div>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Используйте Smart Import для загрузки выписки «выписка ЭПБ.xlsx» (лист «Реестр», 15 колонок A–O). После загрузки записи появятся здесь для ручной привязки к экспертизам.
+            Используйте Smart Import для загрузки выписки «выписка ЭПБ.xlsx» (лист «Реестр», 15 колонок A–O). После загрузки из записей можно заполнить базу организаций.
           </p>
           {onOpenSmartImport && canEdit && (
             <PearlButton
@@ -314,12 +308,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {filteredRecords.map((rec) => {
                 const isExpanded = Boolean(expandedIds[rec.id]);
-                const linkedExp = rec.linkedExpertiseId
-                  ? expertises.find((e) => e.id === rec.linkedExpertiseId)
-                  : undefined;
-                const linkedOrg = linkedExp
-                  ? organizations.find((o) => o.id === linkedExp.organizationId)
-                  : undefined;
+                const matchedOrg = resolveOrganizationByZepbInn(rec, organizations);
                 const unlimited = isZepbUnlimitedDate(rec.termUntil);
                 const statusLabel =
                   rec.registryStatus ||
@@ -592,62 +581,35 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                           )}
                         </td>
                       );
-                    case 'binding':
-                      return (
-                        <td key={colId} className={`py-3 px-3 min-w-[190px] ${accentBorderClass}`}>
-                          {linkedExp ? (
-                            <div className="space-y-1">
-                              <div className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-50/90 dark:bg-emerald-950/60 dark:border-emerald-800/70 text-[#0E7354] dark:text-emerald-300 font-semibold">
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>{linkedExp.conclusionNumber || 'ЭПБ'}</span>
-                              </div>
-                              <div className="text-[11px] text-[#15324B] dark:text-slate-300 line-clamp-1 font-medium">
-                                {linkedExp.name}
-                              </div>
-                              {linkedOrg && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedOrgId(linkedOrg.id);
-                                    setActiveTab('organizations');
-                                  }}
-                                  className="text-[10px] text-[#0358A1] dark:text-sky-400 hover:underline cursor-pointer"
-                                >
-                                  {linkedOrg.name}
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full border border-[#DFE6ED] bg-[#F5F7FA] dark:bg-slate-800 dark:border-slate-700 text-[#345064] dark:text-slate-400">
-                              Не привязана
-                            </span>
-                          )}
-                        </td>
-                      );
                     case 'actions':
                       return (
                         <td key={colId} className={`py-3 px-3 text-right whitespace-nowrap ${accentBorderClass}`}>
                           <div className="flex items-center justify-end gap-1.5">
-                            {canEdit && (
+                            {matchedOrg ? (
                               <button
                                 type="button"
-                                onClick={() => setRecordToBind(rec)}
-                                className="pearl-btn pearl-btn-primary h-7 px-2.5 rounded-md text-[11px] gap-1"
-                                title={linkedExp ? 'Изменить ручную привязку' : 'Привязать вручную к экспертизе'}
+                                onClick={() => {
+                                  openOrganizationDetail(matchedOrg.id, 'expertises');
+                                  setActiveTab('organizations');
+                                }}
+                                className="pearl-btn pearl-btn-secondary h-7 px-2.5 rounded-md text-[11px] gap-1"
+                                title="Открыть карточку организации в базе CRM"
                               >
-                                <Link2 className="w-3 h-3 relative z-10" />
-                                <span className="relative z-10">{linkedExp ? 'Изменить' : 'Привязать'}</span>
+                                <Building2 className="w-3 h-3 relative z-10 text-[#0358A1]" />
+                                <span className="relative z-10">Организация</span>
                               </button>
-                            )}
-                            {canEdit && linkedExp && (
-                              <button
-                                type="button"
-                                onClick={() => linkZepbToExpertise(rec.id, null)}
-                                className="pearl-btn pearl-btn-secondary h-7 w-7 p-0 rounded-md hover:text-amber-600"
-                                title="Снять привязку"
-                              >
-                                <Unlink className="w-3.5 h-3.5 relative z-10" />
-                              </button>
+                            ) : (
+                              canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => setOrgSyncRecords([rec])}
+                                  className="pearl-btn pearl-btn-primary h-7 px-2.5 rounded-md text-[11px] gap-1"
+                                  title="Проверить ИНН и добавить заявителя в базу организаций"
+                                >
+                                  <UserPlus className="w-3 h-3 relative z-10" />
+                                  <span className="relative z-10">В организации</span>
+                                </button>
+                              )
                             )}
                             {canEdit && (
                               <button
@@ -682,11 +644,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
                           setActiveCardRecordId(rec.id);
                         }
                       }}
-                      title={
-                        linkedExp
-                          ? 'Дважды нажмите на строку, чтобы открыть карточку экспертизы'
-                          : 'Дважды нажмите на строку, чтобы открыть карточку записи ЗЭПБ'
-                      }
+                      title="Дважды нажмите на строку, чтобы открыть карточку записи ЗЭПБ"
                       className={`group/row transition-colors align-top cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0358A1] ${
                         isOverdue
                           ? 'bg-rose-50/35 dark:bg-rose-950/15 hover:bg-rose-50/60 dark:hover:bg-rose-950/25'
@@ -712,8 +670,15 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
         </TableScrollArea>
       )}
 
-      {/* Manual Bind Modal */}
-      <ZepbBindModal record={recordToBind} onClose={() => setRecordToBind(null)} />
+      <ZepbOrgSyncModal
+        isOpen={Boolean(orgSyncRecords)}
+        records={orgSyncRecords || []}
+        onClose={() => setOrgSyncRecords(null)}
+        onOpenOrganization={(organizationId) => {
+          openOrganizationDetail(organizationId, 'expertises');
+          setActiveTab('organizations');
+        }}
+      />
 
       <ExpertiseCardModal
         isOpen={Boolean(activeCardRow)}
@@ -751,7 +716,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
           })
         }
         onOpenEmail={(exp) => setEmailModalExpertise(exp)}
-        onBindRecord={(rec) => setRecordToBind(rec)}
+        onAddOrgFromRecord={(rec) => setOrgSyncRecords([rec])}
         onRequestDeleteExpertise={(exp) => setExpertiseToDelete(exp)}
         onRequestDeleteRecord={(rec) => setRecordToDelete(rec)}
       />
@@ -806,7 +771,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
         isOpen={!!recordToDelete}
         zIndexClass="z-[80]"
         title="Удаление записи реестра ЗЭПБ"
-        message={`Удалить запись рег. № «${recordToDelete?.regNumber}» из импортированного списка ЗЭПБ? Связанная экспертиза CRM затронута не будет.`}
+        message={`Удалить запись рег. № «${recordToDelete?.regNumber}» из импортированного списка ЗЭПБ?`}
         confirmText="Удалить запись"
         isDestructive
         onConfirm={() => {
@@ -825,7 +790,7 @@ export const ZepbRegistrySection: React.FC<ZepbRegistrySectionProps> = ({
         isOpen={Boolean(expertiseToDelete)}
         zIndexClass="z-[80]"
         title="Удалить экспертизу?"
-        message={`Заключение «${expertiseToDelete?.name || ''}» будет удалено. Привязанные записи реестра ЗЭПБ останутся в реестре без привязки.`}
+        message={`Заключение «${expertiseToDelete?.name || ''}» будет удалено.`}
         confirmText="Удалить"
         isDestructive
         onCancel={() => setExpertiseToDelete(null)}

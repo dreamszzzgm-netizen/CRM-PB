@@ -59,7 +59,7 @@ import {
 import { ExpertiseMonthlyWorkloadChart } from './ExpertiseMonthlyWorkloadChart';
 import { ExpertiseBulkActionBar } from './ExpertiseBulkActionBar';
 import { ExpertiseExportModal } from './ExpertiseExportModal';
-import { ZepbBindModal } from './ZepbBindModal';
+import { ZepbOrgSyncModal } from './ZepbOrgSyncModal';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
 import {
   EpbConclusionExportModal,
@@ -74,7 +74,6 @@ import {
   FileText,
   Upload,
   Building2,
-  Link2,
   ExternalLink,
   SlidersHorizontal,
   Plus,
@@ -83,7 +82,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash2,
-  AlertTriangle,
   X,
   Search,
   MoreHorizontal,
@@ -93,6 +91,7 @@ import {
   Rows3,
   Download,
   FileCheck2,
+  UserPlus,
 } from 'lucide-react';
 
 const DENSITY_STORAGE_KEY = 'pb_exp_density_v1';
@@ -132,7 +131,6 @@ const ZEPB_GROUP_COLUMN_IDS = new Set([
   'tempNumberDate',
   'erulNumber',
   'exclusionDate',
-  'linkedZepb',
 ]);
 
 const COLUMN_HEADER_META: Record<string, { label: string; tooltip?: string }> = {
@@ -184,10 +182,6 @@ const COLUMN_HEADER_META: Record<string, { label: string; tooltip?: string }> = 
   },
   expertOrgName: { label: 'Экспертная организация' },
   exclusionDate: { label: 'Исключено из реестра' },
-  linkedZepb: {
-    label: 'ЗЭПБ',
-    tooltip: 'Количество привязанных записей выписки реестра ЗЭПБ',
-  },
   source: { label: 'Источник' },
   actions: { label: 'Действия' },
 };
@@ -196,10 +190,6 @@ const SOURCE_BADGE: Record<ExpertiseUnifiedSource, { label: string; cls: string 
   own: {
     label: 'Своя CRM',
     cls: 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700',
-  },
-  merged: {
-    label: 'Своя + ЗЭПБ',
-    cls: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/25',
   },
   imported: {
     label: 'Импорт ЗЭПБ',
@@ -438,7 +428,7 @@ export const ExpertisesView: React.FC = () => {
 
   const [rawSelectedKeys, setRawSelectedKeys] = useState<string[]>([]);
   const [isBulkDeleteOpen, setIsBulkDeleteOpen] = useState(false);
-  const [recordToBind, setRecordToBind] = useState<ZepbRegistryRecord | null>(null);
+  const [orgSyncRecords, setOrgSyncRecords] = useState<ZepbRegistryRecord[] | null>(null);
   const [recordToDelete, setRecordToDelete] = useState<ZepbRegistryRecord | null>(null);
   const [expertiseToDelete, setExpertiseToDelete] = useState<Expertise | null>(null);
 
@@ -964,11 +954,6 @@ export const ExpertisesView: React.FC = () => {
               ) : (
                 <span className="font-mono text-slate-400 dark:text-slate-500">б/н</span>
               )}
-              {row.source === 'merged' && (
-                <span title="Своя экспертиза привязана к выписке ЗЭПБ">
-                  <Link2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                </span>
-              )}
               {row.source === 'imported' && (
                 <span title="Импортировано из реестра ЗЭПБ">
                   <Download className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400 shrink-0" />
@@ -1094,7 +1079,6 @@ export const ExpertisesView: React.FC = () => {
             <span
               className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium ${sourceBadge.cls}`}
             >
-              {row.source === 'merged' && <Link2 className="w-3 h-3" />}
               {sourceBadge.label}
             </span>
           </td>
@@ -1218,23 +1202,6 @@ export const ExpertisesView: React.FC = () => {
           </td>
         );
 
-      case 'linkedZepb':
-        return (
-          <td key={colId} className={`${rowPadding} px-3 text-center whitespace-nowrap`}>
-            {row.registryRecords.length > 0 ? (
-              <span
-                className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold tabular-nums"
-                title={row.registryRecords.map((record) => record.regNumber).join(', ')}
-              >
-                <Link2 className="w-3 h-3" />
-                {row.registryRecords.length}
-              </span>
-            ) : (
-              renderDash()
-            )}
-          </td>
-        );
-
       case 'actions': {
         const isRowMenuOpen = openRowMenuKey === row.key;
         return (
@@ -1310,23 +1277,34 @@ export const ExpertisesView: React.FC = () => {
                       </button>
                     )}
 
-                    {row.primaryRegistryRecord && canEdit && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenRowMenuKey(null);
-                          setRecordToBind(row.primaryRegistryRecord ?? null);
-                        }}
-                        className="w-full px-3 py-2 text-xs text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
-                      >
-                        <Link2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span>
-                          {row.source === 'merged'
-                            ? 'Изменить привязку ЗЭПБ'
-                            : 'Привязать к экспертизе'}
-                        </span>
-                      </button>
+                    {row.source === 'imported' && row.primaryRegistryRecord && (
+                      row.organization ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenRowMenuKey(null);
+                            openOrganization(row.organization!.id);
+                          }}
+                          className="w-full px-3 py-2 text-xs text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Building2 className="w-3.5 h-3.5 text-[#0358A1] dark:text-sky-400 shrink-0" />
+                          <span>Открыть организацию</span>
+                        </button>
+                      ) : canEdit ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenRowMenuKey(null);
+                            setOrgSyncRecords([row.primaryRegistryRecord!]);
+                          }}
+                          className="w-full px-3 py-2 text-xs text-[#0F172A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+                        >
+                          <UserPlus className="w-3.5 h-3.5 text-[#0E7354] dark:text-emerald-400 shrink-0" />
+                          <span>Добавить в организации</span>
+                        </button>
+                      ) : null
                     )}
 
                     {canEdit && (row.expertise || row.source === 'imported') && (
@@ -1367,7 +1345,7 @@ export const ExpertisesView: React.FC = () => {
     const meta = COLUMN_HEADER_META[col.id] || { label: col.label };
     const mappedSortKey = SORTABLE_COLUMN_TO_KEY[col.id];
     const isSorted = Boolean(mappedSortKey && sortKey === mappedSortKey);
-    const isCentered = col.id === 'linkedZepb' || col.id === 'source';
+    const isCentered = col.id === 'source';
     const isRight = col.id === 'actions';
     const isStickyStatusHeader = col.id === 'status' && showStickyStatus;
     const isStickyActionsHeader = col.id === 'actions';
@@ -1845,6 +1823,26 @@ export const ExpertisesView: React.FC = () => {
                 <span>Компактно</span>
               </button>
 
+              {canEdit && counts.imported > 0 && (
+                <PearlButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const scopeRecords =
+                      sourceFilter === 'imported'
+                        ? filteredRows
+                            .map((r) => r.primaryRegistryRecord)
+                            .filter((r): r is ZepbRegistryRecord => Boolean(r))
+                        : zepbRegistry;
+                    setOrgSyncRecords(scopeRecords);
+                  }}
+                  icon={<UserPlus className="w-3.5 h-3.5 text-[#0E7354] dark:text-emerald-400" />}
+                  title="Проверить и добавить организации из импортированных ЗЭПБ"
+                >
+                  В базу организаций
+                </PearlButton>
+              )}
+
               <PearlButton
                 variant="secondary"
                 size="sm"
@@ -1857,16 +1855,6 @@ export const ExpertisesView: React.FC = () => {
             </div>
           </div>
         </div>
-
-        {counts.dangling > 0 && (
-          <div className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-            <span>
-              {counts.dangling} записей реестра ссылаются на удалённые экспертизы — показаны
-              как импортированные, привязку можно снять в карточке строки.
-            </span>
-          </div>
-        )}
 
         {/* Content Body */}
         {visibleColumns.length === 0 ? (
@@ -2241,6 +2229,12 @@ export const ExpertisesView: React.FC = () => {
           }
           onChangeStatus={handleBulkStatusChange}
           onComposeEmail={handleOpenBulkEmail}
+          onSyncOrganizations={() => {
+            const recs = selectedRows
+              .map((r) => r.primaryRegistryRecord)
+              .filter((r): r is ZepbRegistryRecord => Boolean(r));
+            if (recs.length > 0) setOrgSyncRecords(recs);
+          }}
           onDeleteSelected={() => setIsBulkDeleteOpen(true)}
           onSelectAllFiltered={handleSelectAllFiltered}
           onClearSelection={handleClearSelection}
@@ -2258,7 +2252,6 @@ export const ExpertisesView: React.FC = () => {
         selectedCount={selectedRows.length}
         totalCount={rows.length}
         ownCount={rows.filter((r) => r.source === 'own').length}
-        mergedCount={rows.filter((r) => r.source === 'merged').length}
         importedCount={rows.filter((r) => r.source === 'imported').length}
         filterSummary={exportFilterSummary}
         onConfirmExport={runExpertisesExport}
@@ -2285,7 +2278,12 @@ export const ExpertisesView: React.FC = () => {
         }
       />
 
-      <ZepbBindModal record={recordToBind} onClose={() => setRecordToBind(null)} />
+      <ZepbOrgSyncModal
+        isOpen={Boolean(orgSyncRecords)}
+        records={orgSyncRecords || []}
+        onClose={() => setOrgSyncRecords(null)}
+        onOpenOrganization={openOrganization}
+      />
 
       <ExpertiseCardModal
         isOpen={isNewExpertiseOpen || Boolean(activeCardRow)}
@@ -2346,7 +2344,7 @@ export const ExpertisesView: React.FC = () => {
           })
         }
         onOpenEmail={(exp) => setEmailModalState({ isOpen: true, expertise: exp })}
-        onBindRecord={(rec) => setRecordToBind(rec)}
+        onAddOrgFromRecord={(rec) => setOrgSyncRecords([rec])}
         onRequestDeleteExpertise={(exp) => setExpertiseToDelete(exp)}
         onRequestDeleteRecord={(rec) => setRecordToDelete(rec)}
         onOpenPreview={(preview) => setPreviewFile(preview)}
@@ -2433,7 +2431,7 @@ export const ExpertisesView: React.FC = () => {
         isOpen={Boolean(recordToDelete)}
         zIndexClass="z-[80]"
         title="Удалить запись из реестра ЗЭПБ?"
-        message={`Запись «${recordToDelete?.regNumber || ''}» будет удалена из реестра. Связанная экспертиза CRM затронута не будет.`}
+        message={`Запись «${recordToDelete?.regNumber || ''}» будет удалена из импортированного реестра.`}
         confirmText="Удалить"
         isDestructive
         onCancel={() => setRecordToDelete(null)}
@@ -2449,7 +2447,7 @@ export const ExpertisesView: React.FC = () => {
         isOpen={Boolean(expertiseToDelete)}
         zIndexClass="z-[80]"
         title="Удалить экспертизу?"
-        message={`Заключение «${expertiseToDelete?.name || ''}» будет удалено из реестра. Привязанные записи реестра ЗЭПБ останутся в реестре без привязки.`}
+        message={`Заключение «${expertiseToDelete?.name || ''}» будет удалено из реестра.`}
         confirmText="Удалить"
         isDestructive
         onCancel={() => setExpertiseToDelete(null)}
@@ -2472,10 +2470,10 @@ export const ExpertisesView: React.FC = () => {
           const expCount = partitionedSelection.expertiseIds.length;
           const zepbCount = partitionedSelection.importedRecordIds.length;
           if (expCount > 0 && zepbCount > 0) {
-            return `Вы действительно хотите удалить выбранные экспертизы CRM (${expCount} шт.) и импортированные записи реестра ЗЭПБ (${zepbCount} шт.)? Привязанные к удаляемым экспертизам записи ЗЭПБ останутся в реестре без привязки.`;
+            return `Вы действительно хотите удалить выбранные экспертизы CRM (${expCount} шт.) и импортированные записи реестра ЗЭПБ (${zepbCount} шт.)?`;
           }
           if (expCount > 0) {
-            return `Вы действительно хотите удалить выбранные экспертизы CRM (${expCount} шт.)? Привязанные записи реестра ЗЭПБ останутся в реестре без привязки.`;
+            return `Вы действительно хотите удалить выбранные экспертизы CRM (${expCount} шт.)?`;
           }
           return `Вы действительно хотите удалить выбранные записи из реестра ЗЭПБ (${zepbCount} шт.)?`;
         })()}

@@ -135,7 +135,7 @@ function matchesWorkloadSource(
   source: ExpertiseUnifiedSourceFilter
 ): boolean {
   if (source === 'all') return true;
-  if (source === 'own') return row.source === 'own' || row.source === 'merged';
+  if (source === 'own') return row.source === 'own';
   return row.source === 'imported';
 }
 

@@ -65,7 +65,7 @@ const EXPERTISES: Expertise[] = [
 
 const ZEPB_RECORDS: ZepbRegistryRecord[] = [
   {
-    id: 'zepb-linked',
+    id: 'zepb-imported-1',
     regNumber: '77-ТУ-00123-2026',
     regDate: '2026-03-20',
     erulNumber: 'ЕРУЛ-99881',
@@ -84,7 +84,6 @@ const ZEPB_RECORDS: ZepbRegistryRecord[] = [
     expertOrgName: 'ООО «ЭкспертПром»',
     exclusionDate: '',
     registryStatus: 'Действует',
-    linkedExpertiseId: 'exp-1',
     importedAt: '2026-03-21T08:00:00Z',
     updatedAt: '2026-03-21T08:00:00Z',
   },
@@ -114,7 +113,7 @@ const ZEPB_RECORDS: ZepbRegistryRecord[] = [
 ];
 
 describe('export-xls expertises workbook builder', () => {
-  it('maps merged CRM+ZEPB and imported-only rows with experts, OPO, types, and unlimited dates', () => {
+  it('maps own CRM and imported ZEPB rows with experts, OPO, types, and unlimited dates', () => {
     const unified = buildExpertiseUnifiedRows({
       expertises: EXPERTISES,
       zepbRegistry: ZEPB_RECORDS,
@@ -123,24 +122,30 @@ describe('export-xls expertises workbook builder', () => {
     });
 
     const rows = buildExpertisesExportRows(unified);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
 
     expect(rows[0]).toMatchObject({
       '№ п/п': 1,
-      'Источник': 'Своя + импорт',
+      'Источник': 'Своя',
       'Статус': 'Внесено в реестр Ростехнадзора',
       'Тип ЭПБ': 'ТУ (Технические устройства)',
       'Регистрационный №': '77-ТУ-00123-2026',
-      'Номер ЕРУЛ': 'ЕРУЛ-99881',
       'Эксперты': 'Иванов И.И., Петрова А.С.',
       'Срок действия (лет)': 5,
       'ОПО': 'Площадка газопотребления № 1',
       'Наименование заявителя': 'ООО «ПромГазСервис»',
-      'Привязано записей ЗЭПБ': 1,
     });
 
     expect(rows[1]).toMatchObject({
       '№ п/п': 2,
+      'Источник': 'Импорт',
+      'Регистрационный №': '77-ТУ-00123-2026',
+      'Номер ЕРУЛ': 'ЕРУЛ-99881',
+      'Наименование заявителя': 'ООО «ПромГазСервис»',
+    });
+
+    expect(rows[2]).toMatchObject({
+      '№ п/п': 3,
       'Источник': 'Импорт',
       'Тип ЭПБ': '—',
       'Регистрационный №': '77-ЗС-00456-2026',
@@ -161,13 +166,13 @@ describe('export-xls expertises workbook builder', () => {
       scopeLabel: 'ООО «ПромГазСервис»',
     });
 
-    expect(count).toBe(2);
+    expect(count).toBe(3);
     expect(fileName).toMatch(/^Реестр_Экспертиз_ПБ_ООО_«ПромГазСервис»_\d{4}-\d{2}-\d{2}\.xlsx$/);
     expect(workbook.SheetNames).toEqual(['Реестр Экспертиз ПБ', 'Сводка']);
 
     const mainSheet = workbook.Sheets['Реестр Экспертиз ПБ'];
     expect(mainSheet['!cols']?.length).toBeGreaterThan(15);
-    expect(mainSheet['!autofilter']?.ref).toMatch(/^A1:[A-Z]+3$/);
+    expect(mainSheet['!autofilter']?.ref).toMatch(/^A1:[A-Z]+4$/);
 
     // Round-trip write & read via XLSX binary buffer
     const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
@@ -175,7 +180,7 @@ describe('export-xls expertises workbook builder', () => {
     const parsedRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
       parsed.Sheets['Реестр Экспертиз ПБ']
     );
-    expect(parsedRows).toHaveLength(2);
+    expect(parsedRows).toHaveLength(3);
     expect(parsedRows[0]['Регистрационный №']).toBe('77-ТУ-00123-2026');
 
     const summaryRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
@@ -183,7 +188,7 @@ describe('export-xls expertises workbook builder', () => {
     );
     expect(summaryRows[0]).toMatchObject({
       'Показатель': 'Всего строк в выгрузке',
-      'Значение': 2,
+      'Значение': 3,
     });
     expect(summaryRows[1]).toMatchObject({
       'Показатель': 'Область выгрузки',

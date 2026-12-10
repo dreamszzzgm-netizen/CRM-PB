@@ -576,18 +576,11 @@ export const ReportsView: React.FC = () => {
       const opoName = exp.hazardObjectId
         ? hazardObjects.find((o) => o.id === exp.hazardObjectId)?.name || ""
         : "";
-      const linkedZepbText = zepbRegistry
-        .filter((rec) => rec.linkedExpertiseId === exp.id)
-        .map(
-          (rec) =>
-            `${rec.regNumber} ${rec.tempNumber || ""} ${rec.erulNumber} ${rec.conclusionNumber} ${rec.expertiseObject} ${rec.zepbName}`
-        )
-        .join(" ");
-      return `${exp.conclusionNumber || ""} ${exp.name} ${exp.objectCategory || ""} ${exp.expertName} ${exp.regNumber || ""} ${orgName} ${opoName} ${linkedZepbText}`
+      return `${exp.conclusionNumber || ""} ${exp.name} ${exp.objectCategory || ""} ${exp.expertName} ${exp.regNumber || ""} ${orgName} ${opoName}`
         .toLowerCase()
         .includes(q);
     });
-  }, [expertises, expQuery, expTypeFilter, organizations, hazardObjects, zepbRegistry]);
+  }, [expertises, expQuery, expTypeFilter, organizations, hazardObjects]);
 
   // Animated view switch
   const selectView = contextSafe((next: ReportViewId) => {

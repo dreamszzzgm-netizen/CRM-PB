@@ -60,6 +60,7 @@ import {
 } from './nomenclature-pick';
 import { EXPERTISE_STATUS_OPTIONS } from './expertise-draft';
 import { buildAssigneePatch } from './task-bulk';
+import { normalizeInnInput, type ZepbOrgCreateInput } from './zepb-org-sync';
 import {
   INITIAL_USERS,
   INITIAL_ORGANIZATIONS,
@@ -743,6 +744,92 @@ export const saveOrganization = (
   return newOrg;
 };
 
+export const createOrganizationsFromZepb = (
+  candidates: ReadonlyArray<ZepbOrgCreateInput>
+): { created: Organization[]; skippedExisting: number; skippedInvalid: number } => {
+  const currentUser = getCurrentUser();
+  if (currentUser.role === 'viewer') {
+    throw new Error('Пользователь в режиме просмотра не может добавлять организации');
+  }
+
+  const existing = getOrganizations();
+  const seenInns = new Set(
+    existing.map((org) => normalizeInnInput(org.inn)).filter(Boolean)
+  );
+
+  const nowIso = new Date().toISOString();
+  const todayStr = nowIso.split('T')[0];
+  const created: Organization[] = [];
+  let skippedExisting = 0;
+  let skippedInvalid = 0;
+  let nextLogs = getAuditLogs();
+
+  candidates.forEach((candidate, idx) => {
+    const name = (candidate.name || '').trim();
+    const inn = normalizeInnInput(candidate.inn);
+    const orgType =
+      candidate.orgType === 'individual_entrepreneur'
+        ? 'individual_entrepreneur'
+        : 'legal_entity';
+    const expectedLen = orgType === 'individual_entrepreneur' ? 12 : 10;
+
+    if (!name || !new RegExp(`^\\d{${expectedLen}}$`).test(inn)) {
+      skippedInvalid += 1;
+      return;
+    }
+
+    if (seenInns.has(inn)) {
+      skippedExisting += 1;
+      return;
+    }
+    seenInns.add(inn);
+
+    const newOrg: Organization = {
+      id: `org-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      inn,
+      orgType,
+      legalForm: '',
+      phone: '',
+      email: '',
+      address: '',
+      contactPerson: '',
+      kpp: '',
+      ogrn: '',
+      ogrnip: '',
+      legalAddress: '',
+      actualAddress: '',
+      homeAddress: '',
+      director: '',
+      directorPosition: '',
+      archived: false,
+      addedDate: todayStr,
+      allowNotifications: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    created.push(newOrg);
+    nextLogs = appendAuditEntry(nextLogs, {
+      userId: currentUser.id,
+      username: currentUser.username,
+      action: 'created',
+      entityType: 'organization',
+      entityId: newOrg.id,
+      details: `Добавлена организация «${newOrg.name}» (ИНН: ${newOrg.inn}) из реестра ЗЭПБ`,
+    });
+  });
+
+  if (created.length > 0) {
+    writeStorageBatch([
+      { key: STORAGE_KEYS.ORGANIZATIONS, value: [...created, ...existing] },
+      { key: STORAGE_KEYS.AUDIT_LOGS, value: nextLogs },
+    ]);
+  }
+
+  return { created, skippedExisting, skippedInvalid };
+};
+
 export const deleteOrganization = (id: string) => {
   const list = getOrganizations();
   const org = list.find((o) => o.id === id);
@@ -790,26 +877,7 @@ export const deleteOrganization = (id: string) => {
     updates.push({ key: STORAGE_KEYS.ORG_CONTACTS, value: contacts });
   }
 
-  // 3. Clear ZEPB registry links referencing deleted expertises
-  if (
-    deletedExpertiseIds.size > 0 &&
-    localStorage.getItem(STORAGE_KEYS.ZEPB_REGISTRY) !== null
-  ) {
-    const zepb = getStored<ZepbRegistryRecord[]>(STORAGE_KEYS.ZEPB_REGISTRY, []);
-    let changed = false;
-    const nextZepb = zepb.map((rec) => {
-      if (rec.linkedExpertiseId && deletedExpertiseIds.has(rec.linkedExpertiseId)) {
-        changed = true;
-        return { ...rec, linkedExpertiseId: undefined };
-      }
-      return rec;
-    });
-    if (changed) {
-      updates.push({ key: STORAGE_KEYS.ZEPB_REGISTRY, value: nextZepb });
-    }
-  }
-
-  // 4. Preserve Tasks for history while clearing dangling org/OPO/expertise references
+  // 3. Preserve Tasks for history while clearing dangling org/OPO/expertise references
   if (localStorage.getItem(STORAGE_KEYS.TASKS) !== null) {
     const tasks = getStored<Task[]>(STORAGE_KEYS.TASKS, []);
     let changed = false;
@@ -3867,7 +3935,7 @@ export const getZepbRegistry = (): ZepbRegistryRecord[] => {
 export const importZepbRegistry = (
   rows: Array<{
     rowIndex: number;
-    data: Omit<ZepbRegistryRecord, 'id' | 'importedAt' | 'updatedAt' | 'linkedExpertiseId' | 'linkedAt' | 'linkedByUserId' | 'importBatchId'>;
+    data: Omit<ZepbRegistryRecord, 'id' | 'importedAt' | 'updatedAt' | 'importBatchId'>;
     status: 'new' | 'update' | 'duplicate_existing' | 'duplicate_in_file' | 'error';
   }>,
   fileName: string
@@ -3948,14 +4016,11 @@ export const importZepbRegistry = (
       return;
     }
 
-    // Обновление реквизитов выписки с сохранением ручной привязки к экспертизе
+    // Обновление реквизитов выписки
     const merged: ZepbRegistryRecord = {
       ...prev,
       ...row.data,
       id: prev.id,
-      linkedExpertiseId: prev.linkedExpertiseId,
-      linkedAt: prev.linkedAt,
-      linkedByUserId: prev.linkedByUserId,
       importBatchId: batchId,
       importedAt: prev.importedAt,
       updatedAt: nowIso,
@@ -3996,49 +4061,6 @@ export const importZepbRegistry = (
   });
 
   return { report, added, updated, duplicates, errors };
-};
-
-export const linkZepbRegistryRecord = (
-  recordId: string,
-  expertiseId: string | null
-): ZepbRegistryRecord | undefined => {
-  const currentUser = getCurrentUser();
-  if (currentUser.role === 'viewer') {
-    throw new Error('Недостаточно прав для привязки записи реестра к экспертизе');
-  }
-
-  const list = getZepbRegistry();
-  const target = list.find((r) => r.id === recordId);
-  if (!target) return undefined;
-
-  const nowIso = new Date().toISOString();
-  const updatedRecord: ZepbRegistryRecord = {
-    ...target,
-    linkedExpertiseId: expertiseId || undefined,
-    linkedAt: expertiseId ? nowIso : undefined,
-    linkedByUserId: expertiseId ? currentUser.id : undefined,
-    updatedAt: nowIso,
-  };
-
-  setStored(
-    STORAGE_KEYS.ZEPB_REGISTRY,
-    list.map((r) => (r.id === recordId ? updatedRecord : r))
-  );
-
-  const linkedExp = expertiseId ? getExpertises().find((e) => e.id === expertiseId) : undefined;
-
-  logAudit({
-    userId: currentUser.id,
-    username: currentUser.username,
-    action: expertiseId ? 'linked' : 'unlinked',
-    entityType: 'zepb_registry',
-    entityId: recordId,
-    details: expertiseId
-      ? `Запись реестра ЗЭПБ ${target.regNumber} вручную привязана к экспертизе «${linkedExp?.conclusionNumber || linkedExp?.name || expertiseId}»`
-      : `Снята ручная привязка записи реестра ЗЭПБ ${target.regNumber}`,
-  });
-
-  return updatedRecord;
 };
 
 export const deleteZepbRegistryRecord = (recordId: string) => {
