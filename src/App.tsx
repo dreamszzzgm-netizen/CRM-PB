@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/layout/Header';
 import { TopHeader } from './components/layout/TopHeader';
 import { ToastContainer } from './components/common/Toast';
+import { TableSkeleton } from './components/ui/table-skeleton';
 
 const CHUNK_RELOAD_KEY = 'pb_chunk_reload_ts';
 
@@ -180,13 +181,13 @@ const MainContent: React.FC = () => {
           <SectionErrorBoundary resetKey={activeTab}>
             <React.Suspense
               fallback={
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="py-10 text-center text-[13px] text-[#345064] dark:text-slate-400"
-                >
-                  Загрузка раздела…
-                </div>
+                <TableSkeleton
+                  rows={8}
+                  columns={5}
+                  className="max-w-[1680px] mx-auto"
+                  title="Загрузка раздела…"
+                  description="Подготавливаем данные и строки таблицы."
+                />
               }
             >
               {activeTab === 'organizations' && <OrganizationsView />}

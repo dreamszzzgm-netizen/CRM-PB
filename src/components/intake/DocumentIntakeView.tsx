@@ -19,6 +19,7 @@ import {
   type RecognizedDocumentPayload,
 } from '../../lib/document-intake';
 import { PearlButton } from '../ui/pearl-button';
+import { TableSkeleton } from '../ui/table-skeleton';
 import {
   AlertCircle,
   AlertTriangle,
@@ -35,14 +36,12 @@ import {
   History,
   Image as ImageIcon,
   Info,
-  Loader2,
   RefreshCw,
   ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
   X,
-  XCircle,
 } from 'lucide-react';
 
 interface QueueItem {
@@ -795,7 +794,11 @@ export const DocumentIntakeView: React.FC = () => {
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             {item.status === 'processing' && (
                               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0358A1] dark:text-sky-400">
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span
+                                  className="table-skeleton-bar"
+                                  style={{ width: '3.5rem', height: '0.5rem' }}
+                                  aria-hidden="true"
+                                />
                                 Распознавание и сверка…
                               </span>
                             )}
@@ -850,41 +853,27 @@ export const DocumentIntakeView: React.FC = () => {
               {/* Right Verification & Confirmation Panel */}
               <div className="xl:col-span-8 space-y-4">
                 {activeItem && activeItem.status === 'processing' && (
-                  <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-10 text-center space-y-3">
-                    <Loader2 className="w-8 h-8 text-[#0358A1] animate-spin mx-auto" />
-                    <div className="text-sm font-semibold text-[#15324B] dark:text-slate-100">
-                      Выполняется распознавание «{activeItem.fileName}»…
-                    </div>
-                    <p className="text-xs text-[#345064] dark:text-slate-400">
-                      Извлекаем реквизиты, проверяем ИНН/ОГРН/даты и ищем совпадения в CRM.
-                    </p>
-                  </div>
+                  <TableSkeleton
+                    rows={6}
+                    columns={4}
+                    title={`Распознаём «${activeItem.fileName}»…`}
+                    description="Извлекаем реквизиты, проверяем ИНН/ОГРН/даты и ищем совпадения в CRM."
+                  />
                 )}
 
                 {activeItem && activeItem.status === 'error' && (
-                  <div className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 rounded-xl p-6 space-y-3">
-                    <div className="flex items-start gap-3">
-                      <XCircle className="w-5 h-5 text-[#BA2138] shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        <div className="font-bold text-sm text-[#15324B] dark:text-slate-100">
-                          Не удалось обработать «{activeItem.fileName}»
-                        </div>
-                        <p className="text-[13px] text-[#BA2138] dark:text-rose-300">
-                          {activeItem.errorMessage}
-                        </p>
-                      </div>
-                    </div>
-                    {activeItem.format.isSupported && (
-                      <PearlButton
-                        variant="primary"
-                        size="sm"
-                        onClick={() => void recognizeQueueItem(activeItem)}
-                        icon={<RefreshCw className="w-3.5 h-3.5" />}
-                      >
-                        Повторить распознавание
-                      </PearlButton>
-                    )}
-                  </div>
+                  <TableSkeleton
+                    status="error"
+                    rows={4}
+                    columns={4}
+                    title={`Не удалось обработать «${activeItem.fileName}»`}
+                    errorMessage={activeItem.errorMessage || 'Ошибка распознавания документа.'}
+                    onRetry={
+                      activeItem.format.isSupported
+                        ? () => void recognizeQueueItem(activeItem)
+                        : undefined
+                    }
+                  />
                 )}
 
                 {activeItem && activeItem.recognized && activeMatchReport && (

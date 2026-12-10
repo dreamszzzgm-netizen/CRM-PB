@@ -453,3 +453,246 @@
     scrollbar-width: none;  /* Firefox */
   }
 }
+
+@keyframes table-skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.table-skeleton-bar {
+  display: block;
+  height: 0.65rem;
+  min-width: 1.5rem;
+  max-width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e8eff3 0%, #f8fafc 45%, #e8eff3 100%);
+  background-size: 220% 100%;
+  animation: table-skeleton-shimmer 1.5s ease-in-out infinite;
+  will-change: background-position;
+}
+
+.dark .table-skeleton-bar {
+  background: linear-gradient(90deg, #1e293b 0%, #334155 45%, #1e293b 100%);
+  background-size: 220% 100%;
+}
+
+.table-skeleton-row--error {
+  background-color: rgba(254, 226, 226, 0.18);
+}
+
+.dark .table-skeleton-row--error {
+  background-color: rgba(127, 29, 29, 0.16);
+}
+
+.table-skeleton-row--error .table-skeleton-bar {
+  background: linear-gradient(90deg, #fee2e2 0%, #fff1f2 45%, #fee2e2 100%);
+  background-size: 220% 100%;
+}
+
+.dark .table-skeleton-row--error .table-skeleton-bar {
+  background: linear-gradient(90deg, #4c1d24 0%, #7f1d1d 45%, #4c1d24 100%);
+  background-size: 220% 100%;
+}
+
+/* ============================================================
+   Стартовый splash: 3D-куб загрузки.
+   Только первый кадр приложения — внутри таблиц используются
+   skeleton-строки выше. Все цвета — из палитры CRM.
+   ============================================================ */
+
+.crm-loading-cube {
+  --crm-cube-face: transparent;
+  --crm-cube-highlight: var(--crm-primary, #0358a1);
+  --crm-cube-letter: #ffffff;
+  --crm-cube-letter-idle: rgba(21, 50, 75, 0.42);
+  --crm-cube-edge: rgba(21, 50, 75, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dark .crm-loading-cube {
+  --crm-cube-highlight: #38bdf8;
+  --crm-cube-letter: #0b1220;
+  --crm-cube-letter-idle: rgba(226, 232, 240, 0.5);
+  --crm-cube-edge: rgba(148, 163, 184, 0.34);
+}
+
+.crm-loading-cube__word {
+  display: flex;
+  gap: calc(var(--crm-cube-size, 44px) * 0.22);
+  perspective: calc(var(--crm-cube-size, 44px) * 14);
+}
+
+.crm-loading-cube__cube {
+  position: relative;
+  width: var(--crm-cube-size, 44px);
+  height: var(--crm-cube-size, 44px);
+  transform-style: preserve-3d;
+  animation: crm-cube-translate 1.5s ease-in-out infinite;
+  animation-delay: var(--crm-cube-delay, 0ms);
+  will-change: transform;
+}
+
+.crm-loading-cube__face {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--crm-cube-size, 44px) * 0.46);
+  font-weight: 800;
+  line-height: 1;
+  border: 1px solid var(--crm-cube-edge);
+  border-radius: calc(var(--crm-cube-size, 44px) * 0.14);
+  background-color: var(--crm-cube-face);
+  color: var(--crm-cube-letter-idle);
+  animation: crm-cube-face 1.5s ease-in-out infinite;
+  animation-delay: var(--crm-cube-delay, 0ms);
+}
+
+.crm-loading-cube__face--front {
+  transform: translateZ(calc(var(--crm-cube-size, 44px) / 2));
+  animation:
+    crm-cube-face 1.5s ease-in-out infinite,
+    crm-cube-letter 1.5s ease-in-out infinite;
+  animation-delay: var(--crm-cube-delay, 0ms), var(--crm-cube-delay, 0ms);
+}
+
+.crm-loading-cube__face--back {
+  transform: rotateY(180deg) translateZ(calc(var(--crm-cube-size, 44px) / 2));
+}
+
+.crm-loading-cube__face--right {
+  transform: rotateY(90deg) translateZ(calc(var(--crm-cube-size, 44px) / 2));
+}
+
+.crm-loading-cube__face--left {
+  transform: rotateY(-90deg) translateZ(calc(var(--crm-cube-size, 44px) / 2));
+}
+
+.crm-loading-cube__face--top {
+  transform: rotateX(90deg) translateZ(calc(var(--crm-cube-size, 44px) / 2));
+}
+
+.crm-loading-cube__face--bottom {
+  transform: rotateX(-90deg) translateZ(calc(var(--crm-cube-size, 44px) / 2));
+}
+
+@keyframes crm-cube-translate {
+  0%,
+  40%,
+  100% {
+    transform: rotateX(-16deg) rotateY(-24deg) translateZ(-2px);
+  }
+  30% {
+    transform: rotateX(-16deg) rotateY(-24deg)
+      translateZ(calc(var(--crm-cube-size, 44px) * 0.36)) translateY(-1px);
+  }
+}
+
+@keyframes crm-cube-face {
+  0%,
+  50%,
+  100% {
+    background-color: var(--crm-cube-face);
+  }
+  10% {
+    background-color: var(--crm-cube-highlight);
+  }
+}
+
+@keyframes crm-cube-letter {
+  0%,
+  50%,
+  100% {
+    color: var(--crm-cube-letter-idle);
+  }
+  10% {
+    color: var(--crm-cube-letter);
+  }
+}
+
+/* ============================================================
+   Стартовый splash-оверлей.
+   ============================================================ */
+
+.crm-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  background-color: #f5f7fa;
+  transition: opacity 260ms ease;
+}
+
+.dark .crm-splash {
+  background-color: #020617;
+}
+
+.crm-splash--fading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.crm-splash__brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  text-align: center;
+}
+
+.crm-splash__title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--crm-text, #15324b);
+}
+
+.dark .crm-splash__title {
+  color: #e2e8f0;
+}
+
+.crm-splash__caption {
+  font-size: 0.8125rem;
+  color: #345064;
+}
+
+.dark .crm-splash__caption {
+  color: #94a3b8;
+}
+
+/* Статичный кадр без движения: глобальное правило в @layer base
+   гасит анимации, поэтому куб должен выглядеть осмысленно сам по себе. */
+@media (prefers-reduced-motion: reduce) {
+  .crm-loading-cube__cube,
+  .crm-loading-cube__face {
+    animation: none !important;
+  }
+
+  .crm-loading-cube__cube {
+    transform: none;
+  }
+
+  .crm-loading-cube__face {
+    background-color: var(--crm-cube-face);
+    color: var(--crm-cube-letter-idle);
+  }
+
+  .crm-loading-cube__face--front {
+    background-color: var(--crm-cube-highlight);
+    color: var(--crm-cube-letter);
+  }
+
+  .crm-splash {
+    transition: none;
+  }
+}

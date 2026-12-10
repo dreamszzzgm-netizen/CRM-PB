@@ -28,6 +28,7 @@ import {
   parseOpoRegistryWorkbook,
 } from '../../lib/opo-registry-lookup';
 import { PearlButton } from '../ui/pearl-button';
+import { TableSkeleton } from '../ui/table-skeleton';
 
 interface OpoRegistryLookupModalProps {
   isOpen: boolean;
@@ -61,6 +62,7 @@ export const OpoRegistryLookupModal: React.FC<OpoRegistryLookupModalProps> = ({
   const [uploadedExtract, setUploadedExtract] = useState<OpoRegistryRecord[]>([]);
   const [uploadError, setUploadError] = useState('');
   const [isApiLoading, setIsApiLoading] = useState(false);
+  const [apiError, setApiError] = useState('');
   const [apiResult, setApiResult] = useState<FetchOpoRegistryApiResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -70,6 +72,7 @@ export const OpoRegistryLookupModal: React.FC<OpoRegistryLookupModalProps> = ({
       setUploadedExtract(getStoredRtnOpoExtract());
       setUploadError('');
       setIsApiLoading(false);
+      setApiError('');
       setApiResult(null);
     }
   }, [isOpen, initialRegNumber]);
@@ -130,6 +133,8 @@ export const OpoRegistryLookupModal: React.FC<OpoRegistryLookupModalProps> = ({
   const handleRequestApiLookup = async () => {
     if (!regQuery.trim() || isApiLoading) return;
     setIsApiLoading(true);
+    setApiError('');
+    setApiResult(null);
     try {
       const res = await fetchOpoFromRegistryApi({
         regNumber: regQuery,
@@ -146,7 +151,9 @@ export const OpoRegistryLookupModal: React.FC<OpoRegistryLookupModalProps> = ({
         onNotify?.(res.message, 'info');
       }
     } catch {
-      onNotify?.('Ошибка при запросе к реестру ОПО', 'error');
+      const message = 'Ошибка при запросе к реестру ОПО';
+      setApiError(message);
+      onNotify?.(message, 'error');
     } finally {
       setIsApiLoading(false);
     }
@@ -218,6 +225,7 @@ export const OpoRegistryLookupModal: React.FC<OpoRegistryLookupModalProps> = ({
                   value={regQuery}
                   onChange={(e) => {
                     setRegQuery(e.target.value);
+                    setApiError('');
                     setApiResult(null);
                   }}
                   placeholder="Например, А01-12490-0001"
@@ -245,6 +253,7 @@ export const OpoRegistryLookupModal: React.FC<OpoRegistryLookupModalProps> = ({
                   size="sm"
                   onClick={() => {
                     setRegQuery('');
+                    setApiError('');
                     setApiResult(null);
                   }}
                 >
@@ -287,6 +296,26 @@ export const OpoRegistryLookupModal: React.FC<OpoRegistryLookupModalProps> = ({
               </div>
             )}
           </div>
+
+          {isApiLoading && (
+            <TableSkeleton
+              rows={4}
+              columns={3}
+              title="Запрашиваем реестр ОПО…"
+              description="Сверяем номер с выпиской и базой CRM."
+            />
+          )}
+
+          {!isApiLoading && apiError && (
+            <TableSkeleton
+              status="error"
+              rows={3}
+              columns={3}
+              title="Реестр ОПО недоступен"
+              errorMessage={apiError}
+              onRetry={() => void handleRequestApiLookup()}
+            />
+          )}
 
           {/* Excel Extract Import Block */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -434,7 +463,11 @@ export const OpoRegistryLookupModal: React.FC<OpoRegistryLookupModalProps> = ({
           )}
 
           {/* No Exact Match Fallback */}
-          {regQuery.trim() && exactMatches.length === 0 && !apiResult?.record && (
+          {regQuery.trim() &&
+            exactMatches.length === 0 &&
+            !apiResult?.record &&
+            !isApiLoading &&
+            !apiError && (
             <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
                 <div className="font-semibold text-slate-900 dark:text-slate-100">

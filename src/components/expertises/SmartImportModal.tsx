@@ -1,4 +1,5 @@
 import { TableScrollArea } from '@/components/ui/table-scroll-area';
+import { TableSkeleton } from '@/components/ui/table-skeleton';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -16,7 +17,6 @@ import {
   X,
   CheckCircle2,
   AlertTriangle,
-  AlertCircle,
   Download,
   History,
   RefreshCw,
@@ -35,6 +35,7 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({ isOpen, onCl
   const [fileName, setFileName] = useState('');
   const [parseResult, setParseResult] = useState<ZepbParseResult | null>(null);
   const [parseError, setParseError] = useState('');
+  const [isParsing, setIsParsing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'new' | 'update' | 'duplicates' | 'error'>('all');
 
@@ -46,6 +47,7 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({ isOpen, onCl
     setFileName('');
     setParseResult(null);
     setParseError('');
+    setIsParsing(false);
     setIsDragging(false);
     setStatusFilter('all');
   };
@@ -60,18 +62,24 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({ isOpen, onCl
     if (ext !== 'xlsx' && ext !== 'xls') {
       setParseError('Поддерживаются только файлы Excel (.xlsx, .xls) формата выписки реестра ЗЭПБ.');
       setParseResult(null);
+      setIsParsing(false);
       return;
     }
 
+    setIsParsing(true);
     try {
       setParseError('');
       setFileName(file.name);
+      // Даём браузеру отрисовать skeleton до синхронного XLSX.read внутри parseZepbWorkbook.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       const buffer = await file.arrayBuffer();
       const parsed = parseZepbWorkbook(buffer, zepbRegistry);
       setParseResult(parsed);
     } catch (err: any) {
       setParseError(err?.message || 'Ошибка чтения файла Excel.');
       setParseResult(null);
+    } finally {
+      setIsParsing(false);
     }
   };
 
@@ -245,15 +253,27 @@ export const SmartImportModal: React.FC<SmartImportModalProps> = ({ isOpen, onCl
                 </label>
               </div>
 
-              {parseError && (
-                <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{parseError}</span>
-                </div>
+              {isParsing && (
+                <TableSkeleton
+                  rows={6}
+                  columns={8}
+                  title={`Читаем «${fileName || 'файл'}»…`}
+                  description="Разбираем лист Excel и сверяем строки с реестром ЗЭПБ."
+                />
+              )}
+
+              {!isParsing && parseError && (
+                <TableSkeleton
+                  status="error"
+                  rows={3}
+                  columns={8}
+                  title="Не удалось прочитать файл"
+                  errorMessage={parseError}
+                />
               )}
 
               {/* Parse Result & Preview */}
-              {parseResult && (
+              {!isParsing && parseResult && (
                 <div className="space-y-4">
                   {parseResult.warnings.length > 0 && (
                     <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-800 dark:text-amber-200 space-y-1">

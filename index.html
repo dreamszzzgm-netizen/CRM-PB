@@ -9,6 +9,27 @@
     <meta property="og:description" content="Система управления организациями, ОПО, экспертизами промышленной безопасности (116-ФЗ) и нормативной документацией." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      /* Фон до загрузки стилей и стартового splash: без белой вспышки в тёмной теме. */
+      html,
+      body {
+        background-color: #f5f7fa;
+      }
+      html.dark,
+      html.dark body {
+        background-color: #020617;
+      }
+    </style>
+    <script>
+      /* Тема применяется до первой отрисовки; основной код повторяет это в main.tsx. */
+      try {
+        if (localStorage.getItem('pb_ui_theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (error) {
+        /* Приватный режим: остаётся светлая тема по умолчанию. */
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
