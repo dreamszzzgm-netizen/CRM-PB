@@ -1,6 +1,6 @@
 import React from 'react';
 import { QuickFilterCounts, QuickFilterId } from '../../lib/task-filters';
-import { AlertTriangle, Calendar, Clock, RotateCcw, UserCheck } from 'lucide-react';
+import { AlertTriangle, Calendar, CalendarClock, Clock, RotateCcw, UserCheck } from 'lucide-react';
 
 interface TaskQuickFiltersProps {
   activeQuickFilters: QuickFilterId[];
@@ -16,32 +16,40 @@ interface TaskQuickFiltersProps {
 const QUICK_FILTER_ITEMS: {
   id: QuickFilterId;
   label: string;
+  title?: string;
   icon: React.ComponentType<{ className?: string }>;
   toneClass: string;
 }[] = [
   {
+    id: 'my_deadlines',
+    label: 'Мои сроки',
+    title: 'Просрочено, до 48 часов или ждём документы',
+    icon: CalendarClock,
+    toneClass: 'text-[#0358A1] dark:text-sky-300',
+  },
+  {
     id: 'overdue',
     label: 'Просроченные',
     icon: AlertTriangle,
-    toneClass: 'text-[#BA2138] dark:text-rose-400',
+    toneClass: 'text-[#BA2138] dark:text-rose-300',
   },
   {
     id: 'soon48h',
     label: 'До 48 часов',
     icon: Clock,
-    toneClass: 'text-[#965510] dark:text-amber-400',
+    toneClass: 'text-[#965510] dark:text-amber-300',
   },
   {
     id: 'today',
     label: 'На сегодня',
     icon: Calendar,
-    toneClass: 'text-[#0358A1] dark:text-sky-400',
+    toneClass: 'text-[#0358A1] dark:text-sky-300',
   },
   {
     id: 'mine',
     label: 'Мои задачи',
     icon: UserCheck,
-    toneClass: 'text-[#0E7354] dark:text-emerald-400',
+    toneClass: 'text-[#0E7354] dark:text-emerald-300',
   },
 ];
 
@@ -71,12 +79,13 @@ export const TaskQuickFilters: React.FC<TaskQuickFiltersProps> = ({
             <button
               key={item.id}
               type="button"
+              title={item.title}
               aria-pressed={isActive}
               onClick={() => onToggleQuickFilter(item.id)}
               className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                 isActive
                   ? 'bg-[#0358A1] border-[#0358A1] text-white'
-                  : 'bg-white dark:bg-slate-900 border-[#DFE6ED] dark:border-slate-800 text-[#15324B] dark:text-slate-200 hover:bg-[#F5F7FA] dark:hover:bg-slate-800'
+                  : 'bg-white dark:bg-slate-900 border-[#DFE6ED] dark:border-slate-800 text-[#15324B] dark:text-slate-100 hover:bg-[#F5F7FA] dark:hover:bg-slate-800'
               }`}
             >
               <Icon
@@ -86,10 +95,10 @@ export const TaskQuickFilters: React.FC<TaskQuickFiltersProps> = ({
               <span
                 className={`text-[11px] font-semibold tabular-nums ${
                   isActive
-                    ? 'text-white/90'
+                    ? 'text-white'
                     : count > 0
                     ? item.toneClass
-                    : 'text-[#345064]/70 dark:text-slate-500'
+                    : 'text-[#345064] dark:text-slate-300'
                 }`}
               >
                 {count}

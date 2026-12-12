@@ -21,6 +21,7 @@ import {
   FolderKanban,
   LayoutList,
   Plus,
+  Search,
   Sparkles,
   Users,
   X,
@@ -49,8 +50,6 @@ export const ProjectsView: React.FC = () => {
     users,
     hazardObjects,
     currentUser,
-    globalSearch,
-    setGlobalSearch,
     isProjectCreateOpen,
     setIsProjectCreateOpen,
     isProjectTemplateOpen,
@@ -62,6 +61,7 @@ export const ProjectsView: React.FC = () => {
     setProjectStatus,
   } = useApp();
 
+  const [searchQuery, setSearchQuery] = useState('');
   const [orgFilter, setOrgFilter] = useState('all');
   const [managerFilter, setManagerFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all');
@@ -69,7 +69,7 @@ export const ProjectsView: React.FC = () => {
   const [cancelTargetId, setCancelTargetId] = useState<string | null>(null);
 
   const isReadOnly = currentUser.role === 'viewer';
-  const query = globalSearch.trim().toLowerCase();
+  const query = searchQuery.trim().toLowerCase();
 
   const projectMetrics = useMemo(() => {
     const map = new Map<
@@ -153,7 +153,7 @@ export const ProjectsView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-[1680px] mx-auto space-y-4">
+    <div className="w-full space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
@@ -240,16 +240,30 @@ export const ProjectsView: React.FC = () => {
       </div>
 
       <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-3 flex flex-wrap items-center gap-2">
-        {query && (
-          <button
-            type="button"
-            onClick={() => setGlobalSearch('')}
-            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-[#E8EFF3] dark:bg-slate-800 text-[#15324B] dark:text-slate-100 text-[12px] font-medium hover:bg-[#DFE6ED] dark:hover:bg-slate-700 transition-colors cursor-pointer"
-          >
-            <span>Поиск: «{globalSearch.trim()}»</span>
-            <X className="w-3.5 h-3.5 text-[#345064] dark:text-slate-400" />
-          </button>
-        )}
+        <div className="relative flex-1 min-w-[200px] max-w-xs">
+          <Search
+            className="w-3.5 h-3.5 text-[#345064] dark:text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Поиск по проекту, №, ИНН..."
+            aria-label="Поиск в реестре проектов"
+            className="w-full h-8 pl-8 pr-9 rounded-lg border border-[#DFE6ED] dark:border-slate-700 bg-white dark:bg-slate-900 text-[12.5px] text-[#15324B] dark:text-slate-100 placeholder:text-[#345064]/70 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/25 focus:border-[#0358A1]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Очистить поиск в проектах"
+              className="absolute right-0 top-1/2 -translate-y-1/2 h-8 w-8 inline-flex items-center justify-center rounded-md text-[#345064] hover:text-[#15324B] hover:bg-[#F5F7FA] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
         <select
           aria-label="Фильтр по организации"
           value={orgFilter}

@@ -192,7 +192,7 @@ const MainContent: React.FC = () => {
                 <TableSkeleton
                   rows={8}
                   columns={5}
-                  className="max-w-[1680px] mx-auto"
+                  className="w-full"
                   title="Загрузка раздела…"
                   description="Подготавливаем данные и строки таблицы."
                 />

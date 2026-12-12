@@ -6,7 +6,7 @@ import { matchesTaskSearch } from './task-search';
 export type TaskSortField = 'default' | 'priority' | 'deadline' | 'status' | 'title' | 'createdAt';
 export type TaskDeadlineFilter = 'all' | 'overdue' | 'soon48h' | 'today' | 'week' | 'none';
 export type TaskArchiveScope = 'active' | 'archived';
-export type QuickFilterId = 'overdue' | 'soon48h' | 'today' | 'mine';
+export type QuickFilterId = 'overdue' | 'soon48h' | 'today' | 'mine' | 'my_deadlines';
 export type KanbanSwimlaneBy = 'status' | 'none' | 'project' | 'priority';
 
 export const normalizeKanbanSwimlaneBy = (
@@ -66,6 +66,7 @@ export interface QuickFilterCounts {
   soon48h: number;
   today: number;
   mine: number;
+  my_deadlines: number;
 }
 
 export type TaskFilterTokenCategory =
@@ -169,9 +170,10 @@ export const filterTasks = (
 
   const orgMap = new Map<string, Organization>(organizations.map((org) => [org.id, org]));
   const deadlineQuickFilters = filters.quickFilters.filter(
-    (q): q is 'overdue' | 'soon48h' | 'today' => q !== 'mine'
+    (q): q is 'overdue' | 'soon48h' | 'today' => q !== 'mine' && q !== 'my_deadlines'
   );
   const hasMineQuickFilter = filters.quickFilters.includes('mine');
+  const hasMyDeadlinesQuickFilter = filters.quickFilters.includes('my_deadlines');
 
   return tasks.filter((task) => {
     if (filters.archiveScope === 'archived') {
@@ -230,6 +232,24 @@ export const filterTasks = (
       return false;
     }
 
+    if (hasMyDeadlinesQuickFilter) {
+      if (currentUserId && !isTaskAssignedToUser(task, currentUserId)) {
+        return false;
+      }
+      if (task.status === 'done' || task.status === 'cancelled') {
+        return false;
+      }
+      const urgency = getTaskDeadlineUrgency(task.deadline, task.status, now);
+      const isUrgentOrWaiting =
+        urgency.state === 'overdue' ||
+        urgency.state === 'approaching' ||
+        Boolean(task.isWaiting) ||
+        task.status === 'waiting';
+      if (!isUrgentOrWaiting) {
+        return false;
+      }
+    }
+
     if (deadlineQuickFilters.length > 0) {
       const matchesAnyQuickDeadline = deadlineQuickFilters.some((qf) =>
         matchesDeadlinePreset(task, qf, todayStr, weekEndStr, now)
@@ -251,6 +271,7 @@ export const getQuickFilterCounts = (
   let soon48h = 0;
   let today = 0;
   let mine = 0;
+  let my_deadlines = 0;
 
   for (const task of tasks) {
     if (task.archived) continue;
@@ -259,10 +280,22 @@ export const getQuickFilterCounts = (
     if (urgency.state === 'overdue') overdue += 1;
     if (urgency.state === 'approaching') soon48h += 1;
     if (urgency.dateStr === todayStr) today += 1;
-    if (currentUserId && isTaskAssignedToUser(task, currentUserId)) mine += 1;
+    if (currentUserId && isTaskAssignedToUser(task, currentUserId)) {
+      mine += 1;
+      if (
+        task.status !== 'done' &&
+        task.status !== 'cancelled' &&
+        (urgency.state === 'overdue' ||
+          urgency.state === 'approaching' ||
+          Boolean(task.isWaiting) ||
+          task.status === 'waiting')
+      ) {
+        my_deadlines += 1;
+      }
+    }
   }
 
-  return { overdue, soon48h, today, mine };
+  return { overdue, soon48h, today, mine, my_deadlines };
 };
 
 export const getKanbanColumnCounts = (tasks: Task[]): Record<TaskStatus, number> => {

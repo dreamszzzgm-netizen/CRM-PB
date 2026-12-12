@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
 import { Task, TaskPriority, TaskStatus } from '../../types';
 import { TASK_STATUS_META } from '../../lib/checklist-templates';
@@ -48,6 +49,7 @@ import {
 
 interface TaskKanbanProps {
   tasks: Task[];
+  filterSignature?: string;
   selectedTaskId?: string | null;
   selectedTaskIds?: string[];
   onToggleSelectTask?: (taskId: string) => void;
@@ -73,8 +75,8 @@ const KANBAN_COLUMNS: {
 ];
 
 const PRIORITY_TEXT_META: Record<TaskPriority, { label: string; className: string }> = {
-  high: { label: 'Высокий', className: 'text-[#BA2138] dark:text-rose-400' },
-  medium: { label: 'Средний', className: 'text-[#965510] dark:text-amber-400' },
+  high: { label: 'Высокий', className: 'text-[#965510] dark:text-amber-300' },
+  medium: { label: 'Средний', className: 'text-[#0358A1] dark:text-sky-400' },
   low: { label: 'Низкий', className: 'text-[#345064] dark:text-slate-400' },
 };
 
@@ -115,6 +117,7 @@ const SWIMLANE_MODE_OPTIONS: {
 
 export const TaskKanban: React.FC<TaskKanbanProps> = ({
   tasks,
+  filterSignature = '',
   selectedTaskId,
   selectedTaskIds = [],
   onToggleSelectTask,
@@ -124,6 +127,7 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
   onOpenTask,
 }) => {
   const { organizations, users, projects, createOrUpdateTask, setTaskArchived, currentUser } = useApp();
+  const shouldReduceMotion = useReducedMotion();
   const selectedIdSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds]);
   const allSelected = useMemo(
     () => areAllTasksSelected(selectedTaskIds, tasks),
@@ -349,7 +353,9 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
     }
   };
 
-  const renderTaskCard = (task: Task) => {
+  const cardAnimationBatchKey = `${swimlaneBy}:${filterSignature}`;
+
+  const renderTaskCard = (task: Task, index: number) => {
     const org = organizations.find((o) => o.id === task.organizationId);
     const assignee = users.find((u) => u.id === task.assigneeId);
     const checklist = getChecklistProgress(task.checklist);
@@ -360,12 +366,7 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
     const statusIndicator = STATUS_INDICATOR_META[task.status] || STATUS_INDICATOR_META.new;
     const StatusIcon = statusIndicator.icon;
 
-    const cardBorderClass =
-      urgency.state === 'overdue'
-        ? 'border-rose-200 dark:border-rose-900/70'
-        : urgency.state === 'approaching'
-        ? 'border-amber-200 dark:border-amber-800/60'
-        : 'border-[#DFE6ED] dark:border-slate-800';
+    const cardBorderClass = 'border-[#DFE6ED] dark:border-slate-800';
 
     const isSelected = selectedTaskId === task.id;
     const showBulkSelect = !isReadOnly && Boolean(onToggleSelectTask);
@@ -422,15 +423,24 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
     }
 
     return (
-      <div
-        key={task.id}
-        draggable={!isReadOnly}
-        onDragStart={(e) => handleDragStart(e, task)}
-        onDragEnd={handleDragEnd}
-        onClick={() => {
-          if (justDraggedRef.current) return;
-          onOpenTask(task.id);
+      <motion.div
+        key={`${cardAnimationBatchKey}:${task.id}`}
+        initial={shouldReduceMotion ? false : { opacity: 0, y: 10, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{
+          duration: shouldReduceMotion ? 0 : 0.22,
+          delay: shouldReduceMotion ? 0 : Math.min(index * 0.024, 0.18),
+          ease: [0.22, 1, 0.36, 1],
         }}
+      >
+        <div
+          draggable={!isReadOnly}
+          onDragStart={(e) => handleDragStart(e, task)}
+          onDragEnd={handleDragEnd}
+          onClick={() => {
+            if (justDraggedRef.current) return;
+            onOpenTask(task.id);
+          }}
         className={`border hover:border-[#0358A1]/60 dark:hover:border-sky-500/60 rounded-lg p-3 transition-colors space-y-2 group ${
           !isReadOnly ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
         } ${
@@ -569,16 +579,12 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
             <div
               title={urgency.tooltip || undefined}
               className={`inline-flex items-center gap-1 font-medium tabular-nums shrink-0 ${
-                urgency.state === 'overdue'
-                  ? 'text-[#BA2138] dark:text-rose-400 font-semibold'
-                  : urgency.state === 'approaching'
-                  ? 'text-[#965510] dark:text-amber-400 font-semibold'
+                urgency.state === 'approaching'
+                  ? 'text-[#965510] dark:text-amber-300 font-semibold'
                   : 'text-[#345064] dark:text-slate-400'
               }`}
             >
-              {urgency.state === 'overdue' ? (
-                <AlertTriangle className="w-3 h-3 shrink-0" />
-              ) : urgency.state === 'approaching' ? (
+              {urgency.state === 'approaching' ? (
                 <Clock className="w-3 h-3 shrink-0" />
               ) : (
                 <Calendar className="w-3 h-3 shrink-0" />
@@ -639,7 +645,8 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
             )}
           </div>
         )}
-      </div>
+        </div>
+      </motion.div>
     );
   };
 
@@ -800,9 +807,17 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
         </div>
       </div>
 
-      {/* Flat Kanban Mode (grouped by status columns) */}
-      {isFlatStatusView ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-start">
+      {/* Flat Kanban Mode or Swimlane Matrix */}
+      <AnimatePresence mode="wait" initial={false}>
+        {isFlatStatusView ? (
+          <motion.div
+            key="kanban-flat-mode"
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.15, ease: 'easeOut' }}
+            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-start"
+          >
           {KANBAN_COLUMNS.map((col) => {
             const lane = swimlanes[0];
             const colTasks = lane.tasksByStatus[col.id];
@@ -858,7 +873,7 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
                     </div>
                   ) : (
                     <>
-                      {colTasks.map(renderTaskCard)}
+                      {colTasks.map((task, index) => renderTaskCard(task, index))}
                       {isDropTarget && (
                         <div className="p-3 text-center text-xs font-medium text-[#0358A1] dark:text-sky-300 border border-dashed border-[#0358A1] bg-white dark:bg-slate-900 rounded-lg">
                           Отпустите для переноса в «{col.title}»
@@ -870,10 +885,17 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
               </div>
             );
           })}
-        </div>
-      ) : (
-        /* Swimlane Kanban Matrix */
-        <div className="space-y-3">
+          </motion.div>
+        ) : (
+          /* Swimlane Kanban Matrix */
+          <motion.div
+            key={`kanban-swimlane-mode-${swimlaneBy}`}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.15, ease: 'easeOut' }}
+            className="space-y-3"
+          >
           {/* Shared Sticky Status Column Headers (Desktop xl+) */}
           <div className="hidden xl:grid xl:grid-cols-6 gap-2.5 px-2.5">
             {KANBAN_COLUMNS.map((col) => {
@@ -1005,7 +1027,7 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
                             </div>
                           ) : (
                             <div className="space-y-2">
-                              {cellTasks.map(renderTaskCard)}
+                              {cellTasks.map((task, index) => renderTaskCard(task, index))}
                               {isDropTarget && (
                                 <div className="p-2 text-center text-[11px] font-medium text-[#0358A1] dark:text-sky-300 border border-dashed border-[#0358A1] bg-white dark:bg-slate-900 rounded-md">
                                   Перенести в «{col.title}»
@@ -1021,8 +1043,9 @@ export const TaskKanban: React.FC<TaskKanbanProps> = ({
               </section>
             );
           })}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

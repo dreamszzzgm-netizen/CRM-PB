@@ -167,6 +167,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
   } = useApp();
 
   const [activeSubTab, setActiveSubTab] = useState<DetailTab>(selectedOrgSubTab || 'overview');
+  const [isMoreTabsOpen, setIsMoreTabsOpen] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [openAccordions, setOpenAccordions] = useState<{
     addresses: boolean;
@@ -181,6 +182,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
   useEffect(() => {
     if (isOpen && orgId) {
       setActiveSubTab(selectedOrgSubTab || 'overview');
+      setIsMoreTabsOpen(false);
       setCopiedField(null);
       setOpenAccordions({
         addresses: false,
@@ -521,7 +523,7 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-6xl w-full max-h-[90vh] min-h-[420px] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-none sm:rounded-2xl max-w-6xl w-full h-full sm:h-[94vh] min-h-[420px] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
         
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 flex items-start justify-between gap-3">
@@ -626,40 +628,114 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
           </div>
         )}
 
-        {/* Sub-tab Navigation — 9 Linked Sections */}
-        <div className="flex items-center gap-1 px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto shrink-0">
-          {(
-            [
-              { id: 'overview', label: 'Основная карточка' },
-              { id: 'opos', label: 'Объекты ОПО', count: orgOpos.length },
-              { id: 'expertises', label: 'Экспертизы ПБ', count: orgExps.length },
-              { id: 'tasks', label: 'Задачи', count: orgTasks.length },
-              { id: 'documents', label: 'Документы', count: orgDocs.length },
-              { id: 'calendar', label: 'Календарь', count: orgCalendarEntries.length },
-              { id: 'contacts', label: 'Контакты', count: orgContactsList.length },
-              { id: 'contracts', label: 'Договоры', count: orgContractsList.length },
-              { id: 'history', label: 'История работы', count: orgHistoryList.length },
-            ] as { id: DetailTab; label: string; count?: number }[]
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSubTab(tab.id)}
-              className={`py-2.5 px-3 border-b-2 text-[13px] font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                activeSubTab === tab.id
-                  ? 'border-[#0358A1] text-[#0358A1] dark:text-sky-400'
-                  : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <span>{tab.label}</span>
-              {typeof tab.count === 'number' && (
-                <span className="text-[11px] px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800 rounded-full font-bold tabular-nums">
-                  {tab.count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        {/* Sub-tab Navigation — 6 Primary Tabs + "Ещё" Menu */}
+        {(() => {
+          const primaryTabs: { id: DetailTab; label: string; count?: number }[] = [
+            { id: 'overview', label: 'Основная карточка' },
+            { id: 'opos', label: 'Объекты ОПО', count: orgOpos.length },
+            { id: 'expertises', label: 'Экспертизы ПБ', count: orgExps.length },
+            { id: 'tasks', label: 'Задачи', count: orgTasks.length },
+            { id: 'documents', label: 'Документы', count: orgDocs.length },
+            { id: 'contacts', label: 'Контакты', count: orgContactsList.length },
+          ];
+          const secondaryTabs: { id: DetailTab; label: string; count?: number }[] = [
+            { id: 'calendar', label: 'Календарь', count: orgCalendarEntries.length },
+            { id: 'contracts', label: 'Договоры', count: orgContractsList.length },
+            { id: 'history', label: 'История работы', count: orgHistoryList.length },
+          ];
+          const activeSecondaryTab = secondaryTabs.find((t) => t.id === activeSubTab);
+
+          return (
+            <div className="flex items-center justify-between gap-2 px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+              <div className="flex items-center gap-1 overflow-x-auto min-w-0">
+                {primaryTabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveSubTab(tab.id);
+                      setIsMoreTabsOpen(false);
+                    }}
+                    className={`py-2.5 px-3 border-b-2 text-[13px] font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                      activeSubTab === tab.id
+                        ? 'border-[#0358A1] text-[#0358A1] dark:text-sky-400'
+                        : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {typeof tab.count === 'number' && (
+                      <span className="text-[11px] px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800 rounded-full font-bold tabular-nums">
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  aria-expanded={isMoreTabsOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setIsMoreTabsOpen((prev) => !prev)}
+                  className={`py-2.5 px-3 border-b-2 text-[13px] font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                    activeSecondaryTab
+                      ? 'border-[#0358A1] text-[#0358A1] dark:text-sky-400'
+                      : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <span>{activeSecondaryTab ? `Ещё · ${activeSecondaryTab.label}` : 'Ещё'}</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${
+                      isMoreTabsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {isMoreTabsOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setIsMoreTabsOpen(false)}
+                    />
+                    <div
+                      role="menu"
+                      aria-label="Дополнительные разделы организации"
+                      className="absolute right-0 top-full mt-1 w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl py-1.5 z-30"
+                    >
+                      {secondaryTabs.map((tab) => {
+                        const isSelected = activeSubTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setActiveSubTab(tab.id);
+                              setIsMoreTabsOpen(false);
+                            }}
+                            className={`w-full px-3 py-2 text-left text-[13px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#E8EFF3] dark:bg-sky-950/50 text-[#0358A1] dark:text-sky-300 font-semibold'
+                                : 'text-[#15324B] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <span>{tab.label}</span>
+                            {typeof tab.count === 'number' && (
+                              <span className="text-[11px] px-1.5 py-0.2 bg-slate-100 dark:bg-slate-800 rounded-full font-bold tabular-nums">
+                                {tab.count}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Tab Content Body */}
         <div className="flex-1 p-6 overflow-y-auto bg-slate-50/50 dark:bg-slate-900/30">
@@ -1090,14 +1166,6 @@ export const OrganizationDetailModal: React.FC<OrganizationDetailModalProps> = (
                       icon={<Plus className="w-3.5 h-3.5" />}
                     >
                       Поставить задачу
-                    </PearlButton>
-                    <PearlButton
-                      variant="secondary"
-                      size="xs"
-                      onClick={handleExportPassport}
-                      icon={<Printer className="w-3.5 h-3.5" />}
-                    >
-                      Паспорт ПБ (PDF)
                     </PearlButton>
                   </div>
                 </div>

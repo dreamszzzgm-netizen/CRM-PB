@@ -712,7 +712,7 @@ export const TaskCommentsSection: React.FC<TaskCommentsSectionProps> = ({
                 className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#DFE6ED] bg-white px-2.5 text-xs font-medium text-[#345064] transition-colors hover:border-[#0358A1] hover:text-[#0358A1] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-500 dark:hover:text-sky-300"
               >
                 <Paperclip className="h-3.5 w-3.5" />
-                <span>Прикрепить файл</span>
+                <span>Вложить в комментарий</span>
               </button>
 
               <label className="inline-flex cursor-pointer select-none items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs text-[#345064] hover:text-[#15324B] dark:text-slate-300 dark:hover:text-slate-100">

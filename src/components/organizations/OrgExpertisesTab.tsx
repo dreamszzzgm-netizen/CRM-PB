@@ -526,9 +526,17 @@ export const OrgExpertisesTab: React.FC<OrgExpertisesTabProps> = ({
                 return (
                   <article
                     key={exp.id}
-                    onDoubleClick={() => setActiveCardExpId(exp.id)}
-                    title="Дважды нажмите, чтобы открыть рабочую карточку экспертизы"
-                    className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 hover:border-[#0358A1]/35 dark:hover:border-slate-700 rounded-xl transition-colors shadow-2xs"
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+                      if (window.getSelection()?.toString()) return;
+                      setActiveCardExpId(exp.id);
+                    }}
+                    onDoubleClick={(e) => {
+                      if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+                      setActiveCardExpId(exp.id);
+                    }}
+                    title="Нажмите, чтобы открыть рабочую карточку экспертизы"
+                    className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 hover:border-[#0358A1]/35 dark:hover:border-slate-700 rounded-xl transition-colors shadow-2xs cursor-pointer"
                   >
                     {/* LEVEL 1: Status + Conclusion Number + Title + Compact Actions */}
                     <div className="px-4 pt-3.5 pb-3 flex items-start justify-between gap-3">

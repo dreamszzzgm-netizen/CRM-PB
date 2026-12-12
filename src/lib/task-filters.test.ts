@@ -288,7 +288,41 @@ describe('task-filters domain logic', () => {
       soon48h: 2, // t-today (2026-03-10) and t-soon (2026-03-11) are both approaching relative to 2026-03-10T10:00
       today: 1,
       mine: 3, // t-overdue, t-soon (co-assignee), t-done
+      my_deadlines: 2, // t-overdue + t-soon (excludes t-done & user-2's t-today)
     });
+  });
+
+  it('supports my_deadlines view including overdue, <=48h, and waiting tasks for current user', () => {
+    const waitingTask = makeTask({
+      id: 't-waiting',
+      title: 'Ждём паспорт ОПО от заказчика',
+      deadline: '2026-03-25',
+      status: 'waiting',
+      isWaiting: true,
+      assigneeId: 'user-1',
+      assigneeIds: ['user-1'],
+    });
+    const otherWaitingTask = makeTask({
+      id: 't-other-waiting',
+      title: 'Чужое ожидание',
+      deadline: '2026-03-25',
+      status: 'waiting',
+      isWaiting: true,
+      assigneeId: 'user-2',
+      assigneeIds: ['user-2'],
+    });
+
+    const extendedTasks = [...SAMPLE_TASKS, waitingTask, otherWaitingTask];
+    const myDeadlines = filterTasks(extendedTasks, {
+      filters: { ...DEFAULT_TASK_FILTERS, quickFilters: ['my_deadlines'] },
+      organizations: ORGS,
+      currentUserId: 'user-1',
+      now: REF_NOW,
+    });
+    expect(myDeadlines.map((t) => t.id)).toEqual(['t-overdue', 't-soon', 't-waiting']);
+
+    const counts = getQuickFilterCounts(extendedTasks, 'user-1', REF_NOW);
+    expect(counts.my_deadlines).toBe(3);
   });
 
   it('builds filter tokens, counts active advanced filters, and removes individual tokens cleanly', () => {

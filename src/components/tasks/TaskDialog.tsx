@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useId, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
 import {
   TaskType,
@@ -40,12 +41,14 @@ import {
 } from '../../lib/task-checklists';
 import { exportTaskPassportPDF } from '../../lib/export-pdf';
 import { DocxGenerateModal } from '../common/DocxGenerateModal';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { RegistryApplicationModal } from './RegistryApplicationModal';
 import { TaskChecklistsManager } from './TaskChecklistsManager';
 import { TaskCardWizard } from './TaskCardWizard';
 import { AddReceivedDocumentModal } from './AddReceivedDocumentModal';
 import { TaskCommentsSection } from './TaskCommentsSection';
 import { getTaskNotificationRecipients } from '../../lib/task-comments';
+import { useDialogA11y } from '../../hooks/useDialogA11y';
 import { PearlButton } from '../ui/pearl-button';
 import { FileDropZone, type UploadDropzoneItem } from '../ui/file-drop-zone';
 import {
@@ -146,7 +149,13 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
     addToast,
   } = useApp();
 
+  const dialogTitleId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const fullTitleInputRef = useRef<HTMLInputElement>(null);
+  const fullOrgSelectRef = useRef<HTMLSelectElement>(null);
+  const wizardTitleInputRef = useRef<HTMLInputElement>(null);
+  const wizardOrgTriggerRef = useRef<HTMLButtonElement>(null);
+  const initialSnapshotRef = useRef<string>('');
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('main');
 
@@ -158,6 +167,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
   const [isDescExpanded, setIsDescExpanded] = useState(false);
 
   const [formMode, setFormMode] = useState<'wizard' | 'full'>('wizard');
+  const [wizardStep, setWizardStep] = useState(0);
   const [organizationId, setOrganizationId] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('medium');
   const [status, setStatus] = useState<TaskStatus>('new');
@@ -197,11 +207,16 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
   const [waitingReason, setWaitingReason] = useState('');
   const [isDocxModalOpen, setIsDocxModalOpen] = useState(false);
   const [isRegistryModalOpen, setIsRegistryModalOpen] = useState(false);
+  const [isDiscardConfirmOpen, setIsDiscardConfirmOpen] = useState(false);
 
   // Chat messages
   const [comments, setComments] = useState<ReturnType<typeof getTaskComments>>([]);
 
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{
+    title?: string;
+    organizationId?: string;
+  }>({});
 
   const isReadOnly = currentUser.role === 'viewer';
   const existingTask = taskIdToEdit ? tasks.find((t) => t.id === taskIdToEdit) : null;
@@ -215,10 +230,115 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
     );
   }, [existingTask, isOpen, activeTab]);
 
+  const currentSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        taskType,
+        title,
+        description,
+        organizationId,
+        priority,
+        status,
+        assigneeId,
+        assigneeIds,
+        deadline,
+        selectedOpoId,
+        manualOpoText,
+        checklists,
+        checklist,
+        attachments: attachments.map((a) => a.id),
+        linkedDocumentIds,
+        expertiseStatus,
+        expertiseNumber,
+        plannedVisitDate,
+        registryNumber,
+        registryDate,
+        fileName,
+        nomenclatureId,
+        projectId,
+        isWaiting,
+        waitingReason,
+      }),
+    [
+      taskType,
+      title,
+      description,
+      organizationId,
+      priority,
+      status,
+      assigneeId,
+      assigneeIds,
+      deadline,
+      selectedOpoId,
+      manualOpoText,
+      checklists,
+      checklist,
+      attachments,
+      linkedDocumentIds,
+      expertiseStatus,
+      expertiseNumber,
+      plannedVisitDate,
+      registryNumber,
+      registryDate,
+      fileName,
+      nomenclatureId,
+      projectId,
+      isWaiting,
+      waitingReason,
+    ]
+  );
+
+  const isDirty =
+    Boolean(initialSnapshotRef.current) && currentSnapshot !== initialSnapshotRef.current;
+  const hasChildDialogOpen =
+    isDocxModalOpen || isRegistryModalOpen || isAddReceivedDocOpen || isDiscardConfirmOpen;
+
+  const requestClose = useCallback(() => {
+    if (isDirty && !isReadOnly) {
+      setIsDiscardConfirmOpen(true);
+      return;
+    }
+    onClose();
+  }, [isDirty, isReadOnly, onClose]);
+
+  const { containerRef } = useDialogA11y<HTMLDivElement>({
+    isOpen,
+    onClose: requestClose,
+    closeOnEscape: !hasChildDialogOpen,
+  });
+
   useEffect(() => {
     if (!isOpen) return;
 
     if (existingTask) {
+      const nextDeadline = existingTask.deadline
+        ? new Date(existingTask.deadline).toISOString().split('T')[0]
+        : '';
+      const normalizedChecklists = normalizeTaskChecklists(
+        existingTask.checklists,
+        existingTask.checklist
+      );
+      const nextAttachments = existingTask.attachments || [];
+      const nextLinkedDocIds = existingTask.linkedDocumentIds || [];
+      const primaryOpo = existingTask.opoLinks?.[0];
+      const nextSelectedOpoId = primaryOpo?.opoId || '';
+      const nextManualOpoText = primaryOpo?.manualText || '';
+      const leadId = existingTask.assigneeId || currentUser.id;
+      const nextAssigneeIds =
+        existingTask.assigneeIds && existingTask.assigneeIds.length > 0
+          ? Array.from(new Set([leadId, ...existingTask.assigneeIds]))
+          : [leadId];
+      const nextExpStatus = existingTask.expertiseStatus || 'planned';
+      const nextExpNum = existingTask.expertiseNumber || '';
+      const nextPlannedVisit = existingTask.plannedVisitDate || '';
+      const nextRegNum = existingTask.registryNumber || '';
+      const nextRegDate = existingTask.registryDate || '';
+      const nextFileName = existingTask.fileName || '';
+      const nextNomId = existingTask.nomenclatureId || '';
+      const nextProjId = existingTask.projectId || '';
+      const nextWaiting = Boolean(existingTask.isWaiting);
+      const nextWaitingReason = existingTask.waitingReason || '';
+
       setTaskType(existingTask.taskType);
       setTitle(existingTask.title);
       setTitleManuallyEdited(true);
@@ -227,49 +347,57 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       setOrganizationId(existingTask.organizationId);
       setPriority(existingTask.priority);
       setStatus(existingTask.status);
-      const leadId = existingTask.assigneeId || currentUser.id;
       setAssigneeId(leadId);
-      setAssigneeIds(
-        existingTask.assigneeIds && existingTask.assigneeIds.length > 0
-          ? Array.from(new Set([leadId, ...existingTask.assigneeIds]))
-          : [leadId]
-      );
+      setAssigneeIds(nextAssigneeIds);
       setFormMode('full');
-      setDeadline(
-        existingTask.deadline
-          ? new Date(existingTask.deadline).toISOString().split('T')[0]
-          : ''
-      );
-      const normalizedChecklists = normalizeTaskChecklists(
-        existingTask.checklists,
-        existingTask.checklist
-      );
+      setWizardStep(0);
+      setDeadline(nextDeadline);
       setChecklists(normalizedChecklists.groups);
       setChecklist(normalizedChecklists.items);
-      setAttachments(existingTask.attachments || []);
-      setLinkedDocumentIds(existingTask.linkedDocumentIds || []);
-
-      const primaryOpo = existingTask.opoLinks?.[0];
-      if (primaryOpo) {
-        setSelectedOpoId(primaryOpo.opoId || '');
-        setManualOpoText(primaryOpo.manualText || '');
-      } else {
-        setSelectedOpoId('');
-        setManualOpoText('');
-      }
-
-      setExpertiseStatus(existingTask.expertiseStatus || 'planned');
-      setExpertiseNumber(existingTask.expertiseNumber || '');
-      setPlannedVisitDate(existingTask.plannedVisitDate || '');
-      setRegistryNumber(existingTask.registryNumber || '');
-      setRegistryDate(existingTask.registryDate || '');
-      setFileName(existingTask.fileName || '');
-      setNomenclatureId(existingTask.nomenclatureId || '');
+      setAttachments(nextAttachments);
+      setLinkedDocumentIds(nextLinkedDocIds);
+      setSelectedOpoId(nextSelectedOpoId);
+      setManualOpoText(nextManualOpoText);
+      setExpertiseStatus(nextExpStatus);
+      setExpertiseNumber(nextExpNum);
+      setPlannedVisitDate(nextPlannedVisit);
+      setRegistryNumber(nextRegNum);
+      setRegistryDate(nextRegDate);
+      setFileName(nextFileName);
+      setNomenclatureId(nextNomId);
       setNomenclatureIndex(existingTask.nomenclatureIndex || '');
-      setProjectId(existingTask.projectId || '');
-      setIsWaiting(Boolean(existingTask.isWaiting));
-      setWaitingReason(existingTask.waitingReason || '');
+      setProjectId(nextProjId);
+      setIsWaiting(nextWaiting);
+      setWaitingReason(nextWaitingReason);
       setComments(getTaskComments(existingTask.id));
+
+      initialSnapshotRef.current = JSON.stringify({
+        taskType: existingTask.taskType,
+        title: existingTask.title,
+        description: existingTask.description || '',
+        organizationId: existingTask.organizationId,
+        priority: existingTask.priority,
+        status: existingTask.status,
+        assigneeId: leadId,
+        assigneeIds: nextAssigneeIds,
+        deadline: nextDeadline,
+        selectedOpoId: nextSelectedOpoId,
+        manualOpoText: nextManualOpoText,
+        checklists: normalizedChecklists.groups,
+        checklist: normalizedChecklists.items,
+        attachments: nextAttachments.map((a) => a.id),
+        linkedDocumentIds: nextLinkedDocIds,
+        expertiseStatus: nextExpStatus,
+        expertiseNumber: nextExpNum,
+        plannedVisitDate: nextPlannedVisit,
+        registryNumber: nextRegNum,
+        registryDate: nextRegDate,
+        fileName: nextFileName,
+        nomenclatureId: nextNomId,
+        projectId: nextProjId,
+        isWaiting: nextWaiting,
+        waitingReason: nextWaitingReason,
+      });
     } else {
       const initialType: TaskType = taskDraftPreset?.taskType || 'expertiza_pb';
       const preset = TASK_TYPE_DEFAULT_PRESETS[initialType];
@@ -279,27 +407,13 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
       const suggestedNom = nomenclatureItems.find(
         (n) => n.status === 'active' && n.taskType === initialType
       );
-
-      setTaskType(initialType);
-      setTitle(taskDraftPreset?.title || preset.title);
-      setTitleManuallyEdited(Boolean(taskDraftPreset?.title));
-      setDescription('');
-      setIsDescExpanded(false);
-
-      setOrganizationId(taskDraftPreset?.organizationId || organizations[0]?.id || '');
-      setPriority('medium');
-      setStatus('new');
-      setAssigneeId(currentUser.id);
-      setAssigneeIds([currentUser.id]);
-      setFormMode('wizard');
-      setDeadline(
-        new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-      );
-      setSelectedOpoId(taskDraftPreset?.opoId || '');
-      setManualOpoText('');
-      setAttachments([]);
-      setLinkedDocumentIds([]);
-      setChecklists(
+      const nextTitle = taskDraftPreset?.title || preset.title;
+      const nextOrgId = taskDraftPreset?.organizationId || organizations[0]?.id || '';
+      const nextDeadline = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
+      const nextSelectedOpo = taskDraftPreset?.opoId || '';
+      const nextGroups: TaskChecklistGroup[] =
         templateSteps.length > 0
           ? [
               {
@@ -308,34 +422,84 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                 sortOrder: 1,
               },
             ]
-          : []
-      );
-      setChecklist(
-        templateSteps.map((text, idx) => ({
-          id: `cl-${Date.now()}-${idx}`,
-          taskId: '',
-          checklistId: DEFAULT_CHECKLIST_GROUP_ID,
-          text,
-          isChecked: false,
-          sortOrder: idx + 1,
-        }))
-      );
+          : [];
+      const nextItems: TaskChecklistItem[] = templateSteps.map((text, idx) => ({
+        id: `cl-${Date.now()}-${idx}`,
+        taskId: '',
+        checklistId: DEFAULT_CHECKLIST_GROUP_ID,
+        text,
+        isChecked: false,
+        sortOrder: idx + 1,
+      }));
+      const nextNomId = suggestedNom?.id || '';
+      const nextProjId = taskDraftPreset?.projectId || '';
+
+      setTaskType(initialType);
+      setTitle(nextTitle);
+      setTitleManuallyEdited(Boolean(taskDraftPreset?.title));
+      setDescription('');
+      setIsDescExpanded(false);
+
+      setOrganizationId(nextOrgId);
+      setPriority('medium');
+      setStatus('new');
+      setAssigneeId(currentUser.id);
+      setAssigneeIds([currentUser.id]);
+      setFormMode('wizard');
+      setWizardStep(0);
+      setDeadline(nextDeadline);
+      setSelectedOpoId(nextSelectedOpo);
+      setManualOpoText('');
+      setAttachments([]);
+      setLinkedDocumentIds([]);
+      setChecklists(nextGroups);
+      setChecklist(nextItems);
       setExpertiseStatus('planned');
       setExpertiseNumber('');
       setPlannedVisitDate('');
       setRegistryNumber('');
       setRegistryDate('');
       setFileName('');
-      setNomenclatureId(suggestedNom?.id || '');
+      setNomenclatureId(nextNomId);
       setNomenclatureIndex(suggestedNom?.index || '');
-      setProjectId(taskDraftPreset?.projectId || '');
+      setProjectId(nextProjId);
       setIsWaiting(false);
       setWaitingReason('');
       setComments([]);
+
+      initialSnapshotRef.current = JSON.stringify({
+        taskType: initialType,
+        title: nextTitle,
+        description: '',
+        organizationId: nextOrgId,
+        priority: 'medium',
+        status: 'new',
+        assigneeId: currentUser.id,
+        assigneeIds: [currentUser.id],
+        deadline: nextDeadline,
+        selectedOpoId: nextSelectedOpo,
+        manualOpoText: '',
+        checklists: nextGroups,
+        checklist: nextItems,
+        attachments: [],
+        linkedDocumentIds: [],
+        expertiseStatus: 'planned',
+        expertiseNumber: '',
+        plannedVisitDate: '',
+        registryNumber: '',
+        registryDate: '',
+        fileName: '',
+        nomenclatureId: nextNomId,
+        projectId: nextProjId,
+        isWaiting: false,
+        waitingReason: '',
+      });
     }
 
     setAttachmentError('');
     setError('');
+    setFieldErrors({});
+    setIsDiscardConfirmOpen(false);
     setActiveTab('main');
   }, [taskIdToEdit, isOpen, existingTask?.id, taskDraftPreset]);
 
@@ -746,17 +910,60 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
     }
   };
 
+  const focusInvalidField = (field: 'title' | 'organizationId') => {
+    setActiveTab('main');
+    if (formMode === 'wizard') {
+      setWizardStep(field === 'title' ? 0 : 1);
+      window.requestAnimationFrame(() => {
+        if (field === 'title') {
+          wizardTitleInputRef.current?.focus();
+        } else {
+          wizardOrgTriggerRef.current?.focus();
+        }
+      });
+    } else {
+      window.requestAnimationFrame(() => {
+        if (field === 'title') {
+          fullTitleInputRef.current?.focus();
+        } else {
+          fullOrgSelectRef.current?.focus();
+        }
+      });
+    }
+  };
+
+  const validateWizardStep = (stepIndex: number): boolean => {
+    if (stepIndex === 0 && !title.trim()) {
+      setFieldErrors((prev) => ({ ...prev, title: 'Укажите название задачи' }));
+      window.requestAnimationFrame(() => wizardTitleInputRef.current?.focus());
+      return false;
+    }
+    if (stepIndex === 1 && !organizationId) {
+      setFieldErrors((prev) => ({ ...prev, organizationId: 'Выберите организацию (заказчика)' }));
+      window.requestAnimationFrame(() => wizardOrgTriggerRef.current?.focus());
+      return false;
+    }
+    return true;
+  };
+
   const saveTaskPayload = (overrideStatus?: TaskStatus) => {
+    const nextErrors: { title?: string; organizationId?: string } = {};
     if (!title.trim()) {
-      setError('Укажите название задачи');
-      setActiveTab('main');
-      return;
+      nextErrors.title = 'Укажите название задачи';
     }
     if (!organizationId) {
-      setError('Выберите организацию (заказчика)');
-      setActiveTab('main');
+      nextErrors.organizationId = 'Выберите организацию (заказчика)';
+    }
+
+    if (nextErrors.title || nextErrors.organizationId) {
+      setFieldErrors(nextErrors);
+      setError('');
+      focusInvalidField(nextErrors.title ? 'title' : 'organizationId');
       return;
     }
+
+    setFieldErrors({});
+    setError('');
 
     const opoItem = hazardObjects.find((o) => o.id === selectedOpoId);
     const opoLinks =
@@ -834,18 +1041,34 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
     PRIORITY_OPTIONS.find((p) => p.value === priority) || PRIORITY_OPTIONS[1];
   const currentStatusMeta = TASK_STATUS_META[status] || TASK_STATUS_META.new;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/55 backdrop-blur-xs animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/55 backdrop-blur-xs animate-in fade-in"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) requestClose();
+      }}
+    >
+      <div
+        ref={containerRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={dialogTitleId}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-none sm:rounded-2xl max-w-6xl w-full h-full sm:h-[94vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 focus:outline-none"
+      >
         {/* Top Modal Header */}
         <div className="px-6 pt-5 pb-4 flex items-start justify-between bg-white dark:bg-slate-900">
           <div className="flex items-start gap-3.5">
             <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/70 border border-blue-100 dark:border-blue-900 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-              <CheckSquare className="w-5 h-5" />
+              <CheckSquare className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 leading-tight">
+                <h2
+                  id={dialogTitleId}
+                  className="text-lg font-bold text-slate-900 dark:text-slate-100 leading-tight"
+                >
                   {existingTask ? 'Редактирование задачи' : 'Создание задачи'}
                 </h2>
                 {expertiseNumber && (
@@ -912,11 +1135,11 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
             )}
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="pearl-btn pearl-btn-secondary h-8 w-8 p-0 rounded-lg"
               aria-label="Закрыть"
             >
-              <X className="w-4 h-4 relative z-10" />
+              <X className="w-4 h-4 relative z-10" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -1085,6 +1308,9 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                   onTitleChange={(nextTitle) => {
                     setTitle(nextTitle);
                     setTitleManuallyEdited(nextTitle.trim().length > 0);
+                    if (nextTitle.trim()) {
+                      setFieldErrors((prev) => ({ ...prev, title: undefined }));
+                    }
                   }}
                   priority={priority}
                   onPriorityChange={setPriority}
@@ -1094,6 +1320,9 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                   onOrganizationChange={(nextOrgId) => {
                     setOrganizationId(nextOrgId);
                     setSelectedOpoId('');
+                    if (nextOrgId) {
+                      setFieldErrors((prev) => ({ ...prev, organizationId: undefined }));
+                    }
                     if (
                       projectId &&
                       projects.some((p) => p.id === projectId && p.organizationId !== nextOrgId)
@@ -1153,6 +1382,12 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                   onRemoveAttachment={handleRemoveAttachment}
                   onOpenDocxModal={() => setIsDocxModalOpen(true)}
                   onSubmit={() => saveTaskPayload()}
+                  currentStep={wizardStep}
+                  onStepChange={setWizardStep}
+                  fieldErrors={fieldErrors}
+                  onValidateStep={validateWizardStep}
+                  titleInputRef={wizardTitleInputRef}
+                  orgTriggerRef={wizardOrgTriggerRef}
                 />
               ) : (
                 <>
@@ -1245,39 +1480,79 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
 
               {/* Row 2: Название задачи (автозаполнение от типа + редактируемое) */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Название задачи <span className="text-rose-500">*</span>
+                <label
+                  htmlFor="full-task-title"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  Название задачи <span className="text-[#BA2138] dark:text-rose-400">*</span>
                 </label>
                 <input
+                  ref={fullTitleInputRef}
+                  id="full-task-title"
                   type="text"
-                  required
                   disabled={isReadOnly}
                   value={title}
+                  aria-invalid={Boolean(fieldErrors.title)}
+                  aria-describedby={fieldErrors.title ? 'full-task-title-error' : undefined}
                   onChange={(e) => {
                     setTitle(e.target.value);
                     setTitleManuallyEdited(e.target.value.trim().length > 0);
+                    if (e.target.value.trim()) {
+                      setFieldErrors((prev) => ({ ...prev, title: undefined }));
+                    }
                   }}
                   placeholder="Введите название задачи..."
-                  className="w-full h-10 px-3.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 font-medium"
+                  className={`w-full h-10 px-3.5 text-sm rounded-xl border bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 font-medium ${
+                    fieldErrors.title
+                      ? 'border-[#BA2138] dark:border-rose-500 focus:ring-[#BA2138]/25 focus:border-[#BA2138]'
+                      : 'border-slate-200 dark:border-slate-700 focus:ring-blue-500/25 focus:border-blue-500'
+                  }`}
                 />
+                {fieldErrors.title && (
+                  <p
+                    id="full-task-title-error"
+                    role="alert"
+                    className="mt-1.5 text-xs font-medium text-[#BA2138] dark:text-rose-400"
+                  >
+                    {fieldErrors.title}
+                  </p>
+                )}
               </div>
 
               {/* Row 3: Организация (заказчик) + Срок выполнения */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    Организация (заказчик) <span className="text-rose-500">*</span>
+                  <label
+                    htmlFor="full-task-org"
+                    className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                  >
+                    Организация (заказчик) <span className="text-[#BA2138] dark:text-rose-400">*</span>
                   </label>
-                  <div className="flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 focus-within:ring-2 focus-within:ring-blue-500/25 focus-within:border-blue-500 overflow-hidden h-10">
+                  <div
+                    className={`flex items-center rounded-xl border bg-white dark:bg-slate-800 focus-within:ring-2 overflow-hidden h-10 ${
+                      fieldErrors.organizationId
+                        ? 'border-[#BA2138] dark:border-rose-500 focus-within:ring-[#BA2138]/25 focus-within:border-[#BA2138]'
+                        : 'border-slate-200 dark:border-slate-700 focus-within:ring-blue-500/25 focus-within:border-blue-500'
+                    }`}
+                  >
                     <div className="pl-3 pr-2.5 py-2 border-r border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400 flex items-center">
                       <Building2 className="w-4 h-4" />
                     </div>
                     <select
+                      ref={fullOrgSelectRef}
+                      id="full-task-org"
                       disabled={isReadOnly}
                       value={organizationId}
+                      aria-invalid={Boolean(fieldErrors.organizationId)}
+                      aria-describedby={
+                        fieldErrors.organizationId ? 'full-task-org-error' : undefined
+                      }
                       onChange={(e) => {
                         setOrganizationId(e.target.value);
                         setSelectedOpoId('');
+                        if (e.target.value) {
+                          setFieldErrors((prev) => ({ ...prev, organizationId: undefined }));
+                        }
                       }}
                       className="w-full h-full px-3 text-sm bg-transparent text-slate-900 dark:text-white focus:outline-none truncate cursor-pointer"
                     >
@@ -1289,6 +1564,15 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                       ))}
                     </select>
                   </div>
+                  {fieldErrors.organizationId && (
+                    <p
+                      id="full-task-org-error"
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-[#BA2138] dark:text-rose-400"
+                    >
+                      {fieldErrors.organizationId}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1611,7 +1895,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                       onClick={() => fileInputRef.current?.click()}
                       icon={<Paperclip className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
                     >
-                      Прикрепить файлы
+                      Вложить в задачу
                     </PearlButton>
                   )}
                   <span className="text-xs text-slate-400">
@@ -1709,7 +1993,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
                       icon={<FileCheck2 className="w-4 h-4" />}
                       onClick={() => setIsAddReceivedDocOpen(true)}
                     >
-                      Добавить полученный документ
+                      Добавить в реестр
                     </PearlButton>
                   )}
                 </div>
@@ -2153,7 +2437,7 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
             <PearlButton
               variant="secondary"
               size="md"
-              onClick={onClose}
+              onClick={requestClose}
             >
               Отмена
             </PearlButton>
@@ -2231,6 +2515,26 @@ export const TaskDialog: React.FC<TaskDialogProps> = ({
           setLinkedDocumentIds((prev) => Array.from(new Set([...prev, doc.id])));
         }}
       />
+
+      <ConfirmDialog
+        isOpen={isDiscardConfirmOpen}
+        title="Несохранённые изменения"
+        message="В карточке задачи есть несохранённые изменения. Закрыть окно без сохранения?"
+        confirmText="Закрыть без сохранения"
+        cancelText="Продолжить редактирование"
+        isDestructive
+        zIndexClass="z-[70]"
+        onConfirm={() => {
+          setIsDiscardConfirmOpen(false);
+          onClose();
+        }}
+        onCancel={() => setIsDiscardConfirmOpen(false)}
+      />
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 };

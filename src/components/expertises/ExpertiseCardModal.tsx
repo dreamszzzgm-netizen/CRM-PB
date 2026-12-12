@@ -23,7 +23,6 @@ import {
   Plus,
   ScrollText,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Upload,
   UserPlus,
@@ -77,6 +76,7 @@ const ACCEPT_EXP_FILES =
 interface ExpertiseCardModalProps {
   isOpen: boolean;
   mode?: 'create' | 'card';
+  initialExpandedFull?: boolean;
   row: ExpertiseUnifiedRow | null;
   defaultOrganizationId?: string;
   onClose: () => void;
@@ -220,6 +220,7 @@ function getStatusMeta(status: ExpertiseStatusVerdict): {
 export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   isOpen,
   mode,
+  initialExpandedFull = true,
   row,
   defaultOrganizationId = '',
   onClose,
@@ -265,7 +266,9 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   const rowKey = row?.key || null;
 
   const [activeCardTab, setActiveCardTab] = useState<CardTabId>('passport');
-  const [isExpandedFull, setIsExpandedFull] = useState(false);
+  const [isExpandedFull, setIsExpandedFull] = useState<boolean>(
+    Boolean(initialExpandedFull)
+  );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const wasOpenRef = useRef(false);
   const prevRowKeyRef = useRef<string | null>(null);
@@ -291,7 +294,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   const [expVerdict, setExpVerdict] = useState('');
   const [expNomenclatureId, setExpNomenclatureId] = useState('');
   const [expNomenclatureIndex, setExpNomenclatureIndex] = useState('');
-  const [isNomenclatureManual, setIsNomenclatureManual] = useState(false);
   const [expFileName, setExpFileName] = useState('');
   const [expFileSize, setExpFileSize] = useState<number | undefined>(undefined);
   const [expFileType, setExpFileType] = useState<string | undefined>(undefined);
@@ -364,13 +366,19 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
       setNewParticipantName('');
       setNewParticipantRole('Эксперт по ПБ');
       if (isFreshOpen) {
-        setIsExpandedFull(false);
+        setIsExpandedFull(Boolean(initialExpandedFull));
       }
     }
 
     wasOpenRef.current = true;
     prevRowKeyRef.current = rowKey;
-  }, [isOpen, rowKey, expertise?.id]);
+  }, [isOpen, rowKey, expertise?.id, initialExpandedFull]);
+
+  useEffect(() => {
+    if (isOpen && initialExpandedFull) {
+      setIsExpandedFull(true);
+    }
+  }, [isOpen, initialExpandedFull]);
 
   // Initialize form for Creation Mode vs Existing Expertise Card Mode
   useEffect(() => {
@@ -411,7 +419,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
       setExpVerdict(expertise.verdict || '');
       setExpNomenclatureId(expertise.nomenclatureId || '');
       setExpNomenclatureIndex(expertise.nomenclatureIndex || '');
-      setIsNomenclatureManual(Boolean(expertise.nomenclatureId));
       setExpFileName(expertise.fileName || '');
       setExpFileSize(expertise.fileSize);
       setExpFileType(expertise.fileType);
@@ -470,7 +477,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
       setExpVerdict('');
       setExpNomenclatureId('');
       setExpNomenclatureIndex('');
-      setIsNomenclatureManual(false);
       setExpFileName('');
       setExpFileSize(undefined);
       setExpFileType(undefined);
@@ -603,16 +609,12 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
   const applyAutoConclusionNumberPreview = (
     nextType: ExpertiseType | '',
     nextDate: string,
-    nextNomId: string,
-    manualNom: boolean,
     nextRegDate?: string
   ) => {
     if (!nextType) {
       setExpConclusionNumber('');
-      if (!manualNom) {
-        setExpNomenclatureId('');
-        setExpNomenclatureIndex('');
-      }
+      setExpNomenclatureId('');
+      setExpNomenclatureIndex('');
       return;
     }
 
@@ -621,39 +623,19 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
       regDate: nextRegDate ?? expRegDate,
       date: nextDate,
       nomenclatureItems: activeNomenclature,
-      selectedNomenclatureId: manualNom ? nextNomId : undefined,
       existingNumbers,
     });
 
     setExpConclusionNumber(computed?.number || '');
-    if (!manualNom) {
-      setExpNomenclatureId(computed?.nomenclatureItem?.id || '');
-      setExpNomenclatureIndex(computed?.nomenclatureItem?.index || '');
-    }
+    setExpNomenclatureId(computed?.nomenclatureItem?.id || '');
+    setExpNomenclatureIndex(computed?.nomenclatureItem?.index || '');
   };
 
   const handleTypeChange = (nextType: ExpertiseType | '') => {
     setExpType(nextType);
     setFormError('');
     if (isCreateMode && !isConclusionManual) {
-      applyAutoConclusionNumberPreview(
-        nextType,
-        expDate,
-        expNomenclatureId,
-        isNomenclatureManual
-      );
-    }
-  };
-
-  const handleNomenclatureSelect = (nextNomId: string) => {
-    const manualNom = Boolean(nextNomId);
-    const found = nomenclatureItems.find((n) => n.id === nextNomId);
-    setExpNomenclatureId(nextNomId);
-    setExpNomenclatureIndex(found?.index || '');
-    setIsNomenclatureManual(manualNom);
-
-    if (isCreateMode && !isConclusionManual && expType) {
-      applyAutoConclusionNumberPreview(expType, expDate, nextNomId, manualNom);
+      applyAutoConclusionNumberPreview(nextType, expDate);
     }
   };
 
@@ -680,67 +662,6 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
       reader.readAsDataURL(file);
     } else {
       setExpFileDataUrl(undefined);
-    }
-  };
-
-  const handleIssueNumber = () => {
-    if (!canEdit) return;
-    if (!expType) {
-      setFormError('Сначала выберите тип экспертизы — номер присвоится автоматически');
-      return;
-    }
-
-    if (isCreateMode) {
-      setIsConclusionManual(false);
-      applyAutoConclusionNumberPreview(
-        expType,
-        expDate,
-        expNomenclatureId,
-        isNomenclatureManual
-      );
-      setFormError('');
-      return;
-    }
-
-    const selected = activeNomenclature.find(
-      (item) => item.id === expNomenclatureId
-    );
-    const target =
-      selected || pickNomenclatureForExpertise(activeNomenclature, expType);
-
-    if (!target) {
-      const computed = computeNextExpertiseConclusionNumber({
-        expertiseType: expType,
-        regDate: expRegDate,
-        date: expDate,
-        nomenclatureItems: activeNomenclature,
-        existingNumbers,
-      });
-      if (computed) {
-        setExpConclusionNumber(computed.number);
-        setIsConclusionManual(false);
-        setFormError('');
-      } else {
-        setFormError('Нет активной позиции номенклатуры для выдачи номера');
-      }
-      return;
-    }
-
-    try {
-      const result = issueNomenclatureNumber(target.id, {
-        expertiseType: expType,
-        regDate: expRegDate,
-        date: expDate,
-      });
-      setExpNomenclatureId(result.item.id);
-      setExpNomenclatureIndex(result.item.index);
-      setExpConclusionNumber(result.number);
-      setIsConclusionManual(false);
-      setFormError('');
-    } catch (err) {
-      setFormError(
-        err instanceof Error ? err.message : 'Не удалось присвоить номер'
-      );
     }
   };
 
@@ -784,11 +705,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
         activeNomenclature.find((n) => n.id === finalNomenclatureId)?.index;
 
       if (!isConclusionManual && expType) {
-        const target =
-          (isNomenclatureManual
-            ? activeNomenclature.find((item) => item.id === expNomenclatureId)
-            : undefined) ||
-          pickNomenclatureForExpertise(activeNomenclature, expType);
+        const target = pickNomenclatureForExpertise(activeNomenclature, expType);
 
         if (target) {
           try {
@@ -1379,72 +1296,29 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label
-                        className={labelClass}
-                        htmlFor="card-exp-conclusion-number"
-                      >
-                        Номер заключения (сквозная нумерация)
-                      </label>
-                      <div className="flex gap-1.5">
-                        <input
-                          id="card-exp-conclusion-number"
-                          type="text"
-                          disabled={!canEdit}
-                          value={expConclusionNumber}
-                          onChange={(e) => {
-                            setExpConclusionNumber(e.target.value);
-                            setIsConclusionManual(true);
-                          }}
-                          placeholder={
-                            expType
-                              ? '1/01-ЗС-2026'
-                              : 'Присвоится после выбора типа ЭПБ'
-                          }
-                          className={`${inputClass} font-mono tabular-nums flex-1 min-w-0`}
-                        />
-                        {canEdit && (
-                          <PearlButton
-                            type="button"
-                            variant="amber"
-                            size="sm"
-                            icon={<Sparkles className="w-3.5 h-3.5" />}
-                            onClick={handleIssueNumber}
-                            disabled={!expType}
-                            title={
-                              expType
-                                ? 'Присвоить номер по номенклатуре дел'
-                                : 'Сначала выберите тип экспертизы'
-                            }
-                          >
-                            Номер
-                          </PearlButton>
-                        )}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className={labelClass} htmlFor="card-exp-nomenclature">
-                        Дело номенклатуры
-                      </label>
-                      <select
-                        id="card-exp-nomenclature"
-                        disabled={!canEdit}
-                        value={expNomenclatureId}
-                        onChange={(e) => handleNomenclatureSelect(e.target.value)}
-                        className={inputClass}
-                      >
-                        <option value="">
-                          Подобрать автоматически по типу ЭПБ
-                        </option>
-                        {activeNomenclature.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.index} — {item.title}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  <div>
+                    <label
+                      className={labelClass}
+                      htmlFor="card-exp-conclusion-number"
+                    >
+                      Номер заключения (сквозная нумерация)
+                    </label>
+                    <input
+                      id="card-exp-conclusion-number"
+                      type="text"
+                      disabled={!canEdit}
+                      value={expConclusionNumber}
+                      onChange={(e) => {
+                        setExpConclusionNumber(e.target.value);
+                        setIsConclusionManual(true);
+                      }}
+                      placeholder={
+                        expType
+                          ? '1/01-ЗС-2026'
+                          : 'Присвоится после выбора типа ЭПБ'
+                      }
+                      className={`${inputClass} font-mono tabular-nums`}
+                    />
                   </div>
 
                   <div>
@@ -1487,12 +1361,7 @@ export const ExpertiseCardModal: React.FC<ExpertiseCardModalProps> = ({
                             setExpEndDate(defaultExpertiseEndDate(next));
                           }
                           if (isCreateMode && !isConclusionManual && expType) {
-                            applyAutoConclusionNumberPreview(
-                              expType,
-                              next,
-                              expNomenclatureId,
-                              isNomenclatureManual
-                            );
+                            applyAutoConclusionNumberPreview(expType, next);
                           }
                         }}
                         className={`${inputClass} tabular-nums`}

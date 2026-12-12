@@ -152,7 +152,7 @@ export const SettingsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-[1680px] mx-auto">
+    <div className="w-full space-y-5">
       {/* Page Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>

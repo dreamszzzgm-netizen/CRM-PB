@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   Search,
-  X,
   Building2,
   ShieldAlert,
   FileCheck2,
@@ -16,12 +15,13 @@ import {
   type SpotlightShortcut,
 } from '@/components/ui/apple-spotlight';
 import {
-  selectBalancedSpotlightResults,
+  rankAndSelectSpotlightResults,
   SPOTLIGHT_MAX_ITEMS,
+  type RankedSpotlightItem,
   type SpotlightCategory,
 } from '@/lib/spotlight-search';
 
-interface GlobalSearchResult {
+interface GlobalSearchResult extends RankedSpotlightItem {
   id: string;
   category: SpotlightCategory;
   kindLabel: string;
@@ -74,8 +74,6 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     zepbRegistry,
     tasks,
     users,
-    globalSearch,
-    setGlobalSearch,
     setActiveTab,
     openOrganizationDetail,
     openNewTaskDialog,
@@ -87,15 +85,26 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
   } = useApp();
 
   const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
+  // Локальное состояние командной палитры: глобальный поиск полностью изолирован
+  // от фильтров реестров и сбрасывается при закрытии (Escape / клик по фону / выбор).
+  const [spotlightQuery, setSpotlightQuery] = useState('');
   const isMac = useMemo(() => detectMacPlatform(), []);
   const shortcutLabel = isMac ? '⌘K' : 'Ctrl K';
   const canEdit = currentUser.role !== 'viewer';
+
+  const handleCloseSpotlight = () => {
+    setIsSpotlightOpen(false);
+    setSpotlightQuery('');
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsSpotlightOpen((prev) => !prev);
+        setIsSpotlightOpen((prev) => {
+          if (prev) setSpotlightQuery('');
+          return !prev;
+        });
         return;
       }
 
@@ -126,10 +135,10 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     };
   }, [isSpotlightOpen]);
 
-  const normalizedQuery = useMemo(() => normalizeSearch(globalSearch), [globalSearch]);
+  const normalizedQuery = useMemo(() => normalizeSearch(spotlightQuery), [spotlightQuery]);
   const compactQuery = useMemo(
-    () => globalSearch.trim().toLowerCase().replace(/[\s-]+/g, ''),
-    [globalSearch]
+    () => spotlightQuery.trim().toLowerCase().replace(/[\s-]+/g, ''),
+    [spotlightQuery]
   );
 
   const orgById = useMemo(
@@ -159,6 +168,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       if (
         matchesText(
           org.name,
+          org.shortName,
           org.inn,
           org.kpp,
           org.ogrn,
@@ -181,6 +191,8 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
           title: org.name,
           subtitle: parts.join(' · '),
           meta: org.archived ? 'Архив' : undefined,
+          primaryFields: [org.name, org.shortName, org.inn],
+          secondaryFields: [org.kpp, org.ogrn, org.ogrnip, org.contactPerson, org.director, org.address],
           onSelect: () => {
             setActiveTab('organizations');
             openOrganizationDetail(org.id, 'overview');
@@ -199,6 +211,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
           opo.address,
           `${opo.hazardClass} класс`,
           parentOrg?.name,
+          parentOrg?.shortName,
           parentOrg?.inn
         )
       ) {
@@ -210,6 +223,8 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
           kindLabel: 'ОПО',
           title: opo.name,
           subtitle: parts.join(' · '),
+          primaryFields: [opo.name, opo.regNumber],
+          secondaryFields: [opo.address, parentOrg?.name, parentOrg?.shortName, parentOrg?.inn],
           onSelect: () => {
             setActiveTab('organizations');
             openOrganizationDetail(opo.organizationId, 'opos');
@@ -229,6 +244,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
           exp.expertName,
           exp.type,
           parentOrg?.name,
+          parentOrg?.shortName,
           parentOrg?.inn
         )
       ) {
@@ -247,8 +263,9 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
           meta: exp.endDate
             ? `до ${new Date(exp.endDate).toLocaleDateString('ru-RU')}`
             : undefined,
+          primaryFields: [exp.name, exp.regNumber, exp.conclusionNumber],
+          secondaryFields: [exp.expertName, exp.type, parentOrg?.name, parentOrg?.shortName, parentOrg?.inn],
           onSelect: () => {
-            setGlobalSearch('');
             setActiveTab('expertises');
             setPendingExpertiseCardKey(`exp:${exp.id}`);
           },
@@ -277,8 +294,9 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
           title: rec.zepbName || rec.expertiseObject || rec.conclusionNumber || rec.regNumber,
           subtitle: parts.join(' · '),
           meta: rec.signingDate || undefined,
+          primaryFields: [rec.zepbName, rec.expertiseObject, rec.regNumber, rec.conclusionNumber],
+          secondaryFields: [rec.applicant, rec.applicantInnOrg, rec.expertOrgName],
           onSelect: () => {
-            setGlobalSearch('');
             setActiveTab('expertises');
             setPendingExpertiseCardKey(`zepb:${rec.id}`);
           },
@@ -299,6 +317,7 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
           task.registryNumber,
           ...(task.tags || []),
           parentOrg?.name,
+          parentOrg?.shortName,
           parentOrg?.inn,
           assignee?.fullName
         )
@@ -317,6 +336,8 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
           meta: task.deadline
             ? `срок ${new Date(task.deadline).toLocaleDateString('ru-RU')}`
             : undefined,
+          primaryFields: [task.title, task.expertiseNumber, task.registryNumber, task.nomenclatureIndex],
+          secondaryFields: [task.description, parentOrg?.name, parentOrg?.shortName, parentOrg?.inn, assignee?.fullName],
           onSelect: () => {
             setActiveTab('tasks');
             setSelectedTaskId(task.id);
@@ -325,18 +346,20 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       }
     }
 
-    return selectBalancedSpotlightResults(
+    return rankAndSelectSpotlightResults(
       {
         expertise: expertiseResults,
         opo: opoResults,
         organization: orgResults,
         task: taskResults,
       },
+      spotlightQuery,
       SPOTLIGHT_MAX_ITEMS
     );
   }, [
     normalizedQuery,
     compactQuery,
+    spotlightQuery,
     organizations,
     hazardObjects,
     expertises,
@@ -348,7 +371,6 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     openOrganizationDetail,
     setSelectedTaskId,
     setPendingExpertiseCardKey,
-    setGlobalSearch,
   ]);
 
   const shortcuts = useMemo<SpotlightShortcut[]>(() => {
@@ -468,17 +490,9 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     }
   };
 
-  const hasActiveQuery = globalSearch.trim().length > 0;
-
   return (
     <div className={`relative ${className}`}>
-      <div
-        className={`flex items-center h-9 rounded-lg border transition-colors ${
-          hasActiveQuery
-            ? 'bg-blue-50/70 dark:bg-sky-950/30 border-[#0358A1]/45 dark:border-sky-500/50'
-            : 'bg-[#F5F7FB] dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border-[#E2E8F0] dark:border-slate-700'
-        }`}
-      >
+      <div className="flex items-center h-9 rounded-lg border transition-colors bg-[#F5F7FB] dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border-[#E2E8F0] dark:border-slate-700">
         <button
           type="button"
           onClick={() => setIsSpotlightOpen(true)}
@@ -488,58 +502,32 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
         >
           <span className="flex items-center gap-2 min-w-0">
             <Search
-              className={`w-4 h-4 shrink-0 ${
-                hasActiveQuery
-                  ? 'text-[#0358A1] dark:text-sky-400'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
+              className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400"
               aria-hidden="true"
             />
-            {hasActiveQuery ? (
-              <span className="truncate font-medium text-[#0F172A] dark:text-slate-100">
-                Поиск: «{globalSearch.trim()}»
-              </span>
-            ) : (
-              <span className="truncate text-slate-500 dark:text-slate-400">
-                Поиск по CRM и команды...
-              </span>
-            )}
+            <span className="truncate text-slate-500 dark:text-slate-400">
+              Поиск по CRM и команды...
+            </span>
           </span>
 
-          {!hasActiveQuery && (
-            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 rounded tabular-nums select-none shrink-0">
-              {shortcutLabel}
-            </kbd>
-          )}
+          <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 rounded tabular-nums select-none shrink-0">
+            {shortcutLabel}
+          </kbd>
         </button>
-
-        {hasActiveQuery && (
-          <div className="flex items-center gap-1 pr-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setGlobalSearch('')}
-              aria-label="Сбросить поиск"
-              title="Сбросить активный поиск"
-              className="p-1 rounded text-slate-500 dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
       </div>
 
       <AppleSpotlight
         isOpen={isSpotlightOpen}
-        handleClose={() => setIsSpotlightOpen(false)}
-        value={globalSearch}
-        onValueChange={setGlobalSearch}
+        handleClose={handleCloseSpotlight}
+        value={spotlightQuery}
+        onValueChange={setSpotlightQuery}
         shortcutsTitle="Навигация и команды"
         maxShortcuts={8}
         maxResults={SPOTLIGHT_MAX_ITEMS}
         placeholder="Поиск: экспертизы, ОПО, клиенты, задачи..."
         emptyMessage={
-          hasActiveQuery
-            ? `По запросу «${globalSearch.trim()}» совпадений не найдено`
+          spotlightQuery.trim()
+            ? `По запросу «${spotlightQuery.trim()}» совпадений не найдено`
             : 'Начните ввод для поиска по экспертизам, ОПО, клиентам и задачам'
         }
         shortcuts={shortcuts}

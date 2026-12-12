@@ -1,5 +1,6 @@
 import { TableScrollArea } from '@/components/ui/table-scroll-area';
 import React, { useEffect, useMemo, useRef } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
 import { Task, TaskPriority, TaskStatus } from '../../types';
 import {
@@ -68,6 +69,7 @@ const PRIORITY_META: Record<
 
 interface TaskListProps {
   tasks: Task[];
+  filterSignature?: string;
   selectedTaskId?: string | null;
   selectedTaskIds?: string[];
   onToggleSelectTask?: (taskId: string) => void;
@@ -82,6 +84,7 @@ interface TaskListProps {
 
 export const TaskList: React.FC<TaskListProps> = ({
   tasks,
+  filterSignature = '',
   selectedTaskId,
   selectedTaskIds = [],
   onToggleSelectTask,
@@ -105,6 +108,8 @@ export const TaskList: React.FC<TaskListProps> = ({
   } = useApp();
 
   const isReadOnly = currentUser.role === 'viewer';
+  const shouldReduceMotion = useReducedMotion();
+  const rowAnimationBatchKey = `${sortBy}:${sortOrder}:${filterSignature}`;
   const showSelection = !isReadOnly && Boolean(onToggleSelectTask);
   const selectedIdSet = useMemo(() => new Set(selectedTaskIds), [selectedTaskIds]);
   const allSelected = useMemo(
@@ -246,7 +251,7 @@ export const TaskList: React.FC<TaskListProps> = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-            {tasks.map((task) => {
+            {tasks.map((task, index) => {
               const org = organizations.find((o) => o.id === task.organizationId);
               const assignee = users.find((u) => u.id === task.assigneeId);
               const {
@@ -604,8 +609,15 @@ export const TaskList: React.FC<TaskListProps> = ({
               const isBulkChecked = showSelection && selectedIdSet.has(task.id);
 
               return (
-                <tr
-                  key={task.id}
+                <motion.tr
+                  key={`${rowAnimationBatchKey}:${task.id}`}
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: shouldReduceMotion ? 0 : 0.2,
+                    delay: shouldReduceMotion ? 0 : Math.min(index * 0.018, 0.16),
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
                   tabIndex={0}
                   onClick={() => onOpenTask(task.id)}
                   onKeyDown={(e) => {
@@ -635,7 +647,7 @@ export const TaskList: React.FC<TaskListProps> = ({
                     </td>
                   )}
                   {visibleColumns.map((col) => renderCell(col.id))}
-                </tr>
+                </motion.tr>
               );
             })}
           </tbody>

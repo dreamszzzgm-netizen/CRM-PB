@@ -494,7 +494,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
         aria-modal="true"
         aria-labelledby="task-detail-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[min(94vh,880px)] max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[#DFE6ED] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_24px_64px_-32px_rgba(21,50,75,0.45)] animate-in zoom-in-95 duration-150 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/50"
+        className="flex h-full sm:h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-none sm:rounded-2xl border border-[#DFE6ED] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_24px_64px_-32px_rgba(21,50,75,0.45)] animate-in zoom-in-95 duration-150 dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/50"
       >
         {/* Top Header + Single-Line Control Strip */}
         <div className="shrink-0 border-b border-[#DFE6ED] bg-white px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
@@ -1273,7 +1273,7 @@ export const TaskDetailPanel: React.FC<TaskDetailPanelProps> = ({
                     className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#0358A1] transition-colors hover:bg-[#E8EFF3] dark:text-sky-400 dark:hover:bg-slate-800"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    <span>Добавить</span>
+                    <span>Добавить в реестр</span>
                   </button>
                 )}
               </div>

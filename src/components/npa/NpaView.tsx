@@ -153,7 +153,7 @@ export const NpaView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-[1680px] mx-auto">
+    <div className="w-full space-y-5">
       {/* Header & Unified KPI Strip */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">

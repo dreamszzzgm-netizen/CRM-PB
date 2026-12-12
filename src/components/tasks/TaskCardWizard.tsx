@@ -202,6 +202,15 @@ export interface TaskCardWizardProps {
   onRemoveAttachment: (id: string) => void;
   onOpenDocxModal: () => void;
   onSubmit: () => void;
+  currentStep?: number;
+  onStepChange?: (stepIndex: number) => void;
+  fieldErrors?: {
+    title?: string;
+    organizationId?: string;
+  };
+  onValidateStep?: (stepIndex: number) => boolean;
+  titleInputRef?: React.RefObject<HTMLInputElement | null>;
+  orgTriggerRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
 export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
@@ -268,8 +277,23 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
   onRemoveAttachment,
   onOpenDocxModal,
   onSubmit,
+  currentStep: controlledStep,
+  onStepChange: controlledOnStepChange,
+  fieldErrors,
+  onValidateStep,
+  titleInputRef,
+  orgTriggerRef,
 }) => {
-  const [currentStep, setCurrentStep] = useState(0);
+  const [internalStep, setInternalStep] = useState(0);
+  const currentStep = controlledStep ?? internalStep;
+  const setCurrentStep = (next: number | ((prev: number) => number)) => {
+    const resolved = typeof next === 'function' ? next(currentStep) : next;
+    if (controlledOnStepChange) {
+      controlledOnStepChange(resolved);
+    } else {
+      setInternalStep(resolved);
+    }
+  };
 
   const activeNomenclature = useMemo(
     () => nomenclatureItems.filter((item) => item.status === 'active'),
@@ -304,22 +328,12 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
     [projects, projectId]
   );
 
-  const isStepValid = useMemo(() => {
-    switch (currentStep) {
-      case 0:
-        return title.trim().length > 0;
-      case 1:
-        return organizationId.trim().length > 0;
-      case 2:
-        return Boolean(assigneeId);
-      case 3:
-        return true;
-      case 4:
-        return title.trim().length > 0 && organizationId.trim().length > 0;
-      default:
-        return true;
+  const handleNextStep = () => {
+    if (onValidateStep && !onValidateStep(currentStep)) {
+      return;
     }
-  }, [currentStep, title, organizationId, assigneeId]);
+    setCurrentStep((prev) => Math.min(WIZARD_STEPS.length - 1, prev + 1));
+  };
 
   const toggleCoExecutor = (userId: string) => {
     if (isReadOnly) return;
@@ -335,10 +349,10 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
       steps={WIZARD_STEPS}
       currentStep={currentStep}
       onStepChange={setCurrentStep}
-      onNext={() => setCurrentStep((prev) => Math.min(WIZARD_STEPS.length - 1, prev + 1))}
+      onNext={handleNextStep}
       onPrev={() => setCurrentStep((prev) => Math.max(0, prev - 1))}
       onSubmit={onSubmit}
-      isStepValid={isStepValid}
+      isStepValid
       allowJumpToAnyStep={isEditMode}
       submitLabel={isEditMode ? 'Сохранить изменения' : 'Создать задачу'}
       readOnly={isReadOnly}
@@ -415,16 +429,32 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
               <AccordionContent className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="wizard-task-title">
-                    Название задачи <span className="text-rose-500">*</span>
+                    Название задачи <span className="text-[#BA2138] dark:text-rose-400">*</span>
                   </Label>
                   <Input
+                    ref={titleInputRef}
                     id="wizard-task-title"
                     disabled={isReadOnly}
                     value={title}
                     onChange={(e) => onTitleChange(e.target.value)}
+                    aria-invalid={Boolean(fieldErrors?.title)}
+                    aria-describedby={fieldErrors?.title ? 'wizard-task-title-error' : undefined}
                     placeholder="Например: Провести экспертизу ПБ резервуарного парка..."
-                    className="rounded-xl"
+                    className={cn(
+                      'rounded-xl',
+                      fieldErrors?.title &&
+                        'border-[#BA2138] focus-visible:ring-[#BA2138]/25 dark:border-rose-500'
+                    )}
                   />
+                  {fieldErrors?.title && (
+                    <p
+                      id="wizard-task-title-error"
+                      role="alert"
+                      className="text-xs font-medium text-[#BA2138] dark:text-rose-400"
+                    >
+                      {fieldErrors.title}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -510,14 +540,26 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
         <div className="space-y-4">
           <motion.div variants={multistepFadeInUp} className="space-y-2">
             <Label htmlFor="wizard-org-select">
-              Организация (заказчик) <span className="text-rose-500">*</span>
+              Организация (заказчик) <span className="text-[#BA2138] dark:text-rose-400">*</span>
             </Label>
             <Select
               disabled={isReadOnly}
               value={organizationId || '__none__'}
               onValueChange={(val) => onOrganizationChange(val === '__none__' ? '' : val)}
             >
-              <SelectTrigger id="wizard-org-select" className="rounded-xl">
+              <SelectTrigger
+                ref={orgTriggerRef}
+                id="wizard-org-select"
+                aria-invalid={Boolean(fieldErrors?.organizationId)}
+                aria-describedby={
+                  fieldErrors?.organizationId ? 'wizard-org-select-error' : undefined
+                }
+                className={cn(
+                  'rounded-xl',
+                  fieldErrors?.organizationId &&
+                    'border-[#BA2138] focus:ring-[#BA2138]/25 dark:border-rose-500'
+                )}
+              >
                 <div className="flex items-center gap-2 truncate">
                   <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
                   <SelectValue placeholder="Выберите организацию..." />
@@ -532,6 +574,15 @@ export const TaskCardWizard: React.FC<TaskCardWizardProps> = ({
                 ))}
               </SelectContent>
             </Select>
+            {fieldErrors?.organizationId && (
+              <p
+                id="wizard-org-select-error"
+                role="alert"
+                className="text-xs font-medium text-[#BA2138] dark:text-rose-400"
+              >
+                {fieldErrors.organizationId}
+              </p>
+            )}
             {selectedOrg && (
               <div className="rounded-xl border border-border/80 bg-muted/35 px-3 py-2 text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
                 <span>ИНН: <strong className="text-foreground">{selectedOrg.inn}</strong></span>

@@ -12,11 +12,15 @@ import {
   LayoutList,
   MoreHorizontal,
   Plus,
+  Search,
   SlidersHorizontal,
   Sparkles,
+  X,
 } from 'lucide-react';
 
 interface TasksToolbarProps {
+  localSearch: string;
+  onLocalSearchChange: (value: string) => void;
   filters: TaskFiltersState;
   onApplyFilters: (nextFilters: TaskFiltersState) => void;
   organizations: Organization[];
@@ -38,6 +42,8 @@ interface TasksToolbarProps {
 }
 
 export const TasksToolbar: React.FC<TasksToolbarProps> = ({
+  localSearch,
+  onLocalSearchChange,
   filters,
   onApplyFilters,
   organizations,
@@ -81,8 +87,32 @@ export const TasksToolbar: React.FC<TasksToolbarProps> = ({
   return (
     <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-2.5 sm:p-3">
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-        {/* Left: Filters Trigger */}
-        <div className="flex items-center gap-2 min-w-0">
+        {/* Left: Local Search + Filters Trigger */}
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="relative flex-1 min-w-[180px] max-w-xs">
+            <Search
+              className="w-3.5 h-3.5 text-[#345064] dark:text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={localSearch}
+              onChange={(e) => onLocalSearchChange(e.target.value)}
+              placeholder="Поиск задач, ИНН, №..."
+              aria-label="Поиск в задачах"
+              className="w-full h-9 pl-8 pr-9 rounded-lg border border-[#DFE6ED] dark:border-slate-700 bg-[#F5F7FA] dark:bg-slate-800/80 text-xs text-[#15324B] dark:text-slate-100 placeholder:text-[#345064]/70 dark:placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/25 focus:border-[#0358A1]"
+            />
+            {localSearch && (
+              <button
+                type="button"
+                onClick={() => onLocalSearchChange('')}
+                aria-label="Очистить поиск в задачах"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 h-8 w-8 inline-flex items-center justify-center rounded-md text-[#345064] hover:text-[#15324B] hover:bg-[#DFE6ED]/60 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
           <TaskFiltersPopover
             filters={filters}
             organizations={organizations}

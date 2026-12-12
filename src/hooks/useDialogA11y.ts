@@ -128,6 +128,20 @@ export function useDialogA11y<T extends HTMLElement = HTMLDivElement>({
     if (!isOpen || typeof document === 'undefined') return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      const container = containerRef.current;
+      if (!container) return;
+
+      const activeEl = document.activeElement as HTMLElement | null;
+      const targetEl = event.target as HTMLElement | null;
+      const activeDialog = activeEl?.closest('[role="dialog"]');
+      const targetDialog = targetEl?.closest('[role="dialog"]');
+      if (
+        (activeDialog && activeDialog !== container) ||
+        (targetDialog && targetDialog !== container)
+      ) {
+        return;
+      }
+
       if (event.key === 'Escape') {
         if (!closeOnEscape || !onCloseRef.current) return;
         event.stopPropagation();
@@ -136,9 +150,6 @@ export function useDialogA11y<T extends HTMLElement = HTMLDivElement>({
       }
 
       if (event.key !== 'Tab') return;
-
-      const container = containerRef.current;
-      if (!container) return;
 
       const focusable = getFocusableElements();
       if (focusable.length === 0) {

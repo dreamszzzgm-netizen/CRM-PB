@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useApp } from '../../context/AppContext';
 import { Expertise, Task, TaskStatus } from '../../types';
 import { getTaskDeadlineUrgency } from '../../lib/task-deadline';
@@ -61,8 +61,6 @@ export const TasksView: React.FC = () => {
     bulkUpdateTasksStatus,
     bulkUpdateTasksAssignee,
     bulkDeleteTasks,
-    globalSearch,
-    setGlobalSearch,
     currentUser,
   } = useApp();
 
@@ -101,6 +99,7 @@ export const TasksView: React.FC = () => {
     }
   };
 
+  const [localSearch, setLocalSearch] = useState('');
   const [filters, setFilters] = useState<TaskFiltersState>(DEFAULT_TASK_FILTERS);
   const [sortBy, setSortBy] = useState<TaskSortField>('priority');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
@@ -121,6 +120,18 @@ export const TasksView: React.FC = () => {
   });
 
   const isReadOnly = currentUser.role === 'viewer';
+  const shouldReduceMotion = useReducedMotion();
+
+  const filterSignature = useMemo(
+    () =>
+      JSON.stringify({
+        q: localSearch.trim(),
+        f: filters,
+        s: sortBy,
+        o: sortOrder,
+      }),
+    [localSearch, filters, sortBy, sortOrder]
+  );
 
   const detailTask = useMemo(
     () => (detailTaskId ? tasks.find((t) => t.id === detailTaskId) || null : null),
@@ -169,12 +180,12 @@ export const TasksView: React.FC = () => {
     () =>
       filterTasks(tasks, {
         filters,
-        globalSearch,
+        localSearch,
         organizations,
         currentUserId: currentUser.id,
         now: new Date(),
       }),
-    [tasks, filters, globalSearch, organizations, currentUser.id]
+    [tasks, filters, localSearch, organizations, currentUser.id]
   );
 
   const sortedTasks = useMemo(
@@ -265,7 +276,7 @@ export const TasksView: React.FC = () => {
   );
 
   const hasAnyFilterOrSearch =
-    Boolean(globalSearch.trim()) ||
+    Boolean(localSearch.trim()) ||
     countActiveAdvancedFilters(filters) > 0 ||
     filters.quickFilters.length > 0;
 
@@ -295,7 +306,7 @@ export const TasksView: React.FC = () => {
   };
 
   const handleResetAll = () => {
-    if (globalSearch) setGlobalSearch('');
+    if (localSearch) setLocalSearch('');
     setFilters(resetAllFilters());
   };
 
@@ -319,24 +330,24 @@ export const TasksView: React.FC = () => {
 
   return (
     <div
-      className={`space-y-4 max-w-[1680px] mx-auto ${
+      className={`w-full space-y-4 ${
         !isReadOnly && selectedTaskIds.length > 0 ? 'pb-24' : ''
       }`}
     >
-      {/* Page Title & Unified 4-Card KPI Strip */}
-      <div className="space-y-4">
+      {/* Page Title & Compact 4-Item KPI Bar */}
+      <div className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
+            <h1 className="text-[22px] sm:text-[24px] leading-tight font-semibold tracking-tight text-[#15324B] dark:text-slate-100">
               Контроль сроков и ЭПБ
             </h1>
-            <p className="text-[13.5px] text-[#345064] dark:text-slate-400 mt-1">
+            <p className="text-[13px] text-[#345064] dark:text-slate-400 mt-0.5">
               Контроль сроков исполнения, выездов на ОПО и регистрации заключений в Ростехнадзоре.
             </p>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-lg grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#DFE6ED] dark:divide-slate-800">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#DFE6ED] dark:bg-slate-800 border border-[#DFE6ED] dark:border-slate-800 rounded-lg overflow-hidden">
           <button
             type="button"
             onClick={() =>
@@ -348,85 +359,85 @@ export const TasksView: React.FC = () => {
                 quickFilters: [],
               }))
             }
-            className="p-4 text-left hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex flex-col justify-between min-h-[96px]"
+            className="px-3.5 py-2.5 text-left bg-white dark:bg-slate-900 hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex items-center justify-between gap-2"
           >
-            <div className="text-[13px] font-medium text-[#345064] dark:text-slate-400">
-              Всего задач и ЭПБ
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-[#345064] dark:text-slate-400 truncate">
+                Всего задач и ЭПБ
+              </div>
+              <div className="text-[11px] text-[#345064] dark:text-slate-400 truncate">
+                Активных в реестре
+              </div>
             </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#15324B] dark:text-slate-100">
-                {totalTasks}
-              </span>
-              <span className="text-[12px] text-[#345064] dark:text-slate-400">
-                В работе и архиве
-              </span>
-            </div>
+            <span className="text-[20px] leading-none font-semibold tabular-nums text-[#15324B] dark:text-slate-100 shrink-0">
+              {totalTasks}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => handleToggleStatusFromAnalytics('in_progress')}
-            className="p-4 text-left hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex flex-col justify-between min-h-[96px]"
+            className="px-3.5 py-2.5 text-left bg-white dark:bg-slate-900 hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex items-center justify-between gap-2"
           >
-            <div className="text-[13px] font-medium text-[#345064] dark:text-slate-400">
-              В работе
-            </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#0358A1] dark:text-sky-400">
-                {inProgressTasks}
-              </span>
-              <span className="text-[12px] text-[#345064] dark:text-slate-400">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-[#345064] dark:text-slate-400 truncate">
+                В работе
+              </div>
+              <div className="text-[11px] text-[#345064] dark:text-slate-400 truncate">
                 Выезды и проверка
-              </span>
+              </div>
             </div>
+            <span className="text-[20px] leading-none font-semibold tabular-nums text-[#0358A1] dark:text-sky-400 shrink-0">
+              {inProgressTasks}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => handleToggleStatusFromAnalytics('done')}
-            className="p-4 text-left hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex flex-col justify-between min-h-[96px]"
+            className="px-3.5 py-2.5 text-left bg-white dark:bg-slate-900 hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex items-center justify-between gap-2"
           >
-            <div className="text-[13px] font-medium text-[#345064] dark:text-slate-400">
-              Внесено в РТН
-            </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="text-[28px] leading-none font-semibold tabular-nums text-[#0E7354] dark:text-emerald-400">
-                {registeredExps}
-              </span>
-              <span className="text-[12px] text-[#345064] dark:text-slate-400">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-[#345064] dark:text-slate-400 truncate">
+                Внесено в РТН
+              </div>
+              <div className="text-[11px] text-[#345064] dark:text-slate-400 truncate">
                 Реестр заключений
-              </span>
+              </div>
             </div>
+            <span className="text-[20px] leading-none font-semibold tabular-nums text-[#0E7354] dark:text-emerald-400 shrink-0">
+              {registeredExps}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => handleToggleQuickFilter('overdue')}
-            className="p-4 text-left hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex flex-col justify-between min-h-[96px]"
+            className="px-3.5 py-2.5 text-left bg-white dark:bg-slate-900 hover:bg-[#F5F7FA] dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex items-center justify-between gap-2"
           >
-            <div className="text-[13px] font-medium text-[#345064] dark:text-slate-400">
-              Просрочено
-            </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span
-                className={`text-[28px] leading-none font-semibold tabular-nums ${
-                  overdueTasks > 0
-                    ? 'text-[#BA2138] dark:text-rose-400'
-                    : 'text-[#15324B] dark:text-slate-100'
-                }`}
-              >
-                {overdueTasks}
-              </span>
-              <span
-                className={`text-[12px] ${
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-[#345064] dark:text-slate-400 truncate">
+                Просрочено
+              </div>
+              <div
+                className={`text-[11px] truncate ${
                   overdueTasks > 0
                     ? 'text-[#BA2138] dark:text-rose-400 font-medium'
                     : 'text-[#345064] dark:text-slate-400'
                 }`}
               >
                 {overdueTasks > 0 ? 'Требует контроля' : 'Сроки соблюдены'}
-              </span>
+              </div>
             </div>
+            <span
+              className={`text-[20px] leading-none font-semibold tabular-nums shrink-0 ${
+                overdueTasks > 0
+                  ? 'text-[#BA2138] dark:text-rose-400'
+                  : 'text-[#15324B] dark:text-slate-100'
+              }`}
+            >
+              {overdueTasks}
+            </span>
           </button>
         </div>
       </div>
@@ -449,6 +460,8 @@ export const TasksView: React.FC = () => {
       {/* Compact Toolbar + Conditional Filter Token Bar + Quick Filters */}
       <div>
         <TasksToolbar
+          localSearch={localSearch}
+          onLocalSearchChange={setLocalSearch}
           filters={filters}
           onApplyFilters={setFilters}
           organizations={organizations}
@@ -473,12 +486,12 @@ export const TasksView: React.FC = () => {
         />
 
         <AnimatePresence initial={false}>
-          {(filterTokens.length > 0 || Boolean(globalSearch.trim())) && (
+          {(filterTokens.length > 0 || Boolean(localSearch.trim())) && (
             <FilterTokenBar
               key="filter-token-bar"
               tokens={filterTokens}
-              searchQuery={globalSearch}
-              onClearSearch={() => setGlobalSearch('')}
+              searchQuery={localSearch}
+              onClearSearch={() => setLocalSearch('')}
               onRemoveToken={handleRemoveToken}
               onResetAll={handleResetAll}
             />
@@ -492,7 +505,7 @@ export const TasksView: React.FC = () => {
             shownCount={sortedTasks.length}
             totalCount={filters.archiveScope === 'archived' ? archivedCount : totalTasks}
             hasAnyFilterOrSearch={hasAnyFilterOrSearch}
-            showResetFallback={filterTokens.length === 0 && !globalSearch.trim()}
+            showResetFallback={filterTokens.length === 0 && !localSearch.trim()}
             onToggleQuickFilter={handleToggleQuickFilter}
             onResetAll={handleResetAll}
           />
@@ -517,72 +530,99 @@ export const TasksView: React.FC = () => {
 
       {/* Main Content: Empty State or Kanban/List */}
       <div className="min-w-0">
-        {sortedTasks.length === 0 ? (
-          <div className="p-10 text-center bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl space-y-3">
-            <SearchX className="w-9 h-9 mx-auto stroke-[1.5] text-[#345064]/50 dark:text-slate-500" />
-            <div className="space-y-1">
-              <div className="text-sm font-semibold text-[#15324B] dark:text-slate-100">
-                {tasks.length === 0
-                  ? 'Список задач пока пуст'
-                  : 'По выбранным параметрам задачи не найдены'}
+        <AnimatePresence mode="wait" initial={false}>
+          {sortedTasks.length === 0 ? (
+            <motion.div
+              key="tasks-empty"
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+              className="p-10 text-center bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl space-y-3"
+            >
+              <SearchX className="w-9 h-9 mx-auto stroke-[1.5] text-[#345064]/50 dark:text-slate-500" />
+              <div className="space-y-1">
+                <div className="text-sm font-semibold text-[#15324B] dark:text-slate-100">
+                  {tasks.length === 0
+                    ? 'Список задач пока пуст'
+                    : 'По выбранным параметрам задачи не найдены'}
+                </div>
+                <p className="text-xs text-[#345064] dark:text-slate-400 max-w-md mx-auto">
+                  {tasks.length === 0
+                    ? 'Создайте первую задачу по экспертизе промышленной безопасности или загрузите проект из шаблона.'
+                    : localSearch.trim()
+                    ? `По запросу «${localSearch.trim()}» и текущим фильтрам совпадений нет.`
+                    : 'Попробуйте ослабить условия фильтрации или сбросить активные фильтры.'}
+                </p>
               </div>
-              <p className="text-xs text-[#345064] dark:text-slate-400 max-w-md mx-auto">
-                {tasks.length === 0
-                  ? 'Создайте первую задачу по экспертизе промышленной безопасности или загрузите проект из шаблона.'
-                  : globalSearch.trim()
-                  ? `По запросу «${globalSearch.trim()}» и текущим фильтрам совпадений нет.`
-                  : 'Попробуйте ослабить условия фильтрации или сбросить активные фильтры.'}
-              </p>
-            </div>
-            <div className="flex items-center justify-center gap-2 pt-1">
-              {hasAnyFilterOrSearch && (
-                <PearlButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleResetAll}
-                  icon={<RotateCcw className="w-3.5 h-3.5" />}
-                >
-                  Сбросить фильтры и поиск
-                </PearlButton>
-              )}
-              {tasks.length === 0 && !isReadOnly && (
-                <PearlButton
-                  variant="primary"
-                  size="sm"
-                  onClick={() => openNewTaskDialog()}
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                >
-                  Создать задачу
-                </PearlButton>
-              )}
-            </div>
-          </div>
-        ) : viewMode === 'kanban' ? (
-          <TaskKanban
-            tasks={sortedTasks}
-            selectedTaskId={detailTask?.id || null}
-            selectedTaskIds={selectedTaskIds}
-            onToggleSelectTask={handleToggleSelectTask}
-            onToggleSelectAll={handleToggleSelectAll}
-            swimlaneBy={kanbanSwimlaneBy}
-            onSwimlaneByChange={handleKanbanSwimlaneByChange}
-            onOpenTask={(id) => setDetailTaskId(id)}
-          />
-        ) : (
-          <TaskList
-            tasks={sortedTasks}
-            selectedTaskId={detailTask?.id || null}
-            selectedTaskIds={selectedTaskIds}
-            onToggleSelectTask={handleToggleSelectTask}
-            onToggleSelectAll={handleToggleSelectAll}
-            sortBy={sortBy}
-            sortOrder={sortOrder}
-            onSortColumn={handleSortColumn}
-            onOpenTask={(id) => setDetailTaskId(id)}
-            onDeleteTask={(task) => setTaskToDelete(task)}
-            onOpenColumnsConfig={() => setIsColumnsModalOpen(true)}
-          />
-        )}
+              <div className="flex items-center justify-center gap-2 pt-1">
+                {hasAnyFilterOrSearch && (
+                  <PearlButton
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleResetAll}
+                    icon={<RotateCcw className="w-3.5 h-3.5" />}
+                  >
+                    Сбросить фильтры и поиск
+                  </PearlButton>
+                )}
+                {tasks.length === 0 && !isReadOnly && (
+                  <PearlButton
+                    variant="primary"
+                    size="sm"
+                    onClick={() => openNewTaskDialog()}
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                  >
+                    Создать задачу
+                  </PearlButton>
+                )}
+              </div>
+            </motion.div>
+          ) : viewMode === 'kanban' ? (
+            <motion.div
+              key="tasks-kanban"
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+            >
+              <TaskKanban
+                tasks={sortedTasks}
+                filterSignature={filterSignature}
+                selectedTaskId={detailTask?.id || null}
+                selectedTaskIds={selectedTaskIds}
+                onToggleSelectTask={handleToggleSelectTask}
+                onToggleSelectAll={handleToggleSelectAll}
+                swimlaneBy={kanbanSwimlaneBy}
+                onSwimlaneByChange={handleKanbanSwimlaneByChange}
+                onOpenTask={(id) => setDetailTaskId(id)}
+              />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="tasks-list"
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+            >
+              <TaskList
+                tasks={sortedTasks}
+                filterSignature={filterSignature}
+                selectedTaskId={detailTask?.id || null}
+                selectedTaskIds={selectedTaskIds}
+                onToggleSelectTask={handleToggleSelectTask}
+                onToggleSelectAll={handleToggleSelectAll}
+                sortBy={sortBy}
+                sortOrder={sortOrder}
+                onSortColumn={handleSortColumn}
+                onOpenTask={(id) => setDetailTaskId(id)}
+                onDeleteTask={(task) => setTaskToDelete(task)}
+                onOpenColumnsConfig={() => setIsColumnsModalOpen(true)}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {detailTask && (

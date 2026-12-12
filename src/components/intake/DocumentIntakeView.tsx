@@ -528,7 +528,7 @@ export const DocumentIntakeView: React.FC = () => {
   }, [activeItem]);
 
   return (
-    <div className="max-w-[1680px] mx-auto space-y-5">
+    <div className="w-full space-y-5">
       {/* Header Banner */}
       <div className="bg-white dark:bg-slate-900 border border-[#DFE6ED] dark:border-slate-800 rounded-xl p-5 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">

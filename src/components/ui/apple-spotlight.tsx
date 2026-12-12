@@ -306,7 +306,7 @@ const AppleSpotlight = ({
                     inputRef.current?.focus();
                   }}
                   aria-label="Очистить поиск"
-                  className="p-1.5 rounded-lg text-[#345064] dark:text-slate-400 hover:text-[#15324B] dark:hover:text-white hover:bg-[#F5F7FA] dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-[#345064] dark:text-slate-400 hover:text-[#15324B] dark:hover:text-white hover:bg-[#F5F7FA] dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>

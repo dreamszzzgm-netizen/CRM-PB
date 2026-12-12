@@ -1701,14 +1701,14 @@ export const ExpertisesView: React.FC = () => {
                   onChange={(e) => handleSearchChange(e.target.value)}
                   placeholder="Поиск по №, организации, объекту..."
                   aria-label="Поиск в таблице экспертиз"
-                  className="w-full h-9 pl-9 pr-8 rounded-lg bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 text-[13px] text-[#0F172A] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/30 focus:border-[#0358A1]"
+                  className="w-full h-9 pl-9 pr-10 rounded-lg bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 text-[13px] text-[#0F172A] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0358A1]/30 focus:border-[#0358A1]"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => handleSearchChange('')}
                     aria-label="Очистить поиск в таблице"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1994,6 +1994,10 @@ export const ExpertisesView: React.FC = () => {
                             if (isInteractiveTableTarget(e.target)) return;
                             setActiveCardKey(row.key);
                           }}
+                          onDoubleClick={(e) => {
+                            if (isInteractiveTableTarget(e.target)) return;
+                            setActiveCardKey(row.key);
+                          }}
                           onKeyDown={(e) => {
                             if (isInteractiveTableTarget(e.target)) return;
                             if (e.key === 'Enter' || e.key === ' ') {
@@ -2001,6 +2005,7 @@ export const ExpertisesView: React.FC = () => {
                               setActiveCardKey(row.key);
                             }
                           }}
+                          title="Нажмите, чтобы открыть карточку экспертизы"
                           className={`group/row transition-colors align-middle cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0358A1] ${
                             isRowSelected
                               ? 'bg-blue-50/70 dark:bg-sky-950/35 hover:bg-blue-50 dark:hover:bg-sky-950/45'
